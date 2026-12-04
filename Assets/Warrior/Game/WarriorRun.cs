@@ -2,11 +2,13 @@ using System;
 namespace BladeTrail
 {
     // Pure C# rules, shared by the desktop and tracked-controller paths.
-    public sealed class WarriorRun
+    public sealed partial class WarriorRun
     {
         public enum Zone { Camp, Small, Large, Twins, Road, Gate, Guardian, Won, Lost }
         public enum Pattern { None, Leap, Overhead, Sweep, Rush, Double }
         public enum Outcome { None, Hurt, Parry, Perfect, Evade, Death }
+        public enum Role { None, Swordsman, Archer }
+        public Role Class { get; private set; }
         public Zone Area { get; private set; }
         public Pattern Attack { get; private set; }
         public int Hp { get; private set; } = 100;
@@ -18,7 +20,7 @@ namespace BladeTrail
         public int Strikes { get; private set; }
         public float Wait { get; private set; }
         public float Clock { get; private set; }
-        public bool Chosen { get; private set; }
+        public bool Chosen => Class!=Role.None;
         public bool Finished => Area==Zone.Won || Area==Zone.Lost;
         public bool InField => Area==Zone.Small || Area==Zone.Large || Area==Zone.Twins;
         public bool Fighting => InField || Area==Zone.Guardian;
@@ -44,7 +46,8 @@ namespace BladeTrail
         internal void RefillHealth(){if(!Finished)Hp=100;}
         internal void RefillFlasks(){if(!Finished)Flasks=2;}
 #endif
-        public void Select() { if(!Finished) Chosen=true; }
+        // The weapon in hand decides the class. It may change whenever another one is picked up.
+        public void Select(Role role=Role.Swordsman) { if(!Finished && role!=Role.None) Class=role; }
         public bool Travel(int to)
         {
             if(to<0 || to!=Next) return false;
@@ -84,7 +87,12 @@ namespace BladeTrail
             if(Area!=Zone.Guardian || !HasImpact) return Outcome.None;
             Strikes++;
             if(!inReach) return Outcome.Evade;
-            if(Attack==Pattern.Overhead || Attack==Pattern.Double)
+            // An archer carries no blade to parry with. A leap clears every pattern instead.
+            if(Class==Role.Archer)
+            {
+                if(dash || (Attack==Pattern.Sweep && crouch)) return Outcome.Evade;
+            }
+            else if(Attack==Pattern.Overhead || Attack==Pattern.Double)
             {
                 if(parry)
                 {
@@ -99,7 +107,7 @@ namespace BladeTrail
         public int Strike(bool strong, bool charged)
         {
             if(!Chosen || Area!=Zone.Guardian || !Exposed)return 0;
-            int amount=StrikePower(strong,charged);
+            int amount=Forged(StrikePower(strong,charged));
             Hits++; Life=Math.Max(0,Life-amount); opening=false;
             if(Life==0)Spawn(Zone.Won,0);else Wait=Math.Min(Wait,.72f);
             return amount;

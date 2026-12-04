@@ -1,0 +1,24 @@
+namespace BladeTrail
+{
+    // The purse and the forged weapon: what the smith's wares cost and what they add.
+    public sealed partial class WarriorRun
+    {
+        public const int StartingGold=100;
+        public int Gold { get; private set; } = StartingGold;
+        // Damage of the weapon in hand, in percent of the camp weapon.
+        public int Edge { get; private set; } = 100;
+        public int Tier { get; private set; }
+
+        public void Earn(int gold) { if(!Finished && gold>0) Gold+=gold; }
+        public static int Bounty(bool splitter,bool fragment) => splitter?30:fragment?10:15;
+
+        public bool CanBuy(Role role,int tier,int price) => Chosen && !Finished && role==Class && tier>Tier && Gold>=price;
+        public bool Buy(Role role,int tier,int price,int edge)
+        {
+            if(!CanBuy(role,tier,price) || price<0 || edge<100) return false;
+            Gold-=price; Tier=tier; Edge=edge;
+            return true;
+        }
+        public int Forged(int amount) => amount<=0?0:(amount*Edge+50)/100;
+    }
+}

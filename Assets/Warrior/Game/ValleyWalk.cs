@@ -35,10 +35,10 @@ namespace BladeTrail
         public static void Clear()
         {
             DoorOpen=Finished=false; circles.Clear();encounterIndex=-1; FieldActors=null;
-            AddCircle(-8.30f,4.5f,3.55f);
-            AddCircle(-5.95f,2.4f,1.0f);
+            // The awning poles of the potion stall.
+            AddCircle(-6.27f,2.2f,.06f);
+            AddCircle(-6.27f,6.8f,.06f);
             AddCircle(-4.36f,1.08f,.68f);
-            AddCircle(-8.35f,12.35f,2.45f);
             AddCircle(4.16f,3.1f,.32f);
             AddCircle(-1.26f,2.7f,.42f);
             AddCircle(-19f,43f,1.2f);
@@ -71,8 +71,9 @@ namespace BladeTrail
                           z<78 ? 21 : z<=86 ? 2.42f : 12.8f;
             if(Math.Abs(x)>width) return false;
             if(InBox(x,z,15.2f,26.8f,37.3f,48.7f))return false;
-            if(z<16 && (InBox(x,z,4.70f,12.12f,2.43f,10.67f) ||
-                        InBox(x,z,5.26f,8.37f,12f,14.22f))) return false;
+            // The smithy on the east side of the camp and the potion stall on the west.
+            if(z<16 && (InBox(x,z,6.2f,11.15f,3.25f,9.95f) ||
+                        InBox(x,z,-10.4f,-6.85f,2.2f,6.8f))) return false;
             return true;
         }
         static bool Inside(Disk d,float x,float z)

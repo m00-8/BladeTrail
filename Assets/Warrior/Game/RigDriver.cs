@@ -3,23 +3,35 @@ namespace BladeTrail
 {
     public abstract class RigDriver : MonoBehaviour
     {
-        public bool PotionHeld, Hovering;
+        public bool PotionHeld, Hovering, HoveringBow;
         public bool Held { get; private set; }
         public bool LeftHeld { get; private set; }
+        // Which weapon the grip belongs to. It keeps its value after a release.
+        public bool Bow { get; private set; }
         public bool Charging { get; protected set; }
+        // The free hand holds the bowstring at PullPoint, in world space.
+        public bool Pulling { get; protected set; }
+        public Vector3 PullPoint { get; protected set; }
+        // Walking speed multiplier of the chosen class.
+        public float Pace = 1f;
+        // Both stay open until a class is chosen. After that only its own weapon can be taken.
+        public bool AllowSword = true, AllowBow = true;
+        public bool Choosing => AllowSword && AllowBow;
+        // No walking, dashing or teleporting: set until a class has been chosen.
+        public bool Rooted;
         public uint GripGeneration { get; private set; }
         public event System.Action<bool> GripChanged;
         public event System.Action InputCancelled;
         protected object gripOwner;
         protected bool waitForNeutral;
 
-        protected uint Attach(object owner,bool left)
+        protected uint Attach(object owner,bool left,bool bow=false)
         {
             if (owner==null) return 0;
-            if (Held && ReferenceEquals(owner,gripOwner)) return GripGeneration;
+            if (Held && ReferenceEquals(owner,gripOwner) && bow==Bow) return GripGeneration;
             if (Held) Detach(gripOwner,GripGeneration);
             ++GripGeneration;
-            gripOwner=owner; Held=true; LeftHeld=left;
+            gripOwner=owner; Held=true; LeftHeld=left; Bow=bow;
             CancelInput();
             GripChanged?.Invoke(true);
             return GripGeneration;
@@ -36,18 +48,19 @@ namespace BladeTrail
 
         public virtual void CancelInput()
         {
-            Charging=false; waitForNeutral=true;
+            Charging=false; Pulling=false; waitForNeutral=true;
             InputCancelled?.Invoke();
         }
-        public abstract void Setup(Camera eye, Transform left, Transform right, GameObject relic,
+        public abstract void Setup(Camera eye, Transform left, Transform right, GameObject relic, GameObject bow,
             GameObject potion, Transform belt, Transform[] targets);
         public abstract void SetDestination(int index);
         public abstract void Buzz(bool left, float gain, float seconds);
         public abstract void ReturnPotion();
         public abstract void ReturnRelic();
-        public System.Action<int> OnDash;
+        // The stick at the moment of the press: x strafes, y is forward.
+        public System.Action<Vector2> OnDash;
         public System.Action OnRestart;
-        protected void Dash(int sign) { OnDash?.Invoke(sign); }
+        protected void Dash(Vector2 stick) { OnDash?.Invoke(stick); }
         protected void Restart() { OnRestart?.Invoke(); }
     }
 }

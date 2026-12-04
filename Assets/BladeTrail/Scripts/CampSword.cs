@@ -20,7 +20,9 @@ namespace BladeTrail
         Vector3 restPosition;
         Quaternion restRotation;
         float returnAt;
-        bool highlighted, fieldRecovery;
+        bool highlighted, fieldRecovery, offered;
+        Vector3 offerPoint;
+        Quaternion offerTurn=Quaternion.identity;
         MaterialPropertyBlock glow;
 
         void Awake()
@@ -92,11 +94,32 @@ namespace BladeTrail
             returnAt=Time.unscaledTime+.45f;
         }
 
-        public void Rest(Camera eye,bool chosen,bool held,bool hovering)
+        // While a class is still to be chosen in the headset, the weapon waits within arm's reach:
+        // side -1 is to the left of the view, +1 to the right, 0 leaves it on the rack.
+        public void Rest(Camera eye,bool chosen,bool held,bool hovering,float offer=0)
         {
             Highlight(!held && hovering);
-            if(held || Time.unscaledTime<returnAt) return;
+            if(held){offered=false;return;}
+            if(Time.unscaledTime<returnAt) return;
             var t=transform;
+            if(offer!=0)
+            {
+                Vector3 head=eye.transform.position;
+                var ahead=Vector3.ProjectOnPlane(eye.transform.forward,Vector3.up).normalized;
+                Vector3 gap=offerPoint-head;gap.y=0;
+                // The player is rooted while choosing, so it hangs where it was first shown. It is only
+                // moved again if tracking settles somewhere else or the player turns their back on it.
+                bool stale=!offered || gap.sqrMagnitude>1.1f*1.1f || gap.sqrMagnitude<.15f*.15f ||
+                    (ahead.sqrMagnitude>.01f && Vector3.Dot(gap.normalized,ahead)<-.1f) || Mathf.Abs(offerPoint.y-(head.y-.45f))>.45f;
+                if(stale && !hovering && ahead.sqrMagnitude>.01f)
+                {
+                    offerTurn=Quaternion.LookRotation(ahead);
+                    offerPoint=head+offerTurn*new Vector3(.3f*Mathf.Sign(offer),-.45f,.58f);
+                    offered=true;
+                }
+                if(offered){t.SetPositionAndRotation(offerPoint,offerTurn*Quaternion.Euler(0,0,-12));return;}
+            }
+            offered=false;
             if(!chosen || !fieldRecovery || eye.transform.position.z<17)
             {
                 if(slot) t.SetPositionAndRotation(slot.TransformPoint(restPosition),slot.rotation*restRotation);

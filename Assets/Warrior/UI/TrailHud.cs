@@ -189,6 +189,57 @@ namespace BladeTrail
             }
         }
 
+        // The purse, under the opponent plate.
+        RectTransform purse; Text purseText; int lastGold = -1, lastMana = -1;
+        public void ShowPurse(int gold, int mana, bool visible)
+        {
+            if (!sheet) return;
+            if (!purse)
+            {
+                if (!visible) return;
+                purse = Panel(top, "Purse", 441, stereo ? 262 : 300, 264, stereo ? 38 : 32, Ink);
+                Plate(purse, "Spine", 130, 0, 4, stereo ? 38 : 32, Gold);
+                purseText = Label(purse, "Gold", -6, 0, 232, 30, 20, Gold, TextAnchor.MiddleRight);
+            }
+            Active(purse, visible);
+            if (lastGold != gold || lastMana != mana)
+            {
+                lastGold = gold; lastMana = mana;
+                purseText.text = (mana > 0 ? "마력 " + mana + "     " : "") + "골드   " + gold + " G";
+            }
+        }
+
+        // The class choice shown while the hands are still empty.
+        RectTransform choice;
+        public void ShowChoice(bool visible,bool archerAvailable)
+        {
+            if (!sheet) return;
+            if (!choice)
+            {
+                if (!visible) return;
+                choice = Panel(sheet, "Class choice", 0, stereo ? 150 : 40, 610, stereo ? 250 : 300, Night);
+                float top = stereo ? 125 : 150;
+                Plate(choice, "Upper rule", 0, top - 2, 610, 4, Gold);
+                Label(choice, "Title", 0, top - 38, 560, 46, 32, Gold).text = "직업을 선택하세요";
+                Card(-148, "검사", "WARRIOR", "한손검  ·  궤적 베기와 패링",
+                    stereo ? "왼쪽에 뜬 검을 그립(중지 버튼)으로 잡기" : "1 키", Aqua);
+                if (archerAvailable)
+                    Card(148, "궁수", "ARCHER", "활  ·  원거리 사격과 도약 대시",
+                        stereo ? "오른쪽에 뜬 활을 그립(중지 버튼)으로 잡기" : "2 키", Gold);
+            }
+            Active(choice, visible);
+        }
+        void Card(float x, string name, string title, string trait, string how, Color tint)
+        {
+            float y = stereo ? -32 : -40;
+            var card = Panel(choice, name, x, y, 282, 168, Ink);
+            Plate(card, "Edge", 0, 82, 282, 4, tint);
+            Label(card, "Name", 0, 46, 266, 50, 38, Paper).text = name;
+            Label(card, "Title", 0, 10, 266, 28, 18, tint).text = title;
+            Label(card, "Trait", 0, -24, 266, 32, 21, Paper).text = trait;
+            Label(card, "How", 0, -60, 266, 32, 21, tint).text = how;
+        }
+
         public void ShowField(SlimeField field,bool finished)
         {
             bool visible=field.repeatTest && ShowDetails && !finished;

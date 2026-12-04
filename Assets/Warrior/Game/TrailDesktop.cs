@@ -3,7 +3,7 @@ using UnityEngine.InputSystem;
 namespace BladeTrail
 {
     // Shares the run, guide checkpoints, potion and impacts with the controller path.
-    public sealed class TrailDesktop : RigDriver
+    public sealed partial class TrailDesktop : RigDriver
     {
         CampSword sword;
         Camera eye; Transform left,right,relic,potion,belt;
@@ -12,9 +12,10 @@ namespace BladeTrail
         public bool Guarding { get; private set; }
         public bool Swinging => trace>=0;
         public bool Quick { get; private set; }
-        public override void Setup(Camera camera,Transform l,Transform r,GameObject token,GameObject vial,Transform slot,Transform[] stations)
+        public override void Setup(Camera camera,Transform l,Transform r,GameObject token,GameObject longbow,GameObject vial,Transform slot,Transform[] stations)
         {
             sword=token.GetComponent<CampSword>();eye=camera;left=l;right=r;relic=token.transform;potion=vial.transform;belt=slot;targets=stations;
+            if(longbow){bow=longbow.GetComponent<CampBow>();bowRest=longbow.GetComponent<CampSword>();}
             eye.transform.localPosition=Vector3.up*1.62f;
             eye.transform.localRotation=Quaternion.identity;
             Pose(false);
@@ -22,7 +23,7 @@ namespace BladeTrail
         public override void ReturnRelic() { Detach(this,GripGeneration); }
         public override void CancelInput()
         {
-            trace=-1; Guarding=Quick=false;
+            trace=-1; pull=0; Guarding=Quick=false;
             base.CancelInput();
         }
         void OnApplicationFocus(bool focus) { if (!focus) CancelInput(); }
@@ -55,15 +56,23 @@ namespace BladeTrail
             {
                 Vector3 dir=transform.forward*((k.wKey.isPressed?1:0)-(k.sKey.isPressed?1:0))+
                     transform.right*((k.dKey.isPressed?1:0)-(k.aKey.isPressed?1:0));
-                float speed=(k.leftCtrlKey.isPressed||k.rightCtrlKey.isPressed)?7.2f:4f;
-                Vector3 delta=Vector3.ClampMagnitude(dir,1)*Mathf.Min(dt,.09f)*speed;
+                float speed=((k.leftCtrlKey.isPressed||k.rightCtrlKey.isPressed)?7.2f:4f)*Pace;
+                Vector3 delta=Rooted?Vector3.zero:Vector3.ClampMagnitude(dir,1)*Mathf.Min(dt,.09f)*speed;
                 Vector3 XZ=eye.transform.position;
                 transform.position+=ValleyWalk.Move(XZ,delta)-XZ;
             }
-            Hovering=!Held && sword.CanAim(eye);
+            Hovering=!Held && AllowSword && sword.CanAim(eye);
+            HoveringBow=!Held && AllowBow && !Hovering && bowRest && bowRest.CanAim(eye);
+            // The class choice at the start: 1 takes the sword, 2 takes the bow, from anywhere.
+            if(Application.isFocused && !Held && Choosing)
+            {
+                if(k.digit1Key.wasPressedThisFrame || k.numpad1Key.wasPressedThisFrame)Attach(this,false);
+                else if(bowRest && (k.digit2Key.wasPressedThisFrame || k.numpad2Key.wasPressedThisFrame))Attach(this,true,true);
+            }
             if(Application.isFocused && k.fKey.wasPressedThisFrame)
             {
-                if(Held)ReturnRelic();else if(Hovering)Attach(this,false);
+                // The sword rides in the right hand. The bow sits in the left and the right draws.
+                if(Held)ReturnRelic();else if(Hovering)Attach(this,false);else if(HoveringBow)Attach(this,true,true);
             }
             if(k.tKey.wasPressedThisFrame && destination>=0 && Held && (destination!=2 || ValleyWalk.DoorOpen))
             {
@@ -71,7 +80,8 @@ namespace BladeTrail
                 transform.SetPositionAndRotation(t.position,Quaternion.identity);eye.transform.localRotation=Quaternion.identity;
                 destination=-1;
             }
-            if(k.spaceKey.wasPressedThisFrame)Dash(k.aKey.isPressed?-1:1);
+            if(!Rooted && k.spaceKey.wasPressedThisFrame)
+                Dash(new Vector2((k.dKey.isPressed?1:0)-(k.aKey.isPressed?1:0),(k.wKey.isPressed?1:0)-(k.sKey.isPressed?1:0)));
             if(canUsePotion && k.hKey.wasPressedThisFrame && drink<0)drink=0;
             if(drink>=0){drink+=dt;if(drink>.8f) ReturnPotion();}
             PotionHeld=drink>=0;
@@ -79,6 +89,8 @@ namespace BladeTrail
                 k.jKey.isPressed || k.kKey.isPressed || (m!=null && (m.leftButton.isPressed || m.rightButton.isPressed));
             if(!combatDown)waitForNeutral=false;
             bool armed=Held && !waitForNeutral;
+            if(Held && Bow){DrawBow(k,m,armed,dt);Pose(k.cKey.isPressed);return;}
+            pull=0;Pulling=false;
             Guarding=armed && ((m!=null && m.rightButton.isPressed)||k.lKey.isPressed);
             Charging=armed && (k.leftShiftKey.isPressed||k.rightShiftKey.isPressed);
             Quick=armed && k.jKey.wasPressedThisFrame;
@@ -98,6 +110,7 @@ namespace BladeTrail
                 Vector3.Lerp(belt.position,v.position+f*new Vector3(0,-.09f,.095f),Mathf.Clamp01(drink*2.6f));
             left.SetPositionAndRotation(lp,f*Quaternion.Euler(-8,12,16));
             potion.SetPositionAndRotation(drink>=0?lp:belt.position,f*Quaternion.Euler(0,0,drink<0?0:-45));
+            if(Held && Bow && bow){PoseBow(v,f);return;}
             Vector3 pos=new Vector3(.29f,-.04f,-.055f);
             if(Guarding)pos=new Vector3(.01f,.17f,-.01f);
             if(trace>=0)pos=Vector3.Lerp(new Vector3(-.26f,.182f,0),new Vector3(.26f,-.182f,0),trace/.34f);

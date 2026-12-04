@@ -4,12 +4,13 @@ using UnityEngine.XR;
 using Zone=BladeTrail.WarriorRun.Zone;
 using Pattern=BladeTrail.WarriorRun.Pattern;
 using Result=BladeTrail.WarriorRun.Outcome;
+using Role=BladeTrail.WarriorRun.Role;
 
 namespace BladeTrail
 {
     // The original MountainPass component keeps both serialized door references.
     [DefaultExecutionOrder(90)]
-    public sealed class TrailWalker : MonoBehaviour
+    public sealed partial class TrailWalker : MonoBehaviour
     {
         public Transform leftGate, rightGate;
         Camera eye; Transform head,left,right,belt,stage;
@@ -44,7 +45,7 @@ namespace BladeTrail
         {
             GetComponent<CharacterController>().enabled=false;
             eye=GetComponentInChildren<Camera>();head=eye.transform;
-            vr=XRSettings.isDeviceActive || (Application.platform==RuntimePlatform.Android && XRSettings.enabled);
+            vr=HeadsetPresent();
             stage=TrailEffects.Root("Blade Trail • encounter",null);
             ValleyWalk.Clear();ValleyLayout.Register();
             stage.gameObject.AddComponent<TrailWorld>().Build();
@@ -69,6 +70,8 @@ namespace BladeTrail
             boss.SetActive(false);
             relic=sword.gameObject;
             sword.RegisterRack();
+            PrepareArchery();
+            PrepareForge();
             potion=fx.CreatePotion();
             field.PlayerHit+=OnSlimeHit;
             field.StageChanged+=OnFieldStage;
@@ -77,7 +80,7 @@ namespace BladeTrail
             rig.OnDash=Dash;rig.OnRestart=Restart;
             rig.GripChanged+=GripChanged;
             rig.InputCancelled+=ClearWeaponInput;
-            rig.Setup(eye,left,right,relic,potion,belt,stops);rig.SetDestination(-1);
+            rig.Setup(eye,left,right,relic,bow?bow.gameObject:null,potion,belt,stops);rig.SetDestination(-1);
 #if UNITY_EDITOR || DEVELOPMENT_BUILD
             if(desk) tools=gameObject.AddComponent<DevelopmentPanel>();
             if(tools)tools.Setup(game,field,rig,potion,hud,eye);
@@ -86,6 +89,15 @@ namespace BladeTrail
             startedAt=Now;previousHead=head.position;
             UpdateHud();
         }
+        // Over a PC link the display reports active a few frames after the scene starts,
+        // so a loaded display subsystem counts as a headset as well.
+        static readonly System.Collections.Generic.List<XRDisplaySubsystem> displays=new System.Collections.Generic.List<XRDisplaySubsystem>();
+        static bool HeadsetPresent()
+        {
+            if(XRSettings.isDeviceActive || (Application.platform==RuntimePlatform.Android && XRSettings.enabled))return true;
+            SubsystemManager.GetSubsystems(displays);
+            return displays.Count>0;
+        }
 #if UNITY_EDITOR || DEVELOPMENT_BUILD
         DevelopmentPanel tools;
 #endif
@@ -93,6 +105,7 @@ namespace BladeTrail
         {
             if(rig){rig.GripChanged-=GripChanged;rig.InputCancelled-=ClearWeaponInput;}
             TrailArt.Impact-=OnAnimation;
+            if(archery)archery.Landed-=OnArrow;
             if(field){field.PlayerHit-=OnSlimeHit;field.StageChanged-=OnFieldStage;}
             if(slowEnd>0)Time.timeScale=1f;
         }
@@ -103,8 +116,10 @@ namespace BladeTrail
             SceneManager.LoadScene(gameObject.scene.name);
         }
         void Note(string text,float seconds=1.1f){message=text;notifyUntil=Now+seconds;}
-        void Dash(int sign)
+        void Dash(Vector2 stick)
         {
+            if(Archer){Hop(stick);return;}
+            int sign=stick.x<-.1f?-1:1;
             if(!game.Fighting || Now-recentDash<.62f || restarting)return;
             Vector3 here=head.position;
             var next=ValleyWalk.Move(here,Facing*Vector3.right*(sign*2f));
@@ -133,7 +148,7 @@ namespace BladeTrail
             {
                 field.Begin(head);
                 fx.Sound("Teleport");
-                if(vr)Note("슬라임 들판  ·  청록색 점을 이으세요");
+                if(vr)Note(Archer?"슬라임 들판  ·  시위를 당겨 쏘세요":"슬라임 들판  ·  청록색 점을 이으세요");
             }
             else if(next==1)
             {
@@ -165,20 +180,35 @@ namespace BladeTrail
         {
             trace.Clear(); charge=0;
             guarded=lastGuard=false; lastGuardStart=-9;
+            Slacken();
         }
         void GripChanged(bool equipped)
         {
             if(game.Finished || restarting)return;
+            bool archer=rig.Bow;
             if(equipped)
             {
-                if(!game.Chosen){game.Select();fx.Sound("Select");Note("검사 선택 완료",1);}
-                else Note("한손검을 다시 장착했습니다",.8f);
+                var role=archer?Role.Archer:Role.Swordsman;
+                if(game.Class!=role)
+                {
+                    game.Select(role);rig.Pace=archer?1.25f:1f;
+                    // The choice is final for this run: the other weapon stays on the rack.
+                    rig.AllowSword=!archer;rig.AllowBow=archer;
+                    fx.Sound("Select");Note(archer?"궁수 선택 완료":"검사 선택 완료",1);
+                }
+                else Note(archer?"활을 다시 장착했습니다":"한손검을 다시 장착했습니다",.8f);
             }
-            else {sword.Released(head.position);Note("한손검을 다시 장착하세요");}
+            else
+            {
+                (archer?bowRest:sword).Released(head.position);
+                Note(archer?"활을 다시 장착하세요":"한손검을 다시 장착하세요");
+            }
         }
         void Hands()
         {
-            sword.Rest(eye,game.Chosen,rig.Held,rig.Hovering);
+            bool offer=vr && !game.Chosen && !game.Finished;
+            sword.Rest(eye,game.Class==Role.Swordsman,rig.Held&&!rig.Bow,rig.Hovering,offer?-1:0);
+            if(bowRest)bowRest.Rest(eye,Archer,rig.Held&&rig.Bow,rig.HoveringBow,offer?1:0);
             if(!rig.Held)charge=0;
             else if(rig.Charging && charge<1){
                 charge=Mathf.Min(1,charge+Time.unscaledDeltaTime/1.1f);
@@ -197,8 +227,8 @@ namespace BladeTrail
             }
             if(potionInHand && !rig.PotionHeld && potion.activeSelf && Now>=drinkAt)rig.ReturnPotion();
             potionInHand=rig.PotionHeld;
-            bool l=(rig.Held&&rig.LeftHeld)||(rig.PotionHeld&&Vector3.Distance(left.position,potion.transform.position)<.17f);
-            bool r=(rig.Held&&!rig.LeftHeld)||(rig.PotionHeld&&Vector3.Distance(right.position,potion.transform.position)<.17f);
+            bool l=(rig.Held&&rig.LeftHeld)||(rig.PotionHeld&&Vector3.Distance(left.position,potion.transform.position)<.17f)||(rig.Pulling&&!rig.LeftHeld);
+            bool r=(rig.Held&&!rig.LeftHeld)||(rig.PotionHeld&&Vector3.Distance(right.position,potion.transform.position)<.17f)||(rig.Pulling&&rig.LeftHeld);
             if(l!=gripL){gripL=l;TrailArt.Play(handL,l?"Grip":"Open");}
             if(r!=gripR){gripR=r;TrailArt.Play(handR,r?"Grip":"Open");}
         }
@@ -210,17 +240,26 @@ namespace BladeTrail
 #if UNITY_EDITOR || DEVELOPMENT_BUILD
             if(tools)capture=tools.HandleInput();
 #endif
+            rig.Rooted=bowRest && !game.Chosen && !game.Finished;
             if(desk && !capture)desk.Read(game.Area==Zone.Camp,game.Finished,game.Flasks>0);
             if(restarting)return;
+            HopStep();
             if(!game.Finished)
             {
                 if(Vector3.Distance(head.position,previousHead)>3f && Now-startedAt>.5f)hud.Fade();
                 previousHead=head.position;
-                Hands();Arrival();Pursuit();
-                targetSlime=game.InField ? field.Aim(Feet,Facing*Vector3.forward,swordReach) : null;
-                if(game.InField) SwordAttack(Quaternion.Inverse(Facing)*(Palm.position-head.position));
+                Hands();Trade();Arrival();Pursuit();
+                targetSlime=game.InField ? field.Aim(Feet,Facing*Vector3.forward,Archer?bowSight:swordReach) : null;
+                if(Archer)
+                {
+                    // The guardian works through its patterns for as long as the archer is in the nave.
+                    trace.Clear();
+                    if(game.Area==Zone.Guardian && (Feet.z>=87 || game.Attack!=Pattern.None)) Battle();
+                }
+                else if(game.InField) SwordAttack(Quaternion.Inverse(Facing)*(Palm.position-head.position));
                 else if(game.Area==Zone.Guardian && (InRange || game.Attack!=Pattern.None)) Battle();
                 else trace.Clear();
+                Archery();
                 if(game.InField || game.Area==Zone.Camp) ValleyWalk.SetEncounter(0,0,0);
                 else if(game.Area==Zone.Guardian)
                     ValleyWalk.SetEncounter(idleBoss.x,idleBoss.z,.92f);
@@ -232,6 +271,7 @@ namespace BladeTrail
                 if(field.Running)field.End();
                 ValleyWalk.Finished=true;
                 if(endTime==0){endTime=Now;rig.ReturnRelic();rig.CancelInput();}
+                if(archery)archery.Clear();
                 fx.HideAll();rig.SetDestination(-1);Time.timeScale=1;slowEnd=0;
             }
             UpdateHud();
@@ -262,7 +302,7 @@ namespace BladeTrail
             }
             Quaternion face=Facing; Vector3 local=Quaternion.Inverse(face)*(Palm.position-head.position);
             bool guardPose=desk?desk.Guarding:(local.z>.08f && local.z<.92f && Mathf.Abs(local.x)<.27f && Mathf.Abs(local.y+.07f)<.16f);
-            guarded=rig.Held && guardPose && game.HasImpact && (game.Attack==Pattern.Overhead || game.Attack==Pattern.Double);
+            guarded=!Archer && rig.Held && guardPose && game.HasImpact && (game.Attack==Pattern.Overhead || game.Attack==Pattern.Double);
             if(guarded&&!lastGuard)lastGuardStart=Now;
             lastGuard=guarded;
             align=desk?1:Mathf.Abs(Vector3.Dot(Palm.right,face*Vector3.right));
@@ -271,9 +311,11 @@ namespace BladeTrail
                 animationSignal=false;
                 bool perfect=Now-lastGuardStart<.28f && align>=.7f;
                 float offLane=Mathf.Abs(Vector3.Dot(Feet-lockedPosition,Vector3.Cross(Vector3.up,laneForward)));
-                bool dodged=!InRange || Now-recentDash<.54f || (game.Attack==Pattern.Rush&&offLane>1.02f);
+                // A charge runs the archer down from across the nave; the other blows need arm's reach.
+                bool reach=InRange || (Archer && game.Attack==Pattern.Rush && Feet.z>=87);
+                bool dodged=!reach || Now-recentDash<(Archer?.6f:.54f) || (game.Attack==Pattern.Rush&&offLane>1.02f);
                 bool deflect=InRange && Looking && guarded && (game.Strikes==0 || lastGuardStart>=clockHold);
-                var result=game.Impact(deflect,perfect,Height<baseline-.21f,dodged,InRange);
+                var result=game.Impact(deflect,perfect,Height<baseline-.21f,dodged,reach);
                 clockHold=Now;
                 if(result==Result.Perfect||result==Result.Parry)
                 {
@@ -292,7 +334,7 @@ namespace BladeTrail
                 if(result==Result.Evade)Note("회피 성공",.68f);
                 if(game.Attack==Pattern.Double && game.HasImpact)fx.Sound("Warning",.55f);
             }
-            SwordAttack(local);
+            if(!Archer)SwordAttack(local);
         }
         void SwordAttack(Vector3 local)
         {
@@ -302,7 +344,8 @@ namespace BladeTrail
             if(desk && desk.Quick)grade=1;
             if(grade>0)
             {
-                bool charged=charge>=1&&grade==2;
+                // Mana stands in for the charge on a strong hit.
+                bool charged=grade==2 && (charge>=1 || game.SpendMana());
                 Vector3 where;
                 bool fieldAttack=game.InField;
                 if(fieldAttack)
@@ -312,9 +355,10 @@ namespace BladeTrail
                     where=victim.transform.position+Vector3.up*.55f;
                     var paired=charged && victim.Kind==SlimeKind.Fragment
                         ? FindSecondFragment(victim) : null;
-                    int amount=WarriorRun.StrikePower(grade==2,charged);
+                    int amount=game.Forged(WarriorRun.StrikePower(grade==2,charged));
                     if(!victim.TakeDamage(amount))return;
-                    if(paired && paired.Alive)paired.TakeDamage(amount);
+                    Bounty(victim);
+                    if(paired && paired.Alive){paired.TakeDamage(amount);Bounty(paired);}
                 }
                 else
                 {
@@ -364,15 +408,17 @@ namespace BladeTrail
         }
         void DrawGuide()
         {
-            if(!InRange)
+            bool archer=Archer;
+            if(!InRange && !(archer && game.Area==Zone.Guardian && game.Attack==Pattern.Rush))
             {
                 fx.Guide.gameObject.SetActive(false);fx.Point.gameObject.SetActive(false);
                 fx.Warning.gameObject.SetActive(false);fx.Floor.gameObject.SetActive(false);return;
             }
             var a=game.Attack;
             var f=Facing;
-            bool show=Looking && game.Exposed && rig.Held&&!guarded && Now-lastStrike>=.48f;
-            bool guardingLine=game.HasImpact && (a==Pattern.Double||a==Pattern.Overhead) && rig.Held;
+            // The trace seals and the guard marker belong to the blade. The archer keeps the warnings.
+            bool show=!archer && Looking && game.Exposed && rig.Held&&!guarded && Now-lastStrike>=.48f;
+            bool guardingLine=!archer && game.HasImpact && (a==Pattern.Double||a==Pattern.Overhead) && rig.Held;
             fx.Guide.gameObject.SetActive(show);fx.Point.gameObject.SetActive(show||guardingLine);
             if(guardingLine)
             {
@@ -421,14 +467,20 @@ namespace BladeTrail
             bool live=game.InField && targetSlime && targetSlime.Alive;
             string enemy=live?(targetSlime.Kind==SlimeKind.Splitter?"분열 슬라임":targetSlime.Kind==SlimeKind.Fragment?"분열체":"기본 슬라임"):
                 game.Area==Zone.Guardian?(game.Life<=72?"분노한 수문장":"수문장"):"";
-            string help=vr?"그립 잡기   ·   트리거 충전   ·   왼쪽 허리 포션":"클릭 궤적   ·   Shift 충전   ·   H 포션   ·   R 재시작";
-            string traceGoal=vr?"흰 점부터 순서대로 이으세요":"왼쪽 클릭으로 궤적을 따라가세요";
+            bool archer=Archer;
+            string help=archer?(vr?"반대 손 그립으로 시위 당기기   ·   놓아서 발사   ·   Y 도약":"좌클릭 누른 채 당기기   ·   놓아서 발사   ·   Space 도약   ·   H 포션"):
+                vr?"트리거 충전   ·   왼쪽 허리 포션   ·   검은 반대 손으로 옮겨 잡기":"클릭 궤적   ·   Shift 충전   ·   H 포션   ·   R 재시작";
+            string traceGoal=archer?(vr?"시위를 끝까지 당겨 조준하고 놓으세요":"좌클릭을 누른 채 조준하고 놓으세요"):
+                vr?"흰 점부터 순서대로 이으세요":"왼쪽 클릭으로 궤적을 따라가세요";
             string goal=traceGoal;
             if(!rig.Held)
             {
-                goal=rig.Hovering?(vr?"그립으로 한손검을 잡으세요":"F 키로 한손검을 잡으세요"):
-                    game.Chosen?"한손검을 다시 장착하세요":"진열대의 한손검에 다가가 바라보세요";
-                help=vr?"왼쪽 스틱 이동   ·   X 캠프 이동   ·   오른쪽 스틱 회전":"WASD 이동   ·   휠 드래그 시점   ·   F 잡기   ·   Tab 북쪽";
+                goal=rig.Hovering?(vr?"그립을 한 번 쥐면 한손검이 손에 붙습니다":"F 키로 한손검을 잡으세요"):
+                    rig.HoveringBow?(vr?"그립을 한 번 쥐면 활이 손에 붙습니다":"F 키로 활을 잡으세요"):
+                    archer?"활을 다시 장착하세요":game.Chosen?"한손검을 다시 장착하세요":
+                    bow?(vr?"눈앞의 검(왼쪽)이나 활(오른쪽)에 손을 대고 그립을 쥐세요":"직업을 선택하세요  ·  검사 또는 궁수"):"진열대의 한손검에 다가가 바라보세요";
+                help=rig.Rooted?(vr?"직업을 고르면 움직일 수 있습니다   ·   오른쪽 스틱 회전":"1 검사   ·   2 궁수   ·   직업을 고르면 움직일 수 있습니다"):
+                    vr?"왼쪽 스틱 이동   ·   X 캠프 이동   ·   오른쪽 스틱 회전":"WASD 이동   ·   휠 드래그 시점   ·   F 잡기   ·   Tab 북쪽";
             }
             else if(game.Area==Zone.Gate && !game.DoorReady)
             {
@@ -440,14 +492,25 @@ namespace BladeTrail
                 goal=game.Next==0?"슬라임 들판  ·  "+Bearing(Meadow):game.Next==1?"북쪽 성문  ·  "+Bearing(Threshold):"전당으로 입장  ·  "+Bearing(stops[2].position);
                 help=vr?"왼쪽 스틱 이동   ·   오른손 A 다음 지점   ·   오른쪽 스틱 회전":"WASD 이동   ·   Ctrl 빠르게   ·   휠 드래그 시점   ·   T 다음 지점";
             }
-            else if(game.Fighting && (!InRange || !Looking))
+            else if(game.Fighting && (archer ? (game.InField ? !targetSlime : Feet.z<87) : !InRange || !Looking))
             {
                 goal=game.InField?"들판에서 슬라임을 바라보세요":Feet.z<87?"전당으로 복귀  ·  "+Bearing(stops[2].position):"수문장  ·  "+Bearing(idleBoss);
                 help=vr?"왼쪽 스틱 이동   ·   오른쪽 스틱 회전":"WASD 이동   ·   Q / E 회전   ·   휠 드래그 시점";
             }
             else if(game.Area==Zone.Guardian)
             {
-                if(game.Exposed)goal=traceGoal;
+                if(game.Exposed)goal=archer?"빈틈  ·  "+traceGoal:traceGoal;
+                else if(archer)
+                {
+                    if(!game.HasImpact)goal="화살로 견제하며 빈틈을 기다리세요";
+                    else
+                    {
+                        goal=game.Attack==Pattern.Rush?(vr?"바닥 직선  ·  옆으로 도약하세요":"바닥 직선  ·  A 또는 D와 Space로 도약"):
+                            game.Attack==Pattern.Sweep?(vr?"굵은 띠  ·  숙이거나 도약하세요":"굵은 띠  ·  C 숙이기 또는 Space 도약"):
+                            !InRange?"거리를 유지하세요":game.Strikes==1?"두 번째 일격  ·  다시 도약하세요":"붉은 선  ·  내려치는 순간 도약하세요";
+                        help=vr?"Y 도약   ·   왼쪽 스틱으로 방향   ·   중립이면 뒤로":"Space 도약   ·   WASD 방향   ·   C 숙이기   ·   H 포션";
+                    }
+                }
                 else if(game.HasImpact)
                 {
                     if(game.Attack==Pattern.Sweep)goal=vr?"굵은 띠  ·  숙이거나 옆으로 대시":"굵은 띠  ·  C 숙이기 또는 Space 대시";
@@ -457,6 +520,9 @@ namespace BladeTrail
                 }
                 else goal="수문장의 다음 예고를 기다리세요";
             }
+            if(offerGoal!=null && !game.Finished){goal=offerGoal;help=offerHelp;}
+            // Over a PC link the headset only runs the session while it is worn.
+            if(vr && !XRSettings.isDeviceActive && !game.Finished)goal="헤드셋을 착용하면 VR이 시작됩니다";
             if(game.Finished)help=vr?"오른손 B를 1초 동안 눌러 다시 시작":"R 키를 눌러 캠프에서 다시 시작";
             if(field.repeatTest && game.InField && !game.Finished)
             {
@@ -466,6 +532,8 @@ namespace BladeTrail
                 if(desk)help="F2 개발 도구   ·   기본형 수에는 분열체가 포함됩니다";
 #endif
             }
+            hud.ShowChoice(!game.Chosen && !game.Finished && bow,bow);
+            hud.ShowPurse(game.Gold,game.Mana,!game.Finished);
             hud.ShowField(field,game.Finished);
             if(field.Running && field.SpawnIssue!=null)goal=field.SpawnIssue;
             hud.Show(chapter,goal,help,game.Hp,live?targetSlime.Health:game.Life,live?targetSlime.Maximum:game.Maximum,enemy,charge,game.Flasks,

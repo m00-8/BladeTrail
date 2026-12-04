@@ -1,0 +1,108 @@
+using UnityEngine;
+using UnityEngine.InputSystem;
+namespace BladeTrail
+{
+    // Shares the run, guide checkpoints, potion and impacts with the controller path.
+    public sealed class TrailDesktop : RigDriver
+    {
+        CampSword sword;
+        Camera eye; Transform left,right,relic,potion,belt;
+        Transform[] targets; int destination=-1;
+        float yaw,pitch,trace=-1,drink=-1;
+        public bool Guarding { get; private set; }
+        public bool Swinging => trace>=0;
+        public bool Quick { get; private set; }
+        public override void Setup(Camera camera,Transform l,Transform r,GameObject token,GameObject vial,Transform slot,Transform[] stations)
+        {
+            sword=token.GetComponent<CampSword>();eye=camera;left=l;right=r;relic=token.transform;potion=vial.transform;belt=slot;targets=stations;
+            eye.transform.localPosition=Vector3.up*1.62f;
+            eye.transform.localRotation=Quaternion.identity;
+            Pose(false);
+        }
+        public override void ReturnRelic() { Detach(this,GripGeneration); }
+        public override void CancelInput()
+        {
+            trace=-1; Guarding=Quick=false;
+            base.CancelInput();
+        }
+        void OnApplicationFocus(bool focus) { if (!focus) CancelInput(); }
+
+        public override void ReturnPotion(){ drink=-1;PotionHeld=false;potion.SetPositionAndRotation(belt.position,belt.rotation); }
+        public override void SetDestination(int index){ destination=index; }
+        public override void Buzz(bool left,float gain,float seconds){}
+        public void Read(bool camp, bool finished, bool canUsePotion)
+        {
+            Keyboard k=Keyboard.current; Mouse m=Mouse.current;
+            if(k==null || !Application.isFocused)
+            {
+                if(Charging || Guarding || Swinging || Quick)CancelInput();
+                return;
+            }
+            if(k.rKey.wasPressedThisFrame){Restart();return;}
+            if(finished || ValleyWalk.Finished)return;
+            float dt=Time.unscaledDeltaTime;
+            if(k.qKey.wasPressedThisFrame) yaw-=30f;
+            if(k.eKey.wasPressedThisFrame) yaw+=30f;
+            if(m!=null&&m.middleButton.isPressed)
+            {
+                Vector2 d=m.delta.ReadValue();
+                yaw+=d.x*.13f;pitch=Mathf.Clamp(pitch-d.y*.13f,-50,50);
+            }
+            if(k.tabKey.wasPressedThisFrame){yaw=pitch=0;}
+            transform.rotation=Quaternion.Euler(0,yaw,0);
+            eye.transform.localRotation=Quaternion.Euler(pitch,0,0);
+            if(Application.isFocused)
+            {
+                Vector3 dir=transform.forward*((k.wKey.isPressed?1:0)-(k.sKey.isPressed?1:0))+
+                    transform.right*((k.dKey.isPressed?1:0)-(k.aKey.isPressed?1:0));
+                float speed=(k.leftCtrlKey.isPressed||k.rightCtrlKey.isPressed)?7.2f:4f;
+                Vector3 delta=Vector3.ClampMagnitude(dir,1)*Mathf.Min(dt,.09f)*speed;
+                Vector3 XZ=eye.transform.position;
+                transform.position+=ValleyWalk.Move(XZ,delta)-XZ;
+            }
+            Hovering=!Held && sword.CanAim(eye);
+            if(Application.isFocused && k.fKey.wasPressedThisFrame)
+            {
+                if(Held)ReturnRelic();else if(Hovering)Attach(this,false);
+            }
+            if(k.tKey.wasPressedThisFrame && destination>=0 && Held && (destination!=2 || ValleyWalk.DoorOpen))
+            {
+                Transform t=targets[destination];yaw=pitch=0;
+                transform.SetPositionAndRotation(t.position,Quaternion.identity);eye.transform.localRotation=Quaternion.identity;
+                destination=-1;
+            }
+            if(k.spaceKey.wasPressedThisFrame)Dash(k.aKey.isPressed?-1:1);
+            if(canUsePotion && k.hKey.wasPressedThisFrame && drink<0)drink=0;
+            if(drink>=0){drink+=dt;if(drink>.8f) ReturnPotion();}
+            PotionHeld=drink>=0;
+            bool combatDown=k.leftShiftKey.isPressed || k.rightShiftKey.isPressed || k.lKey.isPressed ||
+                k.jKey.isPressed || k.kKey.isPressed || (m!=null && (m.leftButton.isPressed || m.rightButton.isPressed));
+            if(!combatDown)waitForNeutral=false;
+            bool armed=Held && !waitForNeutral;
+            Guarding=armed && ((m!=null && m.rightButton.isPressed)||k.lKey.isPressed);
+            Charging=armed && (k.leftShiftKey.isPressed||k.rightShiftKey.isPressed);
+            Quick=armed && k.jKey.wasPressedThisFrame;
+            if(armed && !Guarding && trace<0 && ((m!=null && m.leftButton.wasPressedThisFrame)||k.kKey.wasPressedThisFrame)) trace=0;
+            else if(trace>=0){trace+=Mathf.Min(dt,.07f);if(trace>.39f)trace=-1;}
+            if(!Held||Guarding)trace=-1;
+            Pose(k.cKey.isPressed);
+        }
+        void Pose(bool duck)
+        {
+            Transform v=eye.transform;
+            v.localPosition=Vector3.up*(duck?1.15f:1.62f);
+            Quaternion f=transform.rotation;
+            Vector3 center=v.position+f*new Vector3(0,-.24f,.49f);
+            belt.SetPositionAndRotation(v.position+f*new Vector3(-.21f,-.60f,.21f),f);
+            Vector3 lp=drink<0?v.position+f*new Vector3(-.265f,-.28f,.42f):
+                Vector3.Lerp(belt.position,v.position+f*new Vector3(0,-.09f,.095f),Mathf.Clamp01(drink*2.6f));
+            left.SetPositionAndRotation(lp,f*Quaternion.Euler(-8,12,16));
+            potion.SetPositionAndRotation(drink>=0?lp:belt.position,f*Quaternion.Euler(0,0,drink<0?0:-45));
+            Vector3 pos=new Vector3(.29f,-.04f,-.055f);
+            if(Guarding)pos=new Vector3(.01f,.17f,-.01f);
+            if(trace>=0)pos=Vector3.Lerp(new Vector3(-.26f,.182f,0),new Vector3(.26f,-.182f,0),trace/.34f);
+            right.SetPositionAndRotation(center+f*pos,f*Quaternion.Euler(Guarding?0:-20,Guarding?-65:-7,Guarding?72:12));
+            if(Held)relic.SetPositionAndRotation(right.position,right.rotation);
+        }
+    }
+}

@@ -1,0 +1,53 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!21 &2100000
+Material:
+  serializedVersion: 8
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_Name: Meadow
+  m_Shader: {fileID: 4800000, guid: d3d8ff585ce25591b85ca6372e89682b, type: 3}
+  m_ValidKeywords: []
+  m_InvalidKeywords: []
+  m_LightmapFlags: 4
+  m_EnableInstancingVariants: 1
+  m_DoubleSidedGI: 0
+  m_CustomRenderQueue: -1
+  stringTagMap: {}
+  disabledShaderPasses: []
+  m_SavedProperties:
+    serializedVersion: 3
+    m_TexEnvs:
+    - _MainTex:
+        m_Texture: {fileID: 2800000, guid: e4e00977b21850dfbd8249efeb3861a8, type: 3}
+        m_Scale: {x: 1.0, y: 1.0}
+        m_Offset: {x: 0.0, y: 0.0}
+    - _PathTex:
+        m_Texture: {fileID: 2800000, guid: bb93ada86e535a4187ec28c98780a414, type: 3}
+        m_Scale: {x: 1.0, y: 1.0}
+        m_Offset: {x: 0.0, y: 0.0}
+    - _Paving:
+        m_Texture: {fileID: 2800000, guid: de4b974544f1556fbf6052494792c4c7, type: 3}
+        m_Scale: {x: 1.0, y: 1.0}
+        m_Offset: {x: 0.0, y: 0.0}
+    - _Splat:
+        m_Texture: {fileID: 2800000, guid: 7a813d8f44d75186a10d9fca65b6422c, type: 3}
+        m_Scale: {x: 1.0, y: 1.0}
+        m_Offset: {x: 0.0, y: 0.0}
+    - _FieldN:
+        m_Texture: {fileID: 2800000, guid: 394bb1f404415a2f964423ac2960dbe9, type: 3}
+        m_Scale: {x: 1.0, y: 1.0}
+        m_Offset: {x: 0.0, y: 0.0}
+    - _PathN:
+        m_Texture: {fileID: 2800000, guid: 7ea333db2185503ca8a521f274870408, type: 3}
+        m_Scale: {x: 1.0, y: 1.0}
+        m_Offset: {x: 0.0, y: 0.0}
+    - _PavingN:
+        m_Texture: {fileID: 2800000, guid: fc865012ce8955df998e93bab7d03161, type: 3}
+        m_Scale: {x: 1.0, y: 1.0}
+        m_Offset: {x: 0.0, y: 0.0}
+    m_Ints: []
+    m_Floats: []
+    m_Colors: []

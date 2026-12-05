@@ -43,7 +43,7 @@ namespace BladeTrail
         bool opening;
 #if UNITY_EDITOR || DEVELOPMENT_BUILD
         internal bool Immortal { get; set; }
-        internal void RefillHealth(){if(!Finished)Hp=100;}
+        internal void RefillHealth(){if(!Finished)Hp=MaxHp;}
         internal void RefillFlasks(){if(!Finished)Flasks=2;}
 #endif
         // The weapon in hand decides the class. It may change whenever another one is picked up.
@@ -117,16 +117,16 @@ namespace BladeTrail
             if(Life==0)Spawn(Zone.Won,0);else Wait=Math.Min(Wait,.72f);
             return amount;
         }
-        public static int StrikePower(bool strong,bool charged) => charged && strong?38:strong?24:8;
+        public static int StrikePower(bool strong,bool charged) => charged && strong?24:strong?14:5;
 
         public void SetFieldStage(Zone next)
         {
             if(InField && (next==Zone.Small || next==Zone.Large || next==Zone.Twins || next==Zone.Road)) Spawn(next,0);
         }
 
-        public Outcome ReceiveSlimeHit()
+        public Outcome ReceiveSlimeHit(int damage=6)
         {
-            return InField ? TakePlayerDamage(6) : Outcome.None;
+            return InField ? TakePlayerDamage(damage) : Outcome.None;
         }
 
         Outcome TakePlayerDamage(int damage)
@@ -140,8 +140,8 @@ namespace BladeTrail
         }
         public bool Heal()
         {
-            if(Finished || !Chosen || Flasks==0 || Hp==100) return false;
-            Hp=Math.Min(100,Hp+40); Flasks--;return true;
+            if(Finished || !Chosen || Flasks==0 || Hp>=MaxHp) return false;
+            Hp=Math.Min(MaxHp,Hp+Math.Max(40,MaxHp*2/5)); Flasks--;return true;
         }
     }
 

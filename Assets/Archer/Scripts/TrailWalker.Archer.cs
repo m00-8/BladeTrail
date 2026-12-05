@@ -23,7 +23,7 @@ namespace BladeTrail
             if(!bow)return;
             bowRest=bow.GetComponent<CampSword>();
             archery=stage.gameObject.AddComponent<TrailArchery>();
-            archery.Build(bow,field,fx);archery.Landed+=OnArrow;
+            archery.Build(bow,field,fx);archery.Targets=foes;archery.Landed+=OnArrow;
         }
         // The archer's dash is a short leap that covers ground instead of a blink:
         // towards the stick, or straight back when it is centred.
@@ -102,7 +102,7 @@ namespace BladeTrail
                 int power=game.Forged(hit.Power);
                 Vector3 foot=victim.transform.position;int before=victim.Health,most=victim.Maximum;
                 if(!victim.TakeDamage(power))return;
-                StruckSlime(victim,foot,before,most,power,hit.Focused || hit.Power>=24);
+                StruckSlime(victim,foot,before,most,power,hit.Focused || hit.Power>=14);
                 Bounty(victim);
                 if(paired && paired.Alive)
                 {
@@ -110,16 +110,16 @@ namespace BladeTrail
                     if(paired.TakeDamage(power))StruckSlime(paired,foot,before,most,power,true);
                     Bounty(paired);
                 }
-                text=hit.Focused?"집중 사격  ·  별빛 화살":hit.Power>=24?"만작 명중  ·  강한 화살":"명중";
+                text=hit.Focused?"집중 사격  ·  별빛 화살":hit.Power>=14?"만작 명중  ·  강한 화살":"명중";
             }
             else if(hit.Guardian)
             {
                 bool open=game.Exposed;
                 int dealt=game.Shoot(game.Forged(hit.Power));
                 if(dealt<=0)return;
-                StruckGuardian(dealt,open && (hit.Focused || hit.Power>=24));
+                StruckGuardian(dealt,open && (hit.Focused || hit.Power>=14));
                 animationSignal=false;
-                text=!open?"갑옷에 막혔습니다  ·  빈틈을 노리세요":hit.Focused?"집중 사격  ·  별빛 화살":hit.Power>=24?"빈틈 명중  ·  강한 화살":"빈틈 명중";
+                text=!open?"갑옷에 막혔습니다  ·  빈틈을 노리세요":hit.Focused?"집중 사격  ·  별빛 화살":hit.Power>=14?"빈틈 명중  ·  강한 화살":"빈틈 명중";
                 if(game.Area==Zone.Won){boss.SetActive(false);fx.Sound("Win");endTime=Now;}
             }
             else {fx.At("Arrow",hit.Point);return;}

@@ -443,7 +443,7 @@ namespace BladeTrail
                     Vector3 d = s.transform.position - centre; d.y = 0;
                     float reach = radius + s.HitRadius;
                     if (d.sqrMagnitude > reach * reach) continue;
-                    Vector3 at = s.transform.position + Vector3.up * .55f;
+                    Vector3 at = s.transform.position + Vector3.up * s.AimHeight;
                     if (HitSlime(s, power)) Bite(at, colour);
                 }
             var g = Guardian != null ? Guardian() : null;
@@ -452,6 +452,27 @@ namespace BladeTrail
                 Vector3 d = g.position - centre; d.y = 0;
                 if (d.sqrMagnitude <= (radius + 1.1f) * (radius + 1.1f) && HitGuardian(power) > 0) Bite(g.position + Vector3.up * 1.35f, colour);
             }
+        }
+
+        // A column of gold round the player when a level is gained.
+        public void LevelUp(Vector3 feet)
+        {
+            Color gold = new Color(1f, .86f, .35f, 1), pale = new Color(1f, 1f, .8f, 1);
+            Vector3 low = feet + Vector3.up * .06f;
+            for (int i = 0; i < 4; i++)
+            {
+                var p = Emit(i % 2 == 0 ? ring : thinRing, low, Quaternion.identity, Vector3.one * 1.6f, Vector3.one * (.9f + i * .15f), i % 2 == 0 ? gold : pale, 1.1f, i * .14f);
+                p.velocity = Vector3.up * 2.6f; p.fade = 1f;
+            }
+            Emit(beam, low, Quaternion.identity, new Vector3(2.2f, .5f, 2.2f), new Vector3(.5f, 9f, .5f), gold, 1f).fade = 1f;
+            Emit(ring, low, Quaternion.identity, Vector3.one * .4f, Vector3.one * 4f, pale, .7f);
+            for (int i = 0; i < 10; i++)
+            {
+                float a = i * Mathf.PI / 5;
+                Emit(beam, feet + new Vector3(Mathf.Cos(a), 0, Mathf.Sin(a)) * 1.3f, Quaternion.identity, new Vector3(.2f, .2f, .2f), new Vector3(.35f, 3.5f, .35f), i % 2 == 0 ? gold : pale, .8f, .1f + i * .04f).fade = 1.2f;
+            }
+            Shards(feet + Vector3.up * 1.2f, gold, pale, 18, 6f, .06f, .9f);
+            Glow(feet + Vector3.up, gold, 5f, 10f, .9f);
         }
 
         public void Clear()
@@ -560,7 +581,7 @@ namespace BladeTrail
                     if (!s || !s.Alive || waveHit.Contains(s)) continue;
                     if (!Crossed(before, s.transform.position, step, WaveWidth + s.HitRadius)) continue;
                     waveHit.Add(s);
-                    Vector3 at = s.transform.position + Vector3.up * .55f;
+                    Vector3 at = s.transform.position + Vector3.up * s.AimHeight;
                     if (HitSlime(s, wavePower)) { Bite(at, waveColour); if (Sound != null) Sound("Trace", at); }
                 }
             var g = Guardian != null ? Guardian() : null;

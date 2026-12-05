@@ -6,7 +6,10 @@ namespace BladeTrail
     public sealed partial class TrailDesktop : RigDriver
     {
         CampSword sword;
-        Camera eye; Transform left,right,relic,potion,belt;
+        Camera eye; Transform left,right,relic,potion,belt,mana,belt2;
+        float sip=-1;
+        public override void SetupMana(GameObject vial,Transform slot){mana=vial.transform;belt2=slot;Pose(false);}
+        public override void ReturnMana(){sip=-1;ManaHeld=false;if(mana)mana.SetPositionAndRotation(belt2.position,belt2.rotation);}
         Transform[] targets; int destination=-1;
         float yaw,pitch,trace=-1,drink=-1;
         public bool Guarding { get; private set; }
@@ -31,7 +34,7 @@ namespace BladeTrail
         public override void ReturnPotion(){ drink=-1;PotionHeld=false;potion.SetPositionAndRotation(belt.position,belt.rotation); }
         public override void SetDestination(int index){ destination=index; }
         public override void Buzz(bool left,float gain,float seconds){}
-        public void Read(bool camp, bool finished, bool canUsePotion)
+        public void Read(bool camp, bool finished, bool canUsePotion, bool canUseMana=false)
         {
             Keyboard k=Keyboard.current; Mouse m=Mouse.current;
             if(k==null || !Application.isFocused)
@@ -91,6 +94,9 @@ namespace BladeTrail
             if(canUsePotion && k.hKey.wasPressedThisFrame && drink<0)drink=0;
             if(drink>=0){drink+=dt;if(drink>.8f) ReturnPotion();}
             PotionHeld=drink>=0;
+            if(canUseMana && mana && k.gKey.wasPressedThisFrame && sip<0 && drink<0)sip=0;
+            if(sip>=0){sip+=dt;if(sip>.8f) ReturnMana();}
+            ManaHeld=sip>=0;
             bool combatDown=k.leftShiftKey.isPressed || k.rightShiftKey.isPressed || k.lKey.isPressed ||
                 k.jKey.isPressed || k.kKey.isPressed || (m!=null && (m.leftButton.isPressed || m.rightButton.isPressed));
             if(!combatDown)waitForNeutral=false;
@@ -112,8 +118,11 @@ namespace BladeTrail
             Quaternion f=transform.rotation;
             Vector3 center=v.position+f*new Vector3(0,-.24f,.49f);
             belt.SetPositionAndRotation(v.position+f*new Vector3(-.21f,-.60f,.21f),f);
-            Vector3 lp=drink<0?v.position+f*new Vector3(-.265f,-.28f,.42f):
-                Vector3.Lerp(belt.position,v.position+f*new Vector3(0,-.09f,.095f),Mathf.Clamp01(drink*2.6f));
+            if(belt2)belt2.SetPositionAndRotation(v.position+f*new Vector3(.21f,-.60f,.21f),f);
+            float lift=drink>=0?drink:sip;
+            Vector3 lp=lift<0?v.position+f*new Vector3(-.265f,-.28f,.42f):
+                Vector3.Lerp((drink>=0?belt:belt2).position,v.position+f*new Vector3(0,-.09f,.095f),Mathf.Clamp01(lift*2.6f));
+            if(mana)mana.SetPositionAndRotation(sip>=0?lp:belt2.position,f*Quaternion.Euler(0,0,sip<0?0:-45));
             left.SetPositionAndRotation(lp,f*Quaternion.Euler(-8,12,16));
             potion.SetPositionAndRotation(drink>=0?lp:belt.position,f*Quaternion.Euler(0,0,drink<0?0:-45));
             if(Held && Bow && bow){PoseBow(v,f);return;}

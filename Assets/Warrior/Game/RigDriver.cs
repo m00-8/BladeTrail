@@ -3,7 +3,10 @@ namespace BladeTrail
 {
     public abstract class RigDriver : MonoBehaviour
     {
-        public bool PotionHeld, Hovering, HoveringBow;
+        public bool PotionHeld, ManaHeld, Hovering, HoveringBow;
+        // The blue flask on the other hip. Called once, after Setup.
+        public virtual void SetupMana(GameObject vial, Transform slot) {}
+        public virtual void ReturnMana() {}
         public bool Held { get; private set; }
         public bool LeftHeld { get; private set; }
         // Which weapon the grip belongs to. It keeps its value after a release.

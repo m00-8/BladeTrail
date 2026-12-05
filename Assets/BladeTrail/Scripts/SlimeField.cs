@@ -7,8 +7,10 @@ using UnityEngine.AI;
 namespace BladeTrail
 {
     [DisallowMultipleComponent]
-    public sealed class SlimeField : MonoBehaviour
+    public sealed class SlimeField : MonoBehaviour, IFoeHost
     {
+        void IFoeHost.Cast(FieldSlime a) {}
+        void IFoeHost.OnDeath(SlimeKind kind, Vector3 where) { OnDeath(kind, where); }
         public bool spawnEnabled = true, repeatTest = true;
         [Range(1,4)] public int basicLimit = 4;
         [Range(1,2)] public int splitterLimit = 2;

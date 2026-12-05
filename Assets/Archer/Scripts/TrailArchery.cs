@@ -30,6 +30,8 @@ namespace BladeTrail
         readonly Vector3[] arcPath = new Vector3[ArcPoints];
         CampBow bow;
         SlimeField field;
+        // Everything an arrow can hit, wherever it lives. Set by the walker.
+        public System.Collections.Generic.IReadOnlyList<FieldSlime> Targets;
         TrailEffects fx;
         LineRenderer arc;
         int cursor;
@@ -150,11 +152,11 @@ namespace BladeTrail
             Vector3 step = b - a;
             if (field && field.Running)
             {
-                foreach (var slime in field.Pool)
+                foreach (var slime in Targets ?? field.Pool)
                 {
                     if (!slime || !slime.Alive) continue;
-                    float radius = slime.HitRadius + .12f;
-                    Vector3 centre = slime.transform.position + Vector3.up * slime.HitRadius;
+                    float radius = slime.AimSize + .12f;
+                    Vector3 centre = slime.transform.position + Vector3.up * slime.AimHeight;
                     float t = Along(a, step, centre);
                     if ((a + step * t - centre).sqrMagnitude > radius * radius || t >= best) continue;
                     best = t; hit.Slime = slime; hit.Guardian = false;

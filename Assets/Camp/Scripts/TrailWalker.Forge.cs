@@ -95,31 +95,43 @@ namespace BladeTrail
 
         void TradePotion(CampApothecary.Ware flask)
         {
-            bool full=flask.mana?game.Mana>=WarriorRun.ManaCap:game.Flasks>=WarriorRun.FlaskCap;
+            bool full=flask.mana?game.ManaFlasks>=WarriorRun.ManaFlaskCap:game.Flasks>=WarriorRun.FlaskCap;
             string refusal=!game.Chosen?"직업을 먼저 선택하세요":
-                full?(flask.mana?"마력이 가득 찼습니다":"포션을 더 들 수 없습니다"):
+                full?"포션을 더 들 수 없습니다":
                 game.Gold<flask.price?"골드가 "+(flask.price-game.Gold)+" G 부족합니다":null;
-            string detail=flask.mana?"강공격 "+flask.amount+"회를 즉시 충전   ·   마력 "+game.Mana+"/"+WarriorRun.ManaCap:
+            string detail=flask.mana?"마력 "+WarriorRun.ManaPerFlask+" 회복   ·   포션 "+game.ManaFlasks+"/"+WarriorRun.ManaFlaskCap:
                 "체력 40 회복   ·   포션 "+game.Flasks+"/"+WarriorRun.FlaskCap;
             if(!Taking(flask.title,flask.price,refusal,detail))return;
             if(flask.mana)
             {
-                if(!game.BuyMana(flask.price,flask.amount))return;
-                Bought(flask.title+" 구매  ·  마력 "+game.Mana);
+                if(!game.BuyMana(flask.price))return;
+                Bought(flask.title+" 구매  ·  포션 "+game.ManaFlasks+"개");
             }
             else
             {
                 if(!game.BuyFlask(flask.price))return;
-                // The belt flask is put away when the last one is drunk.
-                if(!potion.activeSelf){potion.SetActive(true);rig.ReturnPotion();}
                 Bought(flask.title+" 구매  ·  포션 "+game.Flasks+"개");
             }
         }
 
+        // Gold and experience for a kill, by what was killed.
         void Bounty(FieldSlime victim)
         {
-            if(victim && !victim.Alive)
-                game.Earn(WarriorRun.Bounty(victim.Kind==SlimeKind.Splitter,victim.Kind==SlimeKind.Fragment));
+            if(!victim || victim.Alive)return;
+            int gold,xp;
+            switch(victim.Kind)
+            {
+                case SlimeKind.Splitter: gold=30;xp=22;break;
+                case SlimeKind.Fragment: gold=10;xp=7;break;
+                case SlimeKind.Golem: gold=70;xp=60;break;
+                case SlimeKind.Succubus: gold=110;xp=95;break;
+                default: gold=15;xp=12;break;
+            }
+            game.Earn(gold);
+            if(game.GainXp(xp)<=0)return;
+            Vector3 feet=Feet;feet.y=transform.position.y;
+            skills.LevelUp(feet);fx.Sound("Win",.6f);hud.Flash(false);
+            Note("레벨 업!  Lv."+game.Level+"   ·   공격력 +"+WarriorRun.PowerPerLevel+"%   체력 +"+WarriorRun.HealthPerLevel,2.2f);
         }
     }
 }

@@ -18,6 +18,21 @@ namespace BladeTrail
         }
         static readonly List<Disk> circles = new List<Disk>(160);
         internal static IReadOnlyList<FieldSlime> FieldActors;
+        // Open ground added beside the valley: round clearings and the straight lanes that lead to them.
+        static readonly List<Disk> grounds = new List<Disk>(4);
+        static readonly List<Vector4> lanes = new List<Vector4>(4);
+        public static void AddGround(float x,float z,float radius) { grounds.Add(new Disk(x,z,radius-Padding)); }
+        public static void AddLane(float minX,float maxX,float minZ,float maxZ) { lanes.Add(new Vector4(minX,maxX,minZ,maxZ)); }
+        static bool InAddedGround(float x,float z)
+        {
+            for(int i=0;i<grounds.Count;i++)if(Inside(grounds[i],x,z))return true;
+            for(int i=0;i<lanes.Count;i++)
+            {
+                var l=lanes[i];
+                if(x>=l.x && x<=l.y && z>=l.z && z<=l.w)return true;
+            }
+            return false;
+        }
         static int encounterIndex=-1;
         static ValleyWalk(){Clear();}
         // A single extra footprint keeps the camera outside the animated actor.
@@ -35,6 +50,7 @@ namespace BladeTrail
         public static void Clear()
         {
             DoorOpen=Finished=false; circles.Clear();encounterIndex=-1; FieldActors=null;
+            grounds.Clear();lanes.Clear();
             // The awning poles of the potion stall.
             AddCircle(-6.27f,2.2f,.06f);
             AddCircle(-6.27f,6.8f,.06f);
@@ -65,6 +81,7 @@ namespace BladeTrail
         }
         static bool InBounds(float x,float z)
         {
+            if(InAddedGround(x,z))return true;
             if(z < -10 || z>115 || (!DoorOpen && z>=81.25f)) return false;
             float width = z<=23 ? 21 : z<31 ? 21+(z-23)*1.25f :
                           z<=60 ? 31 : z<75 ? 31-(z-60)*(10f/15f) :

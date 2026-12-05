@@ -169,16 +169,16 @@ namespace BladeTrail
                     foeLight.color = value <= .5f ? Blood : Gold;
                 }
             }
-            hp = Mathf.Clamp(hp, 0, 100);
-            if (lastHp != hp)
+            hp = Mathf.Clamp(hp, 0, MaxHp);
+            if (lastHp != hp || lastMaxHp != MaxHp)
             {
-                lastHp = hp; hpText.text = hp.ToString();
-                healthLight.color = hpText.color = hp <= 25 ? Blood : Aqua;
-                Bar(healthFill, hp * .01f);
+                lastHp = hp; lastMaxHp = MaxHp; hpText.text = hp.ToString();
+                healthLight.color = hpText.color = hp * 4 <= MaxHp ? Blood : Aqua;
+                Bar(healthFill, (float)hp / MaxHp);
             }
-            if (lastPotions != potions)
+            if (lastPotions != potions * 16 + ManaPotions)
             {
-                lastPotions = potions; itemText.text = stereo ? "포션  × " + potions : "포션 " + potions;
+                lastPotions = potions * 16 + ManaPotions; itemText.text = "체력 " + potions + " · 마력 " + ManaPotions;
             }
             int percent = Mathf.RoundToInt(Mathf.Clamp01(charge) * 100);
             if (lastCharge != percent)
@@ -187,6 +187,30 @@ namespace BladeTrail
                 if (focusFill) Bar(focusFill, percent * .01f);
                 focusText.text = !stereo && percent == 0 ? "" : percent >= 100 ? "충전 완료" : "충전 " + percent + "%";
             }
+        }
+
+        public int MaxHp = 100, ManaPotions;
+        int lastMaxHp = -1;
+
+        // Level and experience, under the purse.
+        RectTransform rank, rankFill; Text rankText; int lastLevel = -1, lastXp = -1;
+        public void ShowLevel(int level, int xp, int need, bool visible)
+        {
+            if (!sheet) return;
+            if (!rank)
+            {
+                if (!visible) return;
+                float height = stereo ? 38 : 32;
+                rank = Panel(top, "Level", 441, (stereo ? 262 : 300) - height - 4, 264, height, Ink);
+                Plate(rank, "Spine", 130, 0, 4, height, Aqua);
+                rankText = Label(rank, "Level", -6, 4, 232, 26, 19, Paper, TextAnchor.MiddleRight);
+                rankFill = Meter(rank, "Experience", 0, -height * .5f + 5, 232, 4, Aqua, out _);
+            }
+            Active(rank, visible);
+            if (!visible || (lastLevel == level && lastXp == xp)) return;
+            lastLevel = level; lastXp = xp;
+            rankText.text = need > 0 ? "Lv." + level + "     경험치 " + xp + " / " + need : "Lv." + level + "     최고 레벨";
+            Bar(rankFill, need > 0 ? (float)xp / need : 1);
         }
 
         // The purse, under the opponent plate.
@@ -205,7 +229,7 @@ namespace BladeTrail
             if (lastGold != gold || lastMana != mana)
             {
                 lastGold = gold; lastMana = mana;
-                purseText.text = (mana > 0 ? "마력 " + mana + "     " : "") + "골드   " + gold + " G";
+                purseText.text = "마력 " + mana + " / " + WarriorRun.ManaCap + "     골드 " + gold + " G";
             }
         }
 

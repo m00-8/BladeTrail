@@ -14,7 +14,7 @@ namespace BladeTrail
         void PrepareSkills()
         {
             pops=stage.gameObject.AddComponent<TrailDamage>();pops.Build(eye);
-            skills=stage.gameObject.AddComponent<TrailSkills>();skills.Build(field.Pool);
+            skills=stage.gameObject.AddComponent<TrailSkills>();skills.Build(foes);
             skills.HitSlime=SkillHitSlime;skills.HitGuardian=SkillHitGuardian;
             skills.Guardian=()=>boss?boss.transform:null;
             skills.Sound=(key,where)=>fx.At(key,where);
@@ -56,7 +56,7 @@ namespace BladeTrail
         bool SkillHitSlime(FieldSlime victim,int power)
         {
             if(!game.InField || game.Finished || !victim || !victim.Alive)return false;
-            Vector3 where=victim.transform.position;float lift=victim.HitRadius*2+.55f;
+            Vector3 where=victim.transform.position;float lift=victim.Crown;
             int amount=game.Forged(power);
             int before=victim.Health,most=victim.Maximum;
             if(!victim.TakeDamage(amount))return false;
@@ -84,7 +84,7 @@ namespace BladeTrail
         }
         void StruckSlime(FieldSlime victim,Vector3 where,int before,int most,int amount,bool heavy)
         {
-            float lift=victim?victim.HitRadius*2+.55f:1.3f;
+            float lift=victim?victim.Crown:1.3f;
             Struck(victim && victim.Alive?victim.transform:null,where,lift,Mathf.Min(before,amount),Mathf.Max(0,before-amount),most,heavy);
         }
         void StruckGuardian(int amount,bool heavy)

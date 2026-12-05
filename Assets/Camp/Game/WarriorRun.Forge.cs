@@ -19,6 +19,7 @@ namespace BladeTrail
             Gold-=price; Tier=tier; Edge=edge;
             return true;
         }
-        public int Forged(int amount) => amount<=0?0:(amount*Edge+50)/100;
+        // The weapon's edge and the wielder's level both scale a blow.
+        public int Forged(int amount) => amount<=0?0:(amount*Edge*Might+5000)/10000;
     }
 }

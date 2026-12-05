@@ -22,7 +22,40 @@ namespace BladeTrail
     {
         const string L = "<XRController>{LeftHand}/";
         const string R = "<XRController>{RightHand}/";
-        const int RelicMask = 1, PotionMask = 2, AreaMask = 4, AnchorMask = 8, StringMask = 16;
+        const int RelicMask = 1, PotionMask = 2, AreaMask = 4, AnchorMask = 8, StringMask = 16, ManaMask = 32;
+        XRGrabInteractable manaGrab; XRSocketInteractor manaSocket; Transform hip2;
+
+        public override void SetupMana(GameObject vial, Transform slot)
+        {
+            hip2 = slot;
+            UpdateHip();
+            manaGrab = MakeGrab(vial, ManaMask);
+            manaGrab.selectEntered.AddListener(e => ManaHeld = e.interactorObject is XRDirectInteractor);
+            manaGrab.selectExited.AddListener(_ => ManaHeld = false);
+            var pocket = Child("Mana • XR Socket", slot, false);
+            var trigger = pocket.AddComponent<SphereCollider>();
+            trigger.isTrigger = true;
+            trigger.radius = 0.095f;
+            manaSocket = pocket.AddComponent<XRSocketInteractor>();
+            manaSocket.interactionManager = manager;
+            manaSocket.interactionLayers = ManaMask;
+            manaSocket.attachTransform = pocket.transform;
+            manaSocket.showInteractableHoverMeshes = false;
+            manaSocket.recycleDelayTime = 0.08f;
+            pocket.SetActive(true);
+            ReturnMana();
+        }
+
+        public override void ReturnMana()
+        {
+            ManaHeld = false;
+            if (!ready || !manaGrab || !manaSocket) return;
+            if (manaGrab.isSelected) manager.CancelInteractableSelection((IXRSelectInteractable)manaGrab);
+            UpdateHip();
+            manaGrab.transform.SetPositionAndRotation(hip2.position, hip2.rotation);
+            if (manaGrab.isActiveAndEnabled && manaSocket.isActiveAndEnabled)
+                manager.SelectEnter((IXRSelectInteractor)manaSocket, (IXRSelectInteractable)manaGrab);
+        }
         const int CampPhysicsLayer = 30;
         const float StickThreshold = 0.68f, NeutralThreshold = 0.36f;
         readonly TeleportationAnchor[] anchors = new TeleportationAnchor[3];
@@ -98,7 +131,7 @@ namespace BladeTrail
             hand.PutsDown = it => bowGrab && ReferenceEquals(it, bowGrab);
             hand.interactionManager = manager;
             hand.handedness = left ? InteractorHandedness.Left : InteractorHandedness.Right;
-            hand.interactionLayers = RelicMask | PotionMask | StringMask;
+            hand.interactionLayers = RelicMask | PotionMask | StringMask | ManaMask;
             hand.improveAccuracyWithSphereCollider = true;
             hand.physicsLayerMask = directPhysicsMask;
             hand.physicsTriggerInteraction = QueryTriggerInteraction.Collide;
@@ -399,6 +432,11 @@ namespace BladeTrail
         {
             if (Held && (LeftHeld ? left : right)) ReturnRelic();
             else if (Pulling && (LeftHeld ? right : left)) CancelInput();
+            if (ManaHeld && manaGrab)
+            {
+                var other=manaGrab.firstInteractorSelecting as XRDirectInteractor;
+                if (other!=null && (ReferenceEquals(other,leftInteractor) ? left : right)) ReturnMana();
+            }
             if (!PotionHeld || !potionGrab) return;
             var hand=potionGrab.firstInteractorSelecting as XRDirectInteractor;
             if (hand!=null && (ReferenceEquals(hand,leftInteractor) ? left : right)) ReturnPotion();
@@ -416,6 +454,11 @@ namespace BladeTrail
             Vector3 pos = head.position + facing * new Vector3(-0.235f, -0.54f, 0.16f);
             pos.y = Mathf.Max(transform.position.y + 0.28f, pos.y);
             hip.SetPositionAndRotation(pos, facing);
+            if (!hip2) return;
+            // The blue flask rides on the right hip.
+            pos = head.position + facing * new Vector3(0.235f, -0.54f, 0.16f);
+            pos.y = Mathf.Max(transform.position.y + 0.28f, pos.y);
+            hip2.SetPositionAndRotation(pos, facing);
         }
 
         void ExpectWarp(Vector3 target)

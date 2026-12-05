@@ -5,12 +5,12 @@ namespace BladeTrail
     public sealed partial class WarriorRun
     {
         public const int SkillCount=3;
-        public const int StartingMana=3;
-        // Mana comes back on its own, one point at a time; the apothecary's flask fills it faster.
-        public const float ManaEvery=5f;
-        static readonly int[] costs={1,2,3};
+        public const int StartingMana=100;
+        // Mana comes back on its own; the blue flask fills it faster.
+        public const float ManaRate=2f;
+        static readonly int[] costs={15,30,45};
         static readonly float[] rests={3f,7f,12f};
-        static readonly int[] powers={30,26,60};
+        static readonly int[] powers={48,42,96};
         readonly float[] waits=new float[SkillCount];
         float manaClock;
 
@@ -45,8 +45,8 @@ namespace BladeTrail
             if(Finished || !(delta>0))return;
             for(int i=0;i<SkillCount;i++)waits[i]=Math.Max(0,waits[i]-delta);
             if(!Chosen || Mana>=ManaCap){manaClock=0;return;}
-            manaClock+=delta;
-            if(manaClock>=ManaEvery){manaClock-=ManaEvery;Mana++;}
+            manaClock+=delta*ManaRate;
+            if(manaClock>=1){int whole=(int)manaClock;manaClock-=whole;Mana=Math.Min(ManaCap,Mana+whole);}
         }
         // A skill reaches the guardian whatever the class. An opening takes it whole; armour turns two thirds.
         // It does not close the opening, so a blade or an arrow can still follow it in.

@@ -20,8 +20,8 @@ namespace BladeTrail
         public static int ShotPower(float draw,bool focused)
         {
             if(draw<MinimumDraw)return 0;
-            if(focused && draw>=.98f)return 38;
-            return 8+(int)Math.Round(16*Math.Min(1,(draw-MinimumDraw)/(1-MinimumDraw)));
+            if(focused && draw>=.98f)return 24;
+            return 5+(int)Math.Round(9*Math.Min(1,(draw-MinimumDraw)/(1-MinimumDraw)));
         }
     }
 }

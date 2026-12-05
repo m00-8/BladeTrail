@@ -46,7 +46,8 @@ namespace BladeTrail
             {
                 Vector3 to=aim-feet;to.y=0;
                 if(to.magnitude>26)aim=feet+to.normalized*26;
-                skills.Meteor(aim,feet,power);fx.Sound("Charge");
+                if(Archer)skills.Rain(aim,feet,power);else skills.Meteor(aim,feet,power);
+                fx.Sound("Charge");
             }
             rig.Buzz(true,.7f,.12f);rig.Buzz(false,.7f,.12f);hud.Flash(false);
             Note(WarriorRun.SkillName(game.Class,ask),.9f);

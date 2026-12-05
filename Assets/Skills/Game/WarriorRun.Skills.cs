@@ -22,7 +22,7 @@ namespace BladeTrail
         {
             if(skill==0)return role==Role.Archer?"관통 사격":"별빛 검기";
             if(skill==1)return role==Role.Archer?"화살 폭풍":"회오리 베기";
-            return "유성 낙하";
+            return role==Role.Archer?"화살비":"유성 낙하";
         }
 
         // Null when the skill can be used now, otherwise why not.

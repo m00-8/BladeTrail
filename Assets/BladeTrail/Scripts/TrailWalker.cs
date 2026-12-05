@@ -72,6 +72,7 @@ namespace BladeTrail
             sword.RegisterRack();
             PrepareArchery();
             PrepareForge();
+            PrepareSkills();
             potion=fx.CreatePotion();
             field.PlayerHit+=OnSlimeHit;
             field.StageChanged+=OnFieldStage;
@@ -260,6 +261,7 @@ namespace BladeTrail
                 else if(game.Area==Zone.Guardian && (InRange || game.Attack!=Pattern.None)) Battle();
                 else trace.Clear();
                 Archery();
+                Skills();
                 if(game.InField || game.Area==Zone.Camp) ValleyWalk.SetEncounter(0,0,0);
                 else if(game.Area==Zone.Guardian)
                     ValleyWalk.SetEncounter(idleBoss.x,idleBoss.z,.92f);
@@ -356,13 +358,22 @@ namespace BladeTrail
                     var paired=charged && victim.Kind==SlimeKind.Fragment
                         ? FindSecondFragment(victim) : null;
                     int amount=game.Forged(WarriorRun.StrikePower(grade==2,charged));
+                    int before=victim.Health,most=victim.Maximum;
                     if(!victim.TakeDamage(amount))return;
+                    StruckSlime(victim,where-Vector3.up*.55f,before,most,amount,grade==2);
                     Bounty(victim);
-                    if(paired && paired.Alive){paired.TakeDamage(amount);Bounty(paired);}
+                    if(paired && paired.Alive)
+                    {
+                        Vector3 beside=paired.transform.position;before=paired.Health;most=paired.Maximum;
+                        if(paired.TakeDamage(amount))StruckSlime(paired,beside,before,most,amount,true);
+                        Bounty(paired);
+                    }
                 }
                 else
                 {
-                    if(game.Strike(grade==2,charged)<=0)return;
+                    int dealt=game.Strike(grade==2,charged);
+                    if(dealt<=0)return;
+                    StruckGuardian(dealt,grade==2);
                     where=boss.transform.position+Vector3.up*1.35f;
                 }
                 lastStrike=Now;charge=0;trace.Clear();animationSignal=false;
@@ -468,7 +479,7 @@ namespace BladeTrail
             string enemy=live?(targetSlime.Kind==SlimeKind.Splitter?"분열 슬라임":targetSlime.Kind==SlimeKind.Fragment?"분열체":"기본 슬라임"):
                 game.Area==Zone.Guardian?(game.Life<=72?"분노한 수문장":"수문장"):"";
             bool archer=Archer;
-            string help=archer?(vr?"반대 손 그립으로 시위 당기기   ·   놓아서 발사   ·   Y 도약":"좌클릭 누른 채 당기기   ·   놓아서 발사   ·   Space 도약   ·   H 포션"):
+            string help=archer?(vr?"반대 손 그립으로 시위 당기기   ·   놓아서 발사   ·   A 도약":"좌클릭 누른 채 당기기   ·   놓아서 발사   ·   Space 도약   ·   H 포션"):
                 vr?"트리거 충전   ·   왼쪽 허리 포션   ·   검은 반대 손으로 옮겨 잡기":"클릭 궤적   ·   Shift 충전   ·   H 포션   ·   R 재시작";
             string traceGoal=archer?(vr?"시위를 끝까지 당겨 조준하고 놓으세요":"좌클릭을 누른 채 조준하고 놓으세요"):
                 vr?"흰 점부터 순서대로 이으세요":"왼쪽 클릭으로 궤적을 따라가세요";
@@ -490,7 +501,7 @@ namespace BladeTrail
             else if(game.Next>=0)
             {
                 goal=game.Next==0?"슬라임 들판  ·  "+Bearing(Meadow):game.Next==1?"북쪽 성문  ·  "+Bearing(Threshold):"전당으로 입장  ·  "+Bearing(stops[2].position);
-                help=vr?"왼쪽 스틱 이동   ·   오른손 A 다음 지점   ·   오른쪽 스틱 회전":"WASD 이동   ·   Ctrl 빠르게   ·   휠 드래그 시점   ·   T 다음 지점";
+                help=vr?"왼쪽 스틱 이동   ·   왼손 Y 다음 지점   ·   오른손 A 대시":"WASD 이동   ·   Ctrl 빠르게   ·   휠 드래그 시점   ·   T 다음 지점";
             }
             else if(game.Fighting && (archer ? (game.InField ? !targetSlime : Feet.z<87) : !InRange || !Looking))
             {
@@ -508,15 +519,15 @@ namespace BladeTrail
                         goal=game.Attack==Pattern.Rush?(vr?"바닥 직선  ·  옆으로 도약하세요":"바닥 직선  ·  A 또는 D와 Space로 도약"):
                             game.Attack==Pattern.Sweep?(vr?"굵은 띠  ·  숙이거나 도약하세요":"굵은 띠  ·  C 숙이기 또는 Space 도약"):
                             !InRange?"거리를 유지하세요":game.Strikes==1?"두 번째 일격  ·  다시 도약하세요":"붉은 선  ·  내려치는 순간 도약하세요";
-                        help=vr?"Y 도약   ·   왼쪽 스틱으로 방향   ·   중립이면 뒤로":"Space 도약   ·   WASD 방향   ·   C 숙이기   ·   H 포션";
+                        help=vr?"오른손 A 도약   ·   왼쪽 스틱으로 방향   ·   중립이면 뒤로":"Space 도약   ·   WASD 방향   ·   C 숙이기   ·   H 포션";
                     }
                 }
                 else if(game.HasImpact)
                 {
                     if(game.Attack==Pattern.Sweep)goal=vr?"굵은 띠  ·  숙이거나 옆으로 대시":"굵은 띠  ·  C 숙이기 또는 Space 대시";
-                    else if(game.Attack==Pattern.Rush)goal=vr?"바닥 직선  ·  Y와 왼쪽 스틱으로 대시":"바닥 직선  ·  A 또는 D와 Space로 대시";
+                    else if(game.Attack==Pattern.Rush)goal=vr?"바닥 직선  ·  왼쪽 스틱 옆으로 + 오른손 A 대시":"바닥 직선  ·  A 또는 D와 Space로 대시";
                     else goal=game.Strikes==1?"두 번째 패링  ·  다시 입력하세요":game.Attack==Pattern.Double?"분노  ·  두 번의 패링을 준비하세요":"얇은 선  ·  패링하세요";
-                    help=vr?"붉은 선에 손 맞추기   ·   Y와 왼쪽 스틱 대시":"우클릭 패링   ·   C 숙이기   ·   A/D + Space 대시   ·   H 포션";
+                    help=vr?"붉은 선에 손 맞추기   ·   왼쪽 스틱 + 오른손 A 대시":"우클릭 패링   ·   C 숙이기   ·   A/D + Space 대시   ·   H 포션";
                 }
                 else goal="수문장의 다음 예고를 기다리세요";
             }
@@ -534,6 +545,7 @@ namespace BladeTrail
             }
             hud.ShowChoice(!game.Chosen && !game.Finished && bow,bow);
             hud.ShowPurse(game.Gold,game.Mana,!game.Finished);
+            ShowSkills();
             hud.ShowField(field,game.Finished);
             if(field.Running && field.SpawnIssue!=null)goal=field.SpawnIssue;
             hud.Show(chapter,goal,help,game.Hp,live?targetSlime.Health:game.Life,live?targetSlime.Maximum:game.Maximum,enemy,charge,game.Flasks,

@@ -702,10 +702,38 @@ namespace BladeTrail.Editors
         const float CounterZ = StallD - .12f;
         static readonly float[] FlaskX = { -.32f, .32f };
 
+        // Bottles are not baked into the stall: each spot gets the belt vial's own model, red or blue.
+        struct VialSpot { public Matrix4x4 at; public bool red; public float scale; }
+        static readonly System.Collections.Generic.List<VialSpot> vialSpots = new System.Collections.Generic.List<VialSpot>();
+        const string VialPath = "Assets/Warrior/Valley/Meshes/Vial.asset";
+        const float VialHalf = .0825f;
+        static readonly string[] VialMaterials = { "Ember", "Glass", "Gold", "Iron", "Leather" };
+
         static void Bottle(Shape s, Matrix4x4 m, int liquid, float k = 1)
         {
-            s.Lathe(m, new[] { 0, 0, .05f * k, 0, .078f * k, .03f * k, .088f * k, .09f * k, .072f * k, .15f * k, .032f * k, .195f * k, .027f * k, .25f * k, .035f * k, .262f * k, .035f * k, .277f * k, 0, .277f * k }, 10, liquid);
-            s.Lathe(m, new[] { .025f * k, .277f * k, .023f * k, .312f * k, 0, .314f * k }, 8, Wood);
+            vialSpots.Add(new VialSpot { at = m, red = liquid == Red, scale = k * 1.75f });
+        }
+
+        // The belt vial with its moonwater turned to red: the glass and the glowing core are recoloured, the fittings kept.
+        static Mesh RedVial()
+        {
+            var source = AssetDatabase.LoadAssetAtPath<Mesh>(VialPath);
+            if (!source) throw new System.InvalidOperationException("Missing " + VialPath);
+            var mesh = Object.Instantiate(source);
+            mesh.name = "VialRed";
+            var colours = mesh.colors32;
+            var done = new bool[colours.Length];
+            for (int sub = 0; sub < 2 && sub < mesh.subMeshCount; sub++)
+                foreach (int i in mesh.GetTriangles(sub))
+                {
+                    if (done[i]) continue;
+                    done[i] = true;
+                    var c = colours[i];
+                    float bright = Mathf.Max(c.g, c.b), dim = c.r;
+                    colours[i] = new Color32((byte)Mathf.Min(255, bright * 1.04f), (byte)(dim * .42f + bright * .06f), (byte)(dim * .46f + bright * .09f), c.a);
+                }
+            mesh.colors32 = colours;
+            return Keep(mesh, Potions + "VialRed.asset");
         }
 
         static void Jar(Shape s, Matrix4x4 m, int body, float k = 1)
@@ -719,6 +747,7 @@ namespace BladeTrail.Editors
             var s = new Shape(StallTints);
             var m = Matrix4x4.identity;
             float W = StallW, D = StallD;
+            vialSpots.Clear();
 
             // Plank floor, plank back wall, and low side panels.
             s.Box(m, new Vector3(0, .06f, 0), new Vector3(W * 2 + .2f, .12f, D * 2 + .2f), Walnut);
@@ -879,18 +908,16 @@ namespace BladeTrail.Editors
         static GameObject BuildApothecary()
         {
             var stallMesh = StallMesh(out int[] stallUsed);
-            var health = FlaskMesh("HealthFlask", new Color32(214, 44, 52, 240), out int[] flaskUsed);
-            var mana = FlaskMesh("ManaFlask", new Color32(52, 118, 226, 240), out _);
+            Folder("Assets/Camp", "Apothecary");
+            var health = RedVial();
+            var mana = AssetDatabase.LoadAssetAtPath<Mesh>(VialPath);
             var hat = AlchemistHat(out int[] hatUsed);
 
             string library = Potions + "Apothecary.asset";
             AssetDatabase.DeleteAsset(library);
             AssetDatabase.CreateAsset(stallMesh, library);
-            AssetDatabase.AddObjectToAsset(health, library);
-            AssetDatabase.AddObjectToAsset(mana, library);
             AssetDatabase.AddObjectToAsset(hat, library);
 
-            string[] flaskNames = { "Glass", "Oak", "Gold" };
             var root = new GameObject("Apothecary");
             var shop = root.AddComponent<CampApothecary>();
             Part("StandVisual", root.transform, stallMesh, Pick(StallMaterials, stallUsed));
@@ -904,7 +931,18 @@ namespace BladeTrail.Editors
             keeper.tint = new Color(.62f, .84f, 1f); keeper.build = .96f; keeper.stature = .98f;
             keeper.hat = hat; keeper.hatMaterials = Pick(StallMaterials, hatUsed); keeper.hatLift = .1f;
 
-            var flaskMaterials = Pick(flaskNames, flaskUsed);
+            var flaskMaterials = new Material[VialMaterials.Length];
+            for (int i = 0; i < flaskMaterials.Length; i++) flaskMaterials[i] = Load(Valley + VialMaterials[i] + ".mat");
+            var stock = new GameObject("Stock").transform;
+            stock.SetParent(root.transform, false);
+            foreach (var spot in vialSpots)
+            {
+                var vial = Part(spot.red ? "Red vial" : "Blue vial", stock, spot.red ? health : mana, flaskMaterials).transform;
+                vial.localPosition = spot.at.MultiplyPoint3x4(new Vector3(0, VialHalf * spot.scale, 0));
+                vial.localRotation = spot.at.rotation;
+                vial.localScale = Vector3.one * spot.scale;
+                vial.GetComponent<MeshRenderer>().shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            }
             shop.wares = new[]
             {
                 Flask(root.transform, "체력 포션", false, 30, 1, FlaskX[0], health, flaskMaterials),
@@ -920,8 +958,10 @@ namespace BladeTrail.Editors
             var node = new GameObject(title).transform;
             node.SetParent(parent, false);
             node.localPosition = new Vector3(x, 1.071f, CounterZ + .1f);
-            Part("Flask", node, mesh, materials).transform.localScale = Vector3.one * 1.5f;
-            return new CampApothecary.Ware { title = title, mana = mana, price = price, amount = amount, node = node, height = .47f };
+            var flask = Part("Flask", node, mesh, materials).transform;
+            flask.localScale = Vector3.one * 2.4f;
+            flask.localPosition = new Vector3(0, VialHalf * 2.4f, 0);
+            return new CampApothecary.Ware { title = title, mana = mana, price = price, amount = amount, node = node, height = .42f };
         }
 
         // ---------------------------------------------------------------- scene

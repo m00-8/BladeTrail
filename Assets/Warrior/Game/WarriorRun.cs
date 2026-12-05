@@ -47,7 +47,12 @@ namespace BladeTrail
         internal void RefillFlasks(){if(!Finished)Flasks=2;}
 #endif
         // The weapon in hand decides the class. It may change whenever another one is picked up.
-        public void Select(Role role=Role.Swordsman) { if(!Finished && role!=Role.None) Class=role; }
+        public void Select(Role role=Role.Swordsman)
+        {
+            if(Finished || role==Role.None)return;
+            if(!Chosen)Mana=Math.Max(Mana,StartingMana);
+            Class=role;
+        }
         public bool Travel(int to)
         {
             if(to<0 || to!=Next) return false;

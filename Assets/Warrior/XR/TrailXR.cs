@@ -38,7 +38,8 @@ namespace BladeTrail
         Transform head, hip;
         Material pointerMat;
         LineRenderer rayLine, hoop;
-        InputAction leftStick, rightStick, advance, restart, campAim, dashButton;
+        InputAction leftStick, rightStick, advance, restart, campAim, dashButton, stickPress;
+        bool skillLatched;
         int destination = -1, directPhysicsMask;
         bool turnLatched, aiming, ready;
         Vector3 previousView;
@@ -285,9 +286,11 @@ namespace BladeTrail
 
             leftStick = Read("Free movement", L + "thumbstick", false);
             campAim = Read("Camp teleport", L + "primaryButton", true);
-            dashButton = Read("Evade", L + "secondaryButton", true);
+            // The dash sits under the right thumb so the left stick can steer it.
+            dashButton = Read("Evade", R + "primaryButton", true);
             rightStick = Read("Turn", R + "thumbstick", false);
-            advance = Read("Next location", R + "primaryButton", true);
+            advance = Read("Next location", L + "secondaryButton", true);
+            stickPress = Read("Third skill", R + "thumbstickClicked", true);
             restart = Read("Restart", R + "secondaryButton", true);
             ready = true;
             ReturnPotion();
@@ -473,6 +476,14 @@ namespace BladeTrail
                 turn.rightHandTurnInput.manualValue = new Vector2(Mathf.Sign(r.x), 0);
                 turnLatched = true;
             }
+            // Skills: the right stick pushed up, pulled down, or pressed in. Turning keeps the sideways push.
+            if (Mathf.Abs(r.y) < NeutralThreshold) skillLatched = false;
+            if (!Rooted && !skillLatched && Mathf.Abs(r.y) > StickThreshold && Mathf.Abs(r.y) > Mathf.Abs(r.x) * 1.4f)
+            {
+                skillLatched = true;
+                SkillRequest = r.y > 0 ? 0 : 1;
+            }
+            if (!Rooted && stickPress.WasPressedThisFrame()) SkillRequest = 2;
             bool inCamp = head.position.z < 17f;
             if (pointer.gameObject.activeSelf != inCamp)
             {
@@ -491,7 +502,7 @@ namespace BladeTrail
             if(advanceNow)
             {
                 anchors[destination].RequestTeleport();
-                Buzz(false, 0.21f, 0.045f);
+                Buzz(true, 0.21f, 0.045f);
             }
             else if(Rooted){}
             else if(!aim && dashButton.WasPressedThisFrame())
@@ -538,6 +549,7 @@ namespace BladeTrail
             leftStick?.Dispose();
             campAim?.Dispose();
             dashButton?.Dispose();
+            stickPress?.Dispose();
             rightStick?.Dispose();
             advance?.Dispose();
             restart?.Dispose();

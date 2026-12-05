@@ -100,15 +100,24 @@ namespace BladeTrail
                 where=victim.transform.position+Vector3.up*.55f;
                 var paired=hit.Focused && victim.Kind==SlimeKind.Fragment ? FindSecondFragment(victim) : null;
                 int power=game.Forged(hit.Power);
+                Vector3 foot=victim.transform.position;int before=victim.Health,most=victim.Maximum;
                 if(!victim.TakeDamage(power))return;
+                StruckSlime(victim,foot,before,most,power,hit.Focused || hit.Power>=24);
                 Bounty(victim);
-                if(paired && paired.Alive){paired.TakeDamage(power);Bounty(paired);}
+                if(paired && paired.Alive)
+                {
+                    foot=paired.transform.position;before=paired.Health;most=paired.Maximum;
+                    if(paired.TakeDamage(power))StruckSlime(paired,foot,before,most,power,true);
+                    Bounty(paired);
+                }
                 text=hit.Focused?"집중 사격  ·  별빛 화살":hit.Power>=24?"만작 명중  ·  강한 화살":"명중";
             }
             else if(hit.Guardian)
             {
                 bool open=game.Exposed;
-                if(game.Shoot(game.Forged(hit.Power))<=0)return;
+                int dealt=game.Shoot(game.Forged(hit.Power));
+                if(dealt<=0)return;
+                StruckGuardian(dealt,open && (hit.Focused || hit.Power>=24));
                 animationSignal=false;
                 text=!open?"갑옷에 막혔습니다  ·  빈틈을 노리세요":hit.Focused?"집중 사격  ·  별빛 화살":hit.Power>=24?"빈틈 명중  ·  강한 화살":"빈틈 명중";
                 if(game.Area==Zone.Won){boss.SetActive(false);fx.Sound("Win");endTime=Now;}

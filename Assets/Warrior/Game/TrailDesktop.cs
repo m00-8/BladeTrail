@@ -64,7 +64,13 @@ namespace BladeTrail
             Hovering=!Held && AllowSword && sword.CanAim(eye);
             HoveringBow=!Held && AllowBow && !Hovering && bowRest && bowRest.CanAim(eye);
             // The class choice at the start: 1 takes the sword, 2 takes the bow, from anywhere.
-            if(Application.isFocused && !Held && Choosing)
+            if(Application.isFocused && !Choosing)
+            {
+                if(k.digit1Key.wasPressedThisFrame || k.numpad1Key.wasPressedThisFrame)SkillRequest=0;
+                else if(k.digit2Key.wasPressedThisFrame || k.numpad2Key.wasPressedThisFrame)SkillRequest=1;
+                else if(k.digit3Key.wasPressedThisFrame || k.numpad3Key.wasPressedThisFrame)SkillRequest=2;
+            }
+            else if(Application.isFocused && !Held)
             {
                 if(k.digit1Key.wasPressedThisFrame || k.numpad1Key.wasPressedThisFrame)Attach(this,false);
                 else if(bowRest && (k.digit2Key.wasPressedThisFrame || k.numpad2Key.wasPressedThisFrame))Attach(this,true,true);

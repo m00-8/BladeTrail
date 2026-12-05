@@ -209,6 +209,32 @@ namespace BladeTrail
             }
         }
 
+        // The three skills along the bottom: the key, the name, and the cost or the seconds left.
+        RectTransform skillBar; readonly Text[] skillText = new Text[WarriorRun.SkillCount];
+        static readonly Color Spent = new Color(.62f, .66f, .68f, .9f);
+        public void ShowSkills(bool visible, string[] names, string[] keys, float[] waits, int mana)
+        {
+            if (!sheet) return;
+            if (!skillBar)
+            {
+                if (!visible) return;
+                float slot = stereo ? 268 : 166, height = stereo ? 40 : 42;
+                skillBar = Panel(bottom, "Skills", stereo ? 0 : 330, stereo ? -268 : -352, slot * 3 + 12, height, Ink);
+                for (int i = 0; i < skillText.Length; i++)
+                    skillText[i] = Label(skillBar, "Skill " + (i + 1), (i - 1) * slot, 0, slot - 8, height - 4, stereo ? 20 : 18, Aqua);
+            }
+            Active(skillBar, visible);
+            if (!visible) return;
+            for (int i = 0; i < skillText.Length; i++)
+            {
+                int cost = WarriorRun.SkillCost(i);
+                bool resting = waits[i] > 0, ready = !resting && mana >= cost;
+                Set(skillText[i], "[" + keys[i] + "] " + names[i] + (resting ? "  " + waits[i].ToString("0.0") + "초" : "  마력 " + cost));
+                Color tint = ready ? (i == 2 ? Gold : Aqua) : Spent;
+                if (skillText[i].color != tint) skillText[i].color = tint;
+            }
+        }
+
         // The class choice shown while the hands are still empty.
         RectTransform choice;
         public void ShowChoice(bool visible,bool archerAvailable)

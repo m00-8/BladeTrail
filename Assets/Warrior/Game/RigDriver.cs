@@ -19,6 +19,8 @@ namespace BladeTrail
         public bool Choosing => AllowSword && AllowBow;
         // No walking, dashing or teleporting: set until a class has been chosen.
         public bool Rooted;
+        // The skill asked for this frame, 0 to 2, or -1. The walker takes it and clears it.
+        [System.NonSerialized] public int SkillRequest = -1;
         public uint GripGeneration { get; private set; }
         public event System.Action<bool> GripChanged;
         public event System.Action InputCancelled;

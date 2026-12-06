@@ -12,6 +12,8 @@ namespace BladeTrail
         public override void ReturnMana(){sip=-1;ManaHeld=false;if(mana)mana.SetPositionAndRotation(belt2.position,belt2.rotation);}
         Transform[] targets; int destination=-1;
         float yaw,pitch,trace=-1,drink=-1;
+        // How far down the view tilts, in degrees. The ranger's body is laid out for this angle.
+        const float LookDown=TrailRanger.LookDown;
         public bool Guarding { get; private set; }
         public bool Swinging => trace>=0;
         public bool Quick { get; private set; }
@@ -50,11 +52,11 @@ namespace BladeTrail
             if(m!=null&&m.middleButton.isPressed)
             {
                 Vector2 d=m.delta.ReadValue();
-                yaw+=d.x*.13f;pitch=Mathf.Clamp(pitch-d.y*.13f,-50,50);
+                yaw+=d.x*.13f;pitch=Mathf.Clamp(pitch-d.y*.13f,-50,LookDown);
             }
             if(k.tabKey.wasPressedThisFrame){yaw=pitch=0;}
             transform.rotation=Quaternion.Euler(0,yaw,0);
-            eye.transform.localRotation=Quaternion.Euler(pitch,0,0);
+            eye.transform.localRotation=Quaternion.Euler(pitch,0,0)*CastView();
             if(Application.isFocused)
             {
                 Vector3 dir=transform.forward*((k.wKey.isPressed?1:0)-(k.sKey.isPressed?1:0))+
@@ -117,14 +119,15 @@ namespace BladeTrail
             v.localPosition=Vector3.up*(duck?1.15f:1.62f);
             Quaternion f=transform.rotation;
             Vector3 center=v.position+f*new Vector3(0,-.24f,.49f);
-            belt.SetPositionAndRotation(v.position+f*new Vector3(-.21f,-.60f,.21f),f);
-            if(belt2)belt2.SetPositionAndRotation(v.position+f*new Vector3(.21f,-.60f,.21f),f);
+            // The flasks stand in their cups on the ranger's belt, one at each hip.
+            if(!Hip(true,belt))belt.SetPositionAndRotation(v.position+f*TrailRanger.Flask(-1),f);
+            if(belt2 && !Hip(false,belt2))belt2.SetPositionAndRotation(v.position+f*TrailRanger.Flask(1),f);
             float lift=drink>=0?drink:sip;
             Vector3 lp=lift<0?v.position+f*new Vector3(-.265f,-.28f,.42f):
                 Vector3.Lerp((drink>=0?belt:belt2).position,v.position+f*new Vector3(0,-.09f,.095f),Mathf.Clamp01(lift*2.6f));
-            if(mana)mana.SetPositionAndRotation(sip>=0?lp:belt2.position,f*Quaternion.Euler(0,0,sip<0?0:-45));
+            if(mana)mana.SetPositionAndRotation(sip>=0?lp:belt2.position,sip<0?belt2.rotation:f*Quaternion.Euler(0,0,-45));
             left.SetPositionAndRotation(lp,f*Quaternion.Euler(-8,12,16));
-            potion.SetPositionAndRotation(drink>=0?lp:belt.position,f*Quaternion.Euler(0,0,drink<0?0:-45));
+            potion.SetPositionAndRotation(drink>=0?lp:belt.position,drink<0?belt.rotation:f*Quaternion.Euler(0,0,-45));
             if(Held && Bow && bow){PoseBow(v,f);return;}
             Vector3 pos=new Vector3(.29f,-.04f,-.055f);
             if(Guarding)pos=new Vector3(.01f,.17f,-.01f);

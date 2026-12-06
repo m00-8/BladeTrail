@@ -20,14 +20,23 @@ namespace BladeTrail
             skills.Sound=(key,where)=>fx.At(key,where);
         }
 
+        int owed=-1; float owedAt;
         void Skills()
         {
             game.Recover(Time.deltaTime);
+            // A skill the rig is acting out is let go at its moment of release.
+            if(owed>=0 && Time.time>=owedAt){int due=owed;owed=-1;if(game.Chosen && !restarting)Launch(due);}
             int ask=rig.SkillRequest;rig.SkillRequest=-1;
             if(ask<0 || ask>=WarriorRun.SkillCount || !game.Chosen || restarting)return;
             string refusal=game.SkillRefusal(ask);
             if(refusal!=null){if(refusal.Length>0)Note(refusal,.9f);return;}
-            if(!game.Cast(ask))return;
+            if(owed>=0 || !game.Cast(ask))return;
+            float wait=rig.SkillCast(ask);
+            if(wait>0){owed=ask;owedAt=Time.time+wait;return;}
+            Launch(ask);
+        }
+        void Launch(int ask)
+        {
             Vector3 feet=Feet;feet.y=transform.position.y;
             Vector3 ahead=Facing*Vector3.forward;
             bool live=game.InField && targetSlime && targetSlime.Alive;

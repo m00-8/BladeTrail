@@ -7,6 +7,14 @@ namespace BladeTrail
         // The blue flask on the other hip. Called once, after Setup.
         public virtual void SetupMana(GameObject vial, Transform slot) {}
         public virtual void ReturnMana() {}
+        // The player's body, when there is one. Its hips carry the flasks.
+        public TrailBody Body;
+        protected bool Hip(bool left, Transform slot)
+        {
+            if (!Body || !slot) return false;
+            Body.Hold(left, slot);
+            return true;
+        }
         public bool Held { get; private set; }
         public bool LeftHeld { get; private set; }
         // Which weapon the grip belongs to. It keeps its value after a release.
@@ -24,6 +32,9 @@ namespace BladeTrail
         public bool Rooted;
         // The skill asked for this frame, 0 to 2, or -1. The walker takes it and clears it.
         [System.NonSerialized] public int SkillRequest = -1;
+        // A skill has been cast. A rig that acts it out returns how long until the moment of release,
+        // and the skill is let go then; 0 lets it go at once.
+        public virtual float SkillCast(int skill) { return 0; }
         public uint GripGeneration { get; private set; }
         public event System.Action<bool> GripChanged;
         public event System.Action InputCancelled;

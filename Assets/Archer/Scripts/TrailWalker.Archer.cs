@@ -65,8 +65,6 @@ namespace BladeTrail
             if(!pull)
             {
                 if(!wasPulling)return;
-                // Mana steadies a full draw at once.
-                if(!focused && draw>=.98f && game.SpendMana())focused=true;
                 int power=WarriorRun.ShotPower(draw,focused);
                 if(power>0)
                 {

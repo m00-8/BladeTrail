@@ -449,6 +449,7 @@ namespace BladeTrail
 
         void UpdateHip()
         {
+            if (Hip(true, hip)) { Hip(false, hip2); return; }
             Vector3 flat = Vector3.ProjectOnPlane(head.forward, Vector3.up);
             Quaternion facing = flat.sqrMagnitude < 0.01f ? transform.rotation : Quaternion.LookRotation(flat);
             Vector3 pos = head.position + facing * new Vector3(-0.235f, -0.54f, 0.16f);

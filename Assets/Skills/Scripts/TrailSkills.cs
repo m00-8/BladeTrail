@@ -117,7 +117,7 @@ namespace BladeTrail
             for (int i = 0; i <= n; i++)
             {
                 float t = i / (float)n, a = Mathf.Lerp(-78, 78, t) * Mathf.Deg2Rad;
-                float thick = .34f * Mathf.Pow(Mathf.Sin(t * Mathf.PI), .8f);
+                float thick = .34f * Mathf.Pow(Mathf.Max(0, Mathf.Sin(t * Mathf.PI)), .8f);
                 var d = new Vector3(Mathf.Sin(a), 0, Mathf.Cos(a));
                 v[i * 2] = d * (1 - thick) - Vector3.forward * .55f; v[i * 2 + 1] = d - Vector3.forward * .55f;
                 uv[i * 2] = new Vector2(t, .12f); uv[i * 2 + 1] = new Vector2(t, .8f);

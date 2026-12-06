@@ -15,7 +15,8 @@ namespace BladeTrail
         public Transform leftGate, rightGate;
         Camera eye; Transform head,left,right,belt,stage;
         GameObject relic,potion,manaVial,handL,handR,boss,oldBoss,scout;
-        Transform belt2; bool manaInHand;
+        Transform belt2; bool manaInHand; TrailBody body; TrailGrasp grasp;
+        [Tooltip("아래를 보면 궁수의 몸(가슴·벨트·다리·부츠)이 보입니다. 끄면 손과 포션만 남습니다.")] public bool rangerBody=true;
         public CampSword sword;
         public SlimeField field;
         [Min(.3f)] public float swordReach = 3.1f;
@@ -59,7 +60,7 @@ namespace BladeTrail
             Vector3[] coords={new Vector3(0,0,37),new Vector3(0,0,74),new Vector3(0,0,94)};
             for(int i=0;i<3;i++){stops[i]=TrailEffects.Root("Arrival "+(i+1),stage);stops[i].position=coords[i];}
             handL=TrailArt.Create("Hand_L",left);handR=TrailArt.Create("Hand_R",right);
-            if(handL)handL.transform.localPosition=new Vector3(0,0,-.075f);
+            if(handL){handL.transform.localPosition=new Vector3(0,0,-.075f);grasp=handL.AddComponent<TrailGrasp>();}
             if(handR)handR.transform.localPosition=new Vector3(0,0,-.075f);
             scout=TrailArt.Create("Adventurer",stage);
             if(scout)scout.transform.SetPositionAndRotation(new Vector3(-1.26f,0,2.7f),Quaternion.Euler(0,149,0));
@@ -84,11 +85,15 @@ namespace BladeTrail
             field.StageChanged+=OnFieldStage;
             if(vr)rig=gameObject.AddComponent<TrailXR>();
             else {desk=gameObject.AddComponent<TrailDesktop>();rig=desk;}
+            // The whole figure under the camera is optional: its chest hides the belt from a look down.
+            rig.Body=body;
             rig.OnDash=Dash;rig.OnRestart=Restart;
             rig.GripChanged+=GripChanged;
             rig.InputCancelled+=ClearWeaponInput;
             rig.Setup(eye,left,right,relic,bow?bow.gameObject:null,potion,belt,stops);rig.SetDestination(-1);
             rig.SetupMana(manaVial,belt2);
+            // The ranger's own body under the eyes: chest, belt with the flasks at the hips, legs and boots.
+            if(rangerBody && desk)TrailRanger.Create(stage,transform,head,left,right);
 #if UNITY_EDITOR || DEVELOPMENT_BUILD
             if(desk) tools=gameObject.AddComponent<DevelopmentPanel>();
             if(tools)tools.Setup(game,field,rig,potion,hud,eye);
@@ -202,6 +207,7 @@ namespace BladeTrail
                     game.Select(role);rig.Pace=archer?1.25f:1f;
                     // The choice is final for this run: the other weapon stays on the rack.
                     rig.AllowSword=!archer;rig.AllowBow=archer;
+                    if(body)body.Quiver=archer;
                     fx.Sound("Select");Note(archer?"궁수 선택 완료":"검사 선택 완료",1);
                 }
                 else Note(archer?"활을 다시 장착했습니다":"한손검을 다시 장착했습니다",.8f);
@@ -246,6 +252,8 @@ namespace BladeTrail
             bool l=(rig.Held&&rig.LeftHeld)||(rig.PotionHeld&&Vector3.Distance(left.position,potion.transform.position)<.17f)||(rig.ManaHeld&&Vector3.Distance(left.position,manaVial.transform.position)<.17f)||(rig.Pulling&&!rig.LeftHeld);
             bool r=(rig.Held&&!rig.LeftHeld)||(rig.PotionHeld&&Vector3.Distance(right.position,potion.transform.position)<.17f)||(rig.ManaHeld&&Vector3.Distance(right.position,manaVial.transform.position)<.17f)||(rig.Pulling&&rig.LeftHeld);
             if(l!=gripL){gripL=l;TrailArt.Play(handL,l?"Grip":"Open");}
+            // On the desktop the bow hand closes right round the grip.
+            if(grasp)grasp.Tight=desk&&rig.Held&&rig.Bow&&rig.LeftHeld&&!rig.PotionHeld&&!rig.ManaHeld;
             if(r!=gripR){gripR=r;TrailArt.Play(handR,r?"Grip":"Open");}
         }
         void Update()
@@ -257,9 +265,11 @@ namespace BladeTrail
             if(tools)capture=tools.HandleInput();
 #endif
             rig.Rooted=(bowRest && !game.Chosen && !game.Finished) || Now<charmUntil;
+            // The leap moves first, so the desktop pose and the belt are set where it lands.
+            HopStep();
+            if(body)body.Air=hopLeft>0?hopLift/HopLift:0;
             if(desk && !capture)desk.Read(game.Area==Zone.Camp,game.Finished,game.Flasks>0,game.ManaFlasks>0);
             if(restarting)return;
-            HopStep();
             if(!game.Finished)
             {
                 if(Vector3.Distance(head.position,previousHead)>3f && Now-startedAt>.5f)hud.Fade();
@@ -362,8 +372,8 @@ namespace BladeTrail
             if(desk && desk.Quick)grade=1;
             if(grade>0)
             {
-                // Mana stands in for the charge on a strong hit.
-                bool charged=grade==2 && (charge>=1 || game.SpendMana());
+                // An ordinary attack never costs mana: only a full charge makes a strong hit a charged one.
+                bool charged=grade==2 && charge>=1;
                 Vector3 where;
                 bool fieldAttack=game.InField;
                 if(fieldAttack)

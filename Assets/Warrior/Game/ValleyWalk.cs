@@ -18,19 +18,35 @@ namespace BladeTrail
         }
         static readonly List<Disk> circles = new List<Disk>(160);
         internal static IReadOnlyList<FieldSlime> FieldActors;
-        // Open ground added beside the valley: round clearings and the straight lanes that lead to them.
+        // Open ground added beyond the valley: round clearings and the straight roads that lead to them.
         static readonly List<Disk> grounds = new List<Disk>(4);
-        static readonly List<Vector4> lanes = new List<Vector4>(4);
+        struct Lane { public float ax,az,bx,bz,half; }
+        static readonly List<Lane> lanes = new List<Lane>(4);
         public static void AddGround(float x,float z,float radius) { grounds.Add(new Disk(x,z,radius-Padding)); }
-        public static void AddLane(float minX,float maxX,float minZ,float maxZ) { lanes.Add(new Vector4(minX,maxX,minZ,maxZ)); }
+        // A road from a to b. Whatever stood on it, a trunk or a boulder, no longer bars the way.
+        public static void AddRoad(float ax,float az,float bx,float bz,float half)
+        {
+            var lane=new Lane{ax=ax,az=az,bx=bx,bz=bz,half=half};
+            lanes.Add(lane);
+            for(int i=circles.Count-1;i>=0;i--)
+                if(i!=encounterIndex && FromLane(lane,circles[i].x,circles[i].z)<half+circles[i].r+1.2f)
+                {
+                    circles.RemoveAt(i);
+                    if(encounterIndex>i)encounterIndex--;
+                }
+        }
+        static float FromLane(Lane l,float x,float z)
+        {
+            float wx=l.bx-l.ax,wz=l.bz-l.az;
+            float k=((x-l.ax)*wx+(z-l.az)*wz)/(wx*wx+wz*wz);
+            k=k<0?0:k>1?1:k;
+            float dx=x-l.ax-wx*k,dz=z-l.az-wz*k;
+            return (float)Math.Sqrt(dx*dx+dz*dz);
+        }
         static bool InAddedGround(float x,float z)
         {
             for(int i=0;i<grounds.Count;i++)if(Inside(grounds[i],x,z))return true;
-            for(int i=0;i<lanes.Count;i++)
-            {
-                var l=lanes[i];
-                if(x>=l.x && x<=l.y && z>=l.z && z<=l.w)return true;
-            }
+            for(int i=0;i<lanes.Count;i++)if(FromLane(lanes[i],x,z)<=lanes[i].half)return true;
             return false;
         }
         static int encounterIndex=-1;
@@ -82,10 +98,13 @@ namespace BladeTrail
         static bool InBounds(float x,float z)
         {
             if(InAddedGround(x,z))return true;
-            if(z < -10 || z>115 || (!DoorOpen && z>=81.25f)) return false;
+            // The gate and the hall, in the numbers they were built with: the passage, then the nave.
+            float nave=HuntMap.Nave(new UnityEngine.Vector3(x,0,z));
+            if(nave>=78) return nave<=115 && (DoorOpen || nave<81.25f) && Math.Abs(x)<=(nave<=86?2.42f:12.8f);
+            // The valley itself, from the camp to its north end.
+            if(z < -10 || z>=78) return false;
             float width = z<=23 ? 21 : z<31 ? 21+(z-23)*1.25f :
-                          z<=60 ? 31 : z<75 ? 31-(z-60)*(10f/15f) :
-                          z<78 ? 21 : z<=86 ? 2.42f : 12.8f;
+                          z<=60 ? 31 : z<75 ? 31-(z-60)*(10f/15f) : 21;
             if(Math.Abs(x)>width) return false;
             if(InBox(x,z,15.2f,26.8f,37.3f,48.7f))return false;
             // The smithy on the east side of the camp and the potion stall on the west.
@@ -100,9 +119,11 @@ namespace BladeTrail
         }
         public static bool AtStop(int next,float x,float z)
         {
-            if(next==0)return x*x+(z-40)*(z-40)<=36;
-            if(next==1)return x*x+(z-82)*(z-82)<=110.25f;
-            return next==2 && DoorOpen && z>=88;
+            // The hunt starts on leaving the camp to the north; the gate and the hall lie to the south.
+            float nave=HuntMap.Nave(new UnityEngine.Vector3(x,0,z));
+            if(next==0)return z>=24;
+            if(next==1)return x*x+(nave-82)*(nave-82)<=110.25f;
+            return next==2 && DoorOpen && nave>=88;
         }
         static int FootprintCount => circles.Count + (FieldActors == null ? 0 : FieldActors.Count);
         static bool TryFootprint(int index,out Disk disk)

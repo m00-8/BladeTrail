@@ -14,6 +14,17 @@ namespace BladeTrail
         float yaw,pitch,trace=-1,drink=-1;
         // How far down the view tilts, in degrees. The ranger's body is laid out for this angle.
         const float LookDown=TrailRanger.LookDown;
+        // Once a class is chosen its weapon is never put down: F slings it on the back and takes it
+        // out again from anywhere. takeAt and stowAt time the reach over the shoulder.
+        float takeAt=-9,stowAt=-1; bool had;
+        const float TakeTime=.32f,StowTime=.24f;
+        void Take(){ if(AllowBow && !AllowSword)Attach(this,true,true);else Attach(this,false); }
+        // 0 with the weapon behind the shoulder, 1 with it out in the hand.
+        float Out()
+        {
+            float o=stowAt>=0?1-(Time.time-stowAt)/StowTime:(Time.time-takeAt)/TakeTime;
+            return Mathf.SmoothStep(0,1,o);
+        }
         public bool Guarding { get; private set; }
         public bool Swinging => trace>=0;
         public bool Quick { get; private set; }
@@ -74,6 +85,8 @@ namespace BladeTrail
                 if(k.digit1Key.wasPressedThisFrame || k.numpad1Key.wasPressedThisFrame)SkillRequest=0;
                 else if(k.digit2Key.wasPressedThisFrame || k.numpad2Key.wasPressedThisFrame)SkillRequest=1;
                 else if(k.digit3Key.wasPressedThisFrame || k.numpad3Key.wasPressedThisFrame)SkillRequest=2;
+                // A skill takes the weapon off the back by itself.
+                if(SkillRequest>=0 && !Held)Take();
             }
             else if(Application.isFocused && !Held)
             {
@@ -83,8 +96,11 @@ namespace BladeTrail
             if(Application.isFocused && k.fKey.wasPressedThisFrame)
             {
                 // The sword rides in the right hand. The bow sits in the left and the right draws.
-                if(Held)ReturnRelic();else if(Hovering)Attach(this,false);else if(HoveringBow)Attach(this,true,true);
+                if(Held){if(stowAt<0)stowAt=Time.time;}
+                else if(!Choosing)Take();
+                else if(Hovering)Attach(this,false);else if(HoveringBow)Attach(this,true,true);
             }
+            if(stowAt>=0 && (!Held || Time.time-stowAt>=StowTime)){stowAt=-1;if(Held)ReturnRelic();}
             if(k.tKey.wasPressedThisFrame && destination>=0 && Held && (destination!=2 || ValleyWalk.DoorOpen))
             {
                 Transform t=targets[destination];yaw=pitch=0;
@@ -102,7 +118,9 @@ namespace BladeTrail
             bool combatDown=k.leftShiftKey.isPressed || k.rightShiftKey.isPressed || k.lKey.isPressed ||
                 k.jKey.isPressed || k.kKey.isPressed || (m!=null && (m.leftButton.isPressed || m.rightButton.isPressed));
             if(!combatDown)waitForNeutral=false;
-            bool armed=Held && !waitForNeutral;
+            // Reaching for an attack with empty hands takes the weapon out first.
+            if(combatDown && !Held && !Choosing && drink<0 && sip<0)Take();
+            bool armed=Held && !waitForNeutral && stowAt<0;
             if(Held && Bow){DrawBow(k,m,armed,dt);Pose(k.cKey.isPressed);return;}
             pull=0;Pulling=false;
             Guarding=armed && ((m!=null && m.rightButton.isPressed)||k.lKey.isPressed);
@@ -128,11 +146,20 @@ namespace BladeTrail
             if(mana)mana.SetPositionAndRotation(sip>=0?lp:belt2.position,sip<0?belt2.rotation:f*Quaternion.Euler(0,0,-45));
             left.SetPositionAndRotation(lp,f*Quaternion.Euler(-8,12,16));
             potion.SetPositionAndRotation(drink>=0?lp:belt.position,drink<0?belt.rotation:f*Quaternion.Euler(0,0,-45));
+            if(Held && !had)takeAt=Time.time;
+            had=Held;
             if(Held && Bow && bow){PoseBow(v,f);return;}
             Vector3 pos=new Vector3(.29f,-.04f,-.055f);
             if(Guarding)pos=new Vector3(.01f,.17f,-.01f);
             if(trace>=0)pos=Vector3.Lerp(new Vector3(-.26f,.182f,0),new Vector3(.26f,-.182f,0),trace/.34f);
             right.SetPositionAndRotation(center+f*pos,f*Quaternion.Euler(Guarding?0:-20,Guarding?-65:-7,Guarding?72:12));
+            if(Held)
+            {
+                // The sword comes over the right shoulder, point first.
+                float o=Out();
+                right.SetPositionAndRotation(Vector3.Lerp(v.position+f*new Vector3(.24f,.14f,-.32f),right.position,o),
+                    right.rotation*Quaternion.Euler(-110*(1-o),0,0));
+            }
             if(Held)relic.SetPositionAndRotation(right.position,right.rotation);
         }
     }

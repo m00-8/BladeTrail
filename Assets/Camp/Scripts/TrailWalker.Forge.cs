@@ -26,7 +26,7 @@ namespace BladeTrail
         void Trade()
         {
             offerGoal=null;
-            bool camp=Feet.z<=17;
+            bool camp=Feet.z<=17 && Feet.z>=-12;
             var ware=forge && camp?(vr?forge.Touch(left.position,right.position):forge.Aim(eye)):null;
             if(forge)forge.Focus(ware);
             var flask=ware==null && apothecary && camp?

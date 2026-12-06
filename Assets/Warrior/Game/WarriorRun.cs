@@ -22,7 +22,9 @@ namespace BladeTrail
         public float Clock { get; private set; }
         public bool Chosen => Class!=Role.None;
         public bool Finished => Area==Zone.Won || Area==Zone.Lost;
-        public bool InField => Area==Zone.Small || Area==Zone.Large || Area==Zone.Twins;
+        // Out hunting. Clearing the slime meadow breaks the seal on the gate (Road), and the other
+        // grounds stay open until the gate is reached.
+        public bool InField => Area==Zone.Small || Area==Zone.Large || Area==Zone.Twins || Area==Zone.Road;
         public bool Fighting => InField || Area==Zone.Guardian;
         public bool Exposed => InField || (Area==Zone.Guardian && Attack==Pattern.None && opening);
         public int Maximum => Area==Zone.Guardian?144:0;
@@ -121,7 +123,7 @@ namespace BladeTrail
 
         public void SetFieldStage(Zone next)
         {
-            if(InField && (next==Zone.Small || next==Zone.Large || next==Zone.Twins || next==Zone.Road)) Spawn(next,0);
+            if(InField && Area!=Zone.Road && (next==Zone.Small || next==Zone.Large || next==Zone.Twins || next==Zone.Road)) Spawn(next,0);
         }
 
         public Outcome ReceiveSlimeHit(int damage=6)

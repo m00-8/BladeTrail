@@ -90,7 +90,7 @@ namespace BladeTrail
 
         public void Released(Vector3 head)
         {
-            fieldRecovery=head.z>=17;
+            fieldRecovery=head.z>=17 || head.z< -12;
             returnAt=Time.unscaledTime+.45f;
         }
 
@@ -120,7 +120,7 @@ namespace BladeTrail
                 if(offered){t.SetPositionAndRotation(offerPoint,offerTurn*Quaternion.Euler(0,0,-12));return;}
             }
             offered=false;
-            if(!chosen || !fieldRecovery || eye.transform.position.z<17)
+            if(!chosen || !fieldRecovery || (eye.transform.position.z<17 && eye.transform.position.z>=-12))
             {
                 if(slot) t.SetPositionAndRotation(slot.TransformPoint(restPosition),slot.rotation*restRotation);
                 return;

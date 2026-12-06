@@ -7,7 +7,7 @@ using static BladeTrail.Foes.Sculpt;
 
 namespace BladeTrail.Foes
 {
-    // The two side valleys: the mountains are cut back, a floor is laid, and each ground is dressed in its own theme.
+    // The three hunting grounds, their roads and the road to the gate: the mountains are cut back, floors are laid, and each ground is dressed in its own theme.
     public static partial class FoeBuilder
     {
         const string GroundsName = "Hunting grounds";
@@ -101,19 +101,29 @@ namespace BladeTrail.Foes
 
         // ---------------------------------------------------------------- floor
 
-        static Mesh Floor(string name, Vector3 centre, Vector4 lane, bool west, Color soil, Color stone, Color path)
+        static readonly Color MeadowSoil = new Color(.3f, .4f, .2f), MeadowTurf = new Color(.42f, .5f, .26f), MeadowPath = new Color(.6f, .52f, .36f);
+        static readonly Color RoadSoil = new Color(.4f, .4f, .3f), RoadPath = new Color(.62f, .55f, .42f);
+
+        static void Finish(Mesh mesh, List<Vector3> v, List<Color32> c, List<Vector2> uv, List<int> t)
+        {
+            mesh.indexFormat = IndexFormat.UInt32;
+            mesh.SetVertices(v); mesh.SetColors(c); mesh.SetUVs(0, uv); mesh.SetTriangles(t, 0);
+            mesh.RecalculateNormals(); mesh.RecalculateTangents(); mesh.RecalculateBounds();
+        }
+
+        // A round floor with a worn track from where its road comes in to the middle.
+        static Mesh Floor(string name, Vector3 centre, HuntMap.Road road, Color soil, Color stone, Color path)
         {
             var v = new List<Vector3>(); var c = new List<Color32>(); var uv = new List<Vector2>(); var t = new List<int>();
             const int rings = 18, spokes = 80;
             float reach = HuntMap.Radius + 3.5f;
+            var track = new HuntMap.Road(road.from, centre, 0);
             System.Func<Vector3, Color> shade = p =>
             {
                 float n = Fbm(p * .22f, 4), fine = Fbm(p * 1.3f, 2);
                 Color ground = Mix(soil, stone, n * 1.5f - .3f + (fine - .5f) * .5f);
-                // A worn track from the lane to the middle.
-                float along = Mathf.Abs(p.z - (lane.z + lane.w) * .5f), toward = west ? p.x - centre.x : centre.x - p.x;
-                float track = Mathf.Clamp01(1 - along / 3.2f) * Mathf.Clamp01(toward / 4f + .2f);
-                return Mix(ground, path, track * .8f);
+                float worn = Mathf.Clamp01(1 - HuntMap.FromRoad(track, p.x, p.z) / 3.4f) * Mathf.Clamp01((p - centre).magnitude / 4f + .2f);
+                return Mix(ground, path, worn * .8f);
             };
             v.Add(centre + Vector3.up * .03f); c.Add(shade(centre)); uv.Add(new Vector2(centre.x, centre.z));
             for (int r = 1; r <= rings; r++)
@@ -132,41 +142,55 @@ namespace BladeTrail.Foes
                     int a = 1 + (r - 1) * spokes + s, b = 1 + (r - 1) * spokes + (s + 1) % spokes, d = a + spokes, e = b + spokes;
                     t.Add(a); t.Add(b); t.Add(e); t.Add(a); t.Add(e); t.Add(d);
                 }
-            // The lane, from inside the meadow's edge to well inside the ground.
-            float from = west ? centre.x + HuntMap.Radius - 3 : lane.x - 1.5f, to = west ? lane.y + 1.5f : centre.x - HuntMap.Radius + 3;
-            float half = (lane.w - lane.z) * .5f + 1.7f, mid = (lane.z + lane.w) * .5f;
-            int steps = Mathf.CeilToInt(to - from), start = v.Count;
-            float[] across = { -1, -.8f, -.4f, 0, .4f, .8f, 1 };
+            var mesh = new Mesh { name = name };
+            Finish(mesh, v, c, uv, t);
+            return mesh;
+        }
+
+        // A road laid a little above the ground it crosses, its edges sunk out of sight.
+        static Mesh RoadFloor(string name, HuntMap.Road road, float before, float after, Color soil, Color path)
+        {
+            var v = new List<Vector3>(); var c = new List<Color32>(); var uv = new List<Vector2>(); var t = new List<int>();
+            Vector3 way = (road.to - road.from).normalized, side = new Vector3(way.z, 0, -way.x);
+            Vector3 from = road.from - way * before, to = road.to + way * after;
+            float half = road.half + 1.9f;
+            int steps = Mathf.CeilToInt((to - from).magnitude);
+            float[] across = { -1, -.82f, -.45f, 0, .45f, .82f, 1 };
             for (int i = 0; i <= steps; i++)
                 for (int k = 0; k < across.Length; k++)
                 {
-                    Vector3 p = new Vector3(Mathf.Lerp(from, to, i / (float)steps), 0, mid + across[k] * half);
-                    bool rim = k == 0 || k == across.Length - 1;
-                    p.y = rim ? -.25f : .045f;
+                    Vector3 p = Vector3.Lerp(from, to, i / (float)steps) + side * (across[k] * half);
+                    bool rim = k == 0 || k == across.Length - 1, end = i == 0 || i == steps;
+                    p.y = rim || end ? -.25f : .05f;
                     v.Add(p); uv.Add(new Vector2(p.x, p.z));
                     c.Add(Mix(path, soil, Mathf.Abs(across[k]) * .7f + (Fbm(p * 1.1f, 2) - .5f) * .5f));
                 }
             for (int i = 0; i < steps; i++)
                 for (int k = 0; k < across.Length - 1; k++)
                 {
-                    int a = start + i * across.Length + k, b = a + 1, d = a + across.Length, e = d + 1;
-                    t.Add(a); t.Add(b); t.Add(e); t.Add(a); t.Add(e); t.Add(d);
+                    int a = i * across.Length + k, b = a + 1, d = a + across.Length, e = d + 1;
+                    t.Add(a); t.Add(e); t.Add(b); t.Add(a); t.Add(d); t.Add(e);
                 }
             var mesh = new Mesh { name = name };
-            mesh.indexFormat = IndexFormat.UInt32;
-            mesh.SetVertices(v); mesh.SetColors(c); mesh.SetUVs(0, uv); mesh.SetTriangles(t, 0);
-            mesh.RecalculateNormals(); mesh.RecalculateTangents(); mesh.RecalculateBounds();
+            Finish(mesh, v, c, uv, t);
+            if (mesh.normals[across.Length + 3].y < 0) { t.Reverse(); mesh.SetTriangles(t, 0); mesh.RecalculateNormals(); mesh.RecalculateTangents(); }
             return mesh;
         }
 
         // ---------------------------------------------------------------- mountains
 
-        static float Outside(Vector2 p, Vector3 centre, Vector4 lane, bool west)
+        static readonly Vector3[] Grounds = { HuntMap.Meadow, HuntMap.Quarry, HuntMap.Hollow };
+        // The hall as it now stands, with room to walk round its walls.
+        static readonly Vector4 HallBox = new Vector4(-26f, 26f, HuntMap.HallTurn - 121f, HuntMap.HallTurn - 77f);
+
+        // How far a point is from every piece of open ground: 0 on it.
+        static float Outside(Vector2 p)
         {
-            float disc = Mathf.Max(0, (p - new Vector2(centre.x, centre.z)).magnitude - (HuntMap.Radius + 3.5f));
-            float minX = west ? centre.x : lane.x + 5.5f, maxX = west ? lane.y - 5.5f : centre.x;
-            float dx = Mathf.Max(0, Mathf.Max(minX - p.x, p.x - maxX)), dz = Mathf.Max(0, Mathf.Max(lane.z - 2.2f - p.y, p.y - lane.w - 2.2f));
-            return Mathf.Min(disc, Mathf.Sqrt(dx * dx + dz * dz));
+            float d = 1e9f;
+            foreach (var ground in Grounds) d = Mathf.Min(d, Mathf.Max(0, (p - new Vector2(ground.x, ground.z)).magnitude - (HuntMap.Radius + 3.5f)));
+            foreach (var road in HuntMap.Roads) d = Mathf.Min(d, Mathf.Max(0, HuntMap.FromRoad(road, p.x, p.y) - road.half - 2.4f));
+            float dx = Mathf.Max(0, Mathf.Max(HallBox.x - p.x, p.x - HallBox.y)), dz = Mathf.Max(0, Mathf.Max(HallBox.z - p.y, p.y - HallBox.w));
+            return Mathf.Min(d, Mathf.Sqrt(dx * dx + dz * dz));
         }
 
         static void Carve(Transform scenery)
@@ -188,8 +212,7 @@ namespace BladeTrail.Foes
             for (int i = 0; i < points.Length; i++)
             {
                 Vector3 w = frame.TransformPoint(points[i]);
-                var flat = new Vector2(w.x, w.z);
-                float d = Mathf.Min(Outside(flat, HuntMap.Quarry, HuntMap.QuarryLane, true), Outside(flat, HuntMap.Hollow, HuntMap.HollowLane, false));
+                float d = Outside(new Vector2(w.x, w.z));
                 if (d > 18f) continue;
                 // Walls rise steeply from the floor, then ease back into the old slope.
                 float keep = Mathf.SmoothStep(0, 1, d / 18f);
@@ -198,8 +221,11 @@ namespace BladeTrail.Foes
             }
             carved.vertices = points;
             carved.RecalculateNormals(); carved.RecalculateBounds();
-            filter.sharedMesh = Keep(carved, Art + "HighPeaksCarved.asset");
-            EditorUtility.SetDirty(filter);
+            var live = Keep(carved, Art + "HighPeaksCarved.asset");
+            // Copied into an asset that is already on the graphics card, the new shape is not drawn until it is sent again.
+            live.vertices = live.vertices; live.RecalculateNormals(); live.RecalculateBounds(); live.UploadMeshData(false);
+            filter.sharedMesh = live;
+            EditorUtility.SetDirty(live); EditorUtility.SetDirty(filter);
         }
 
         // ---------------------------------------------------------------- scene
@@ -239,6 +265,96 @@ namespace BladeTrail.Foes
             label.color = new Color(1f, .93f, .75f);
         }
 
+        // Compass angle, anticlockwise from east, of the way from a ground's middle to where its road comes in.
+        static float Opening(int road, Vector3 ground)
+        {
+            Vector3 way = HuntMap.Roads[road].from - ground;
+            return Mathf.Atan2(way.z, way.x) * Mathf.Rad2Deg;
+        }
+
+        // The Star Gate and its doors were built at the north end of the valley. They are turned round
+        // about the same line the game's numbers use, and so stand far to the south, opening north.
+        static void MoveHall(Transform scenery)
+        {
+            var hall = scenery.Find("The Star Gate");
+            if (hall) { hall.SetPositionAndRotation(new Vector3(0, 0, HuntMap.HallTurn), Quaternion.Euler(0, 180, 0)); EditorUtility.SetDirty(hall); }
+            var left = scenery.Find("Left gate hinge"); var right = scenery.Find("Right gate hinge");
+            if (left) { left.SetPositionAndRotation(HuntMap.Hall(-3, 0, 82), Quaternion.Euler(0, 180, 0)); EditorUtility.SetDirty(left); }
+            if (right) { right.SetPositionAndRotation(HuntMap.Hall(3, 0, 82), Quaternion.Euler(0, 180, 0)); EditorUtility.SetDirty(right); }
+            var actors = scenery.Find("Slimes and gatekeeper");
+            if (actors)
+            {
+                int slime = 0;
+                foreach (Transform actor in actors)
+                {
+                    if (actor.name.StartsWith("Guardian")) actor.SetPositionAndRotation(HuntMap.Hall(0, 0, 104), Quaternion.Euler(0, 13, 0));
+                    else actor.position = HuntMap.Meadow + V(-1.6f + 1.6f * slime++, 0, 2f - Mathf.Abs(slime - 2) * 2f);
+                    EditorUtility.SetDirty(actor);
+                }
+            }
+        }
+
+        // Trees, rocks and flowers that stood where a road now runs are taken away.
+        static void ClearRoads(Transform scenery)
+        {
+            var flora = scenery.Find("Valley flora");
+            if (!flora) return;
+            for (int i = flora.childCount - 1; i >= 0; i--)
+            {
+                Vector3 p = flora.GetChild(i).position;
+                foreach (var road in HuntMap.Roads)
+                    if (HuntMap.FromRoad(road, p.x, p.z) < road.half + 3.2f) { Object.DestroyImmediate(flora.GetChild(i).gameObject); break; }
+            }
+        }
+
+        // The slimes walk on a NavMesh: it is baked again on the floor of their own ground.
+        static void MoveSlimes(string library)
+        {
+            var field = Object.FindFirstObjectByType<SlimeField>();
+            if (!field || !field.surface) { Debug.LogWarning("Blade Trail: Slime Meadow not found; the slimes were left where they were."); return; }
+            Vector3 middle = HuntMap.Meadow; float half = HuntMap.MeadowHalf;
+            Vector3 old = new Vector3(field.fieldBounds.center.x, 0, field.fieldBounds.center.y);
+            field.fieldBounds = new Rect(middle.x - half, middle.z - half, half * 2, half * 2);
+            var surface = field.surface;
+            surface.center = new Vector3(middle.x, 1, middle.z); surface.size = new Vector3(half * 2 + 2, 4, half * 2 + 2);
+            var plate = new Mesh { name = "SlimeMeadowPlate" };
+            float w = half + 3;
+            plate.vertices = new[] { middle + V(-w, 0, -w), middle + V(-w, 0, w), middle + V(w, 0, w), middle + V(w, 0, -w) };
+            plate.triangles = new[] { 0, 1, 2, 0, 2, 3 };
+            plate.RecalculateNormals(); plate.RecalculateBounds();
+            AssetDatabase.AddObjectToAsset(plate, library);
+            var bake = field.transform.Find("Bake geometry");
+            var collider = bake ? bake.GetComponent<MeshCollider>() : null;
+            if (collider) { bake.SetPositionAndRotation(Vector3.zero, Quaternion.identity); collider.sharedMesh = plate; EditorUtility.SetDirty(collider); }
+            // The meadow in the valley had trees to walk round; this one is open.
+            var blocked = field.transform.Find("Obstacle footprints");
+            if (blocked) for (int i = blocked.childCount - 1; i >= 0; i--) Object.DestroyImmediate(blocked.GetChild(i).gameObject);
+            if (field.spawnPoints != null)
+                foreach (var mark in field.spawnPoints)
+                    if (mark) mark.position = middle + (mark.position - old) * .8f;
+            Physics.SyncTransforms();
+            string path = AssetDatabase.GetAssetPath(surface.navMeshData);
+            if (string.IsNullOrEmpty(path)) path = "Assets/BladeTrail/Navigation/SlimeMeadow.asset";
+            surface.RemoveData();
+            surface.BuildNavMesh();
+            if (surface.navMeshData)
+            {
+                AssetDatabase.DeleteAsset(path);
+                AssetDatabase.CreateAsset(surface.navMeshData, path);
+            }
+            EditorUtility.SetDirty(surface); EditorUtility.SetDirty(field);
+        }
+
+        [MenuItem("Tools/Blade Trail/Rebuild World Layout")]
+        public static void RebuildLayout()
+        {
+            if (EditorApplication.isPlaying) { Debug.LogWarning("Blade Trail: leave play mode before rebuilding the world."); return; }
+            try { EditorUtility.DisplayProgressBar("Blade Trail", "Laying out the hunting grounds and the gate", .5f); BuildMap(); }
+            finally { EditorUtility.ClearProgressBar(); }
+            AssetDatabase.SaveAssets();
+            Debug.Log("Blade Trail: world laid out.");
+        }
+
         static void BuildMap()
         {
             var scenery = GameObject.Find("Trail scenery");
@@ -247,12 +363,16 @@ namespace BladeTrail.Foes
             if (old) Object.DestroyImmediate(old.gameObject);
             Materials();
             Carve(scenery.transform);
+            MoveHall(scenery.transform);
+            ClearRoads(scenery.transform);
 
             string library = Art + "HuntingGrounds.asset";
             AssetDatabase.DeleteAsset(library);
-            var quarryFloor = Floor("QuarryFloor", HuntMap.Quarry, HuntMap.QuarryLane, true, QuarryDust, QuarryStone, QuarryPath);
-            AssetDatabase.CreateAsset(quarryFloor, library);
-            var hollowFloor = Floor("HollowFloor", HuntMap.Hollow, HuntMap.HollowLane, false, HollowSoil, HollowAsh, HollowPath);
+            var meadowFloor = Floor("MeadowFloor", HuntMap.Meadow, HuntMap.Roads[HuntMap.ToMeadow], MeadowSoil, MeadowTurf, MeadowPath);
+            AssetDatabase.CreateAsset(meadowFloor, library);
+            var quarryFloor = Floor("QuarryFloor", HuntMap.Quarry, HuntMap.Roads[HuntMap.ToQuarry], QuarryDust, QuarryStone, QuarryPath);
+            AssetDatabase.AddObjectToAsset(quarryFloor, library);
+            var hollowFloor = Floor("HollowFloor", HuntMap.Hollow, HuntMap.Roads[HuntMap.ToHollow], HollowSoil, HollowAsh, HollowPath);
             AssetDatabase.AddObjectToAsset(hollowFloor, library);
             var ground = Finish("FoeGround", "Stone", .1f, 0, 3.2f);
 
@@ -271,15 +391,41 @@ namespace BladeTrail.Foes
             var rng = new System.Random(4127);
             System.Func<float, float, float> between = (a, b) => a + (float)rng.NextDouble() * (b - a);
 
+            // The roads.
+            var roads = new GameObject("Roads").transform; roads.SetParent(root, false);
+            string[] roadNames = { "MeadowRoad", "QuarryRoad", "HollowRoad", "GateRoad" };
+            Color[] roadSoil = { MeadowSoil, QuarryDust, HollowSoil, RoadSoil }, roadPath = { MeadowPath, QuarryPath, HollowPath, RoadPath };
+            for (int i = 0; i < HuntMap.Roads.Length; i++)
+            {
+                var mesh = RoadFloor(roadNames[i], HuntMap.Roads[i], 4f, i == HuntMap.ToGate ? 1.5f : 2f, roadSoil[i], roadPath[i]);
+                AssetDatabase.AddObjectToAsset(mesh, library);
+                Part(roadNames[i], roads, Vector3.zero, mesh, ground);
+            }
+
+            // The slime meadow: green turf in a ring of weathered stone.
+            var meadow = new GameObject("Slime meadow ground").transform; meadow.SetParent(root, false);
+            Part("Floor", meadow, Vector3.zero, meadowFloor, ground);
+            float open = Opening(HuntMap.ToMeadow, HuntMap.Meadow);
+            for (int i = 0; i < 20; i++)
+            {
+                float a = i * 360f / 20 + between(-4, 4);
+                if (Mathf.Abs(Mathf.DeltaAngle(a, open)) < 17) continue;
+                Vector3 at = HuntMap.Meadow + Quaternion.Euler(0, -a, 0) * Vector3.right * (HuntMap.Radius + between(2.2f, 5f));
+                var mesh = i % 2 == 0 ? boulderA : boulderB;
+                Put(mesh.name, meadow, mesh, at, between(0, 360), between(1.3f, 2.2f), rock, glow);
+            }
+            Lamp("Meadow light", meadow, HuntMap.Meadow + V(0, 6f, 0), new Color(.75f, 1f, .7f), 1.2f, 30);
+
             // The golem quarry: warm stone, amber crystal.
             var quarry = new GameObject("Golem quarry").transform; quarry.SetParent(root, false);
             Part("Floor", quarry, Vector3.zero, quarryFloor, ground);
             Put("Monolith", quarry, monolith, HuntMap.Quarry, 20, 1, rock, glow);
             Lamp("Monolith light", quarry, HuntMap.Quarry + V(0, 3.5f, 0), Amber, 2.2f, 26);
+            open = Opening(HuntMap.ToQuarry, HuntMap.Quarry);
             for (int i = 0; i < 22; i++)
             {
                 float a = i * 360f / 22 + between(-4, 4);
-                if (Mathf.Abs(Mathf.DeltaAngle(a, 0)) < 17) continue;
+                if (Mathf.Abs(Mathf.DeltaAngle(a, open)) < 17) continue;
                 Vector3 at = HuntMap.Quarry + Quaternion.Euler(0, -a, 0) * Vector3.right * (HuntMap.Radius + between(2.2f, 5f));
                 var mesh = i % 3 == 0 ? amber : i % 2 == 0 ? boulderA : boulderB;
                 Put(mesh.name, quarry, mesh, at, between(0, 360), mesh == amber ? between(1.6f, 2.4f) : between(1.5f, 2.5f), rock, glow);
@@ -297,10 +443,11 @@ namespace BladeTrail.Foes
             Part("Floor", hollow, Vector3.zero, hollowFloor, ground);
             Put("Altar", hollow, altar, HuntMap.Hollow, 0, 1, rock, glow);
             Lamp("Altar light", hollow, HuntMap.Hollow + V(0, 3.2f, 0), Pink, 2.4f, 26);
+            open = Opening(HuntMap.ToHollow, HuntMap.Hollow);
             for (int i = 0; i < 24; i++)
             {
                 float a = i * 360f / 24 + between(-4, 4);
-                if (Mathf.Abs(Mathf.DeltaAngle(a, 180)) < 17) continue;
+                if (Mathf.Abs(Mathf.DeltaAngle(a, open)) < 17) continue;
                 Vector3 at = HuntMap.Hollow + Quaternion.Euler(0, -a, 0) * Vector3.right * (HuntMap.Radius + between(2f, 4.6f));
                 var mesh = i % 3 == 0 ? rose : i % 3 == 1 ? spire : darkA;
                 Put(mesh.name, hollow, mesh, at, between(0, 360), mesh == spire ? between(1.8f, 3f) : between(1.5f, 2.3f), rock, glow);
@@ -331,11 +478,18 @@ namespace BladeTrail.Foes
                 var ink = new Material(Shader.Find("BladeTrail/SignText")) { name = "SignInk", mainTexture = font.material.mainTexture };
                 signInk = Keep(ink, Art + "SignInk.mat");
             }
-            Sign(root, V(-26.4f, 0, 48.6f), -90, "←  중수 사냥터\n골렘 채석장", wood, font);
-            Sign(root, V(27.4f, 0, 33.3f), 90, "고수 사냥터  →\n매혹의 골짜기", wood, font);
-            Sign(root, V(2.6f, 0, 26.5f), 0, "초보 사냥터\n슬라임 들판", wood, font);
-            Lamp("West lane light", root, V(-36, 2.5f, 52), Amber, 1.4f, 14);
-            Lamp("East lane light", root, V(36, 2.5f, 36.4f), Pink, 1.4f, 14);
+            // Boards face the camp, so their words are read on the way out.
+            Sign(root, V(-17.5f, 0, 52.5f), -35, "↖  초보 사냥터\n슬라임 들판", wood, font);
+            Sign(root, V(3.6f, 0, 66f), 0, "↑  중수 사냥터\n골렘 채석장", wood, font);
+            Sign(root, V(17.5f, 0, 52.5f), 35, "고수 사냥터  ↗\n매혹의 골짜기", wood, font);
+            Sign(root, V(3.4f, 0, 22f), 0, "세 갈래 길\n북서 초보 · 북 중수 · 북동 고수", wood, font);
+            Sign(root, V(4f, 0, -7f), 180, "↓  남쪽 성문\n별의 전당", wood, font);
+            Lamp("Meadow road light", root, Vector3.Lerp(HuntMap.Roads[0].from, HuntMap.Roads[0].to, .5f) + V(0, 2.5f, 0), new Color(.75f, 1f, .7f), 1.4f, 14);
+            Lamp("Quarry road light", root, Vector3.Lerp(HuntMap.Roads[1].from, HuntMap.Roads[1].to, .6f) + V(0, 2.5f, 0), Amber, 1.4f, 14);
+            Lamp("Hollow road light", root, Vector3.Lerp(HuntMap.Roads[2].from, HuntMap.Roads[2].to, .5f) + V(0, 2.5f, 0), Pink, 1.4f, 14);
+            Lamp("Gate road light", root, V(0, 3f, -40f), new Color(1f, .85f, .6f), 1.5f, 18);
+
+            MoveSlimes(library);
 
             EditorSceneManager.MarkSceneDirty(scenery.scene);
             EditorSceneManager.SaveScene(scenery.scene);

@@ -29,11 +29,13 @@ namespace BladeTrail
         float charge,lastGuardStart=-9,recentDash=-9,drinkAt,slowEnd,startedAt,endTime,notifyUntil;
         float baseline=1.62f,align,clockHold,lastStrike=-9;
         int lastStop=-2; string message=""; Vector3 idleBoss,previousHead,lockedPosition,laneForward;
-        static readonly Vector3 Meadow=new Vector3(0,0,40), Threshold=new Vector3(0,0,82);
+        static readonly Vector3 Meadow=HuntMap.Door(HuntMap.ToMeadow,HuntMap.Meadow), Threshold=HuntMap.Hall(0,0,82);
+        // How far along the pilgrim road the player is, in the hall's own numbers: 87 is inside the nave.
+        float Nave=>HuntMap.Nave(head.position);
         Vector3 Feet=>new Vector3(head.position.x,0,head.position.z);
         Vector3 Target=>game.InField && targetSlime ? targetSlime.transform.position : idleBoss;
         bool InRange=>game.InField ? targetSlime && targetSlime.Alive && Gap(targetSlime)<=swordReach :
-            game.Area==Zone.Guardian && head.position.z>=87 && (Feet-idleBoss).sqrMagnitude<=26;
+            game.Area==Zone.Guardian && Nave>=87 && (Feet-idleBoss).sqrMagnitude<=26;
         bool Looking=>Vector3.Dot(Facing*Vector3.forward,(Target-Feet).normalized)>.24f || (Target-Feet).sqrMagnitude<.28f;
         static readonly string[] Motions={"Idle","Leap","Overhead","Sweep","Rush","Double"};
         float Now=>Time.unscaledTime;
@@ -57,7 +59,8 @@ namespace BladeTrail
             left=TrailEffects.Root("Left palm",transform);right=TrailEffects.Root("Right palm",transform);
             belt=TrailEffects.Root("Potion belt",stage);
             stops=new Transform[3];
-            Vector3[] coords={new Vector3(0,0,37),new Vector3(0,0,74),new Vector3(0,0,94)};
+            // T goes to the door of the slime meadow, then to the front of the gate, then into the hall.
+            Vector3[] coords={Meadow,HuntMap.Hall(0,0,74),HuntMap.Hall(0,0,94)};
             for(int i=0;i<3;i++){stops[i]=TrailEffects.Root("Arrival "+(i+1),stage);stops[i].position=coords[i];}
             handL=TrailArt.Create("Hand_L",left);handR=TrailArt.Create("Hand_R",right);
             if(handL){handL.transform.localPosition=new Vector3(0,0,-.075f);grasp=handL.AddComponent<TrailGrasp>();}
@@ -67,8 +70,8 @@ namespace BladeTrail
             oldBoss=GameObject.Find("Guardian of the pass");
             boss=TrailArt.Create("Gatekeeper",stage);
             if(!boss)boss=oldBoss;else if(oldBoss)oldBoss.SetActive(false);
-            idleBoss=new Vector3(0,.04f,104);
-            boss.transform.SetPositionAndRotation(idleBoss,Quaternion.Euler(0,180,0));
+            idleBoss=HuntMap.Hall(0,.04f,104);
+            boss.transform.SetPositionAndRotation(idleBoss,Quaternion.identity);
             boss.SetActive(false);
             relic=sword.gameObject;
             sword.RegisterRack();
@@ -147,11 +150,12 @@ namespace BladeTrail
             {
                 game.OpenDoor(Time.deltaTime);
                 float angle=Mathf.SmoothStep(0,95,game.DoorProgress);
-                leftGate.localRotation=Quaternion.Euler(0,-angle,0);
-                rightGate.localRotation=Quaternion.Euler(0,angle,0);
+                // The hinges were turned round with the gate.
+                leftGate.localRotation=Quaternion.Euler(0,180-angle,0);
+                rightGate.localRotation=Quaternion.Euler(0,180+angle,0);
                 ValleyWalk.DoorOpen=game.DoorReady;
             }
-            int next=rig.Held?game.Next:-1;
+            int next=rig.Held || (desk && game.Chosen)?game.Next:-1;
             if(lastStop!=next){lastStop=next;rig.SetDestination(next);}
             if(next<0 || !ValleyWalk.AtStop(next,Feet.x,Feet.z) || !game.Travel(next))return;
             rig.SetDestination(-1);lastStop=-1;
@@ -161,7 +165,7 @@ namespace BladeTrail
             {
                 field.Begin(head);
                 fx.Sound("Teleport");
-                if(vr)Note(Archer?"슬라임 들판  ·  시위를 당겨 쏘세요":"슬라임 들판  ·  청록색 점을 이으세요");
+                Note("사냥터가 열렸습니다  ·  북서 초보 / 북 중수 / 북동 고수",2.4f);
             }
             else if(next==1)
             {
@@ -178,13 +182,13 @@ namespace BladeTrail
         void Pursuit()
         {
             // The guardian never leaves the nave. It approaches between animation cycles.
-            if(game.Area!=Zone.Guardian || Feet.z<87 || game.Attack!=Pattern.None)return;
+            if(game.Area!=Zone.Guardian || Nave<87 || game.Attack!=Pattern.None)return;
             var stop=Feet-idleBoss;stop.y=0;
             if(stop.sqrMagnitude>10.24f)
             {
                 Vector3 desired=Feet-stop.normalized*3.2f;
                 desired.x=Mathf.Clamp(desired.x,-11.5f,11.5f);
-                desired.z=Mathf.Clamp(desired.z,90f,113f);
+                desired.z=HuntMap.HallTurn-Mathf.Clamp(HuntMap.Nave(desired),90f,113f);
                 desired.y=.04f;
                 idleBoss=Vector3.MoveTowards(idleBoss,desired,Time.deltaTime*3.35f);
             }
@@ -210,7 +214,15 @@ namespace BladeTrail
                     if(body)body.Quiver=archer;
                     fx.Sound("Select");Note(archer?"궁수 선택 완료":"검사 선택 완료",1);
                 }
-                else Note(archer?"활을 다시 장착했습니다":"한손검을 다시 장착했습니다",.8f);
+                else Note(archer?(desk?"활을 등에서 꺼냈습니다":"활을 다시 장착했습니다"):desk?"한손검을 등에서 뽑았습니다":"한손검을 다시 장착했습니다",.8f);
+                Carried(archer).SetActive(true);
+                if(desk)fx.Sound("Dash");
+            }
+            else if(desk && game.Chosen)
+            {
+                // Its own weapon stays with the class: it rides on the back until it is wanted.
+                Carried(archer).SetActive(false);
+                Note(archer?"활을 등에 멨습니다  ·  F로 다시 꺼내기":"한손검을 등에 멨습니다  ·  F로 다시 뽑기",1.2f);
             }
             else
             {
@@ -218,6 +230,7 @@ namespace BladeTrail
                 Note(archer?"활을 다시 장착하세요":"한손검을 다시 장착하세요");
             }
         }
+        GameObject Carried(bool archer){ return archer && bow?bow.gameObject:relic; }
         void Hands()
         {
             bool offer=vr && !game.Chosen && !game.Finished;
@@ -280,7 +293,7 @@ namespace BladeTrail
                 {
                     // The guardian works through its patterns for as long as the archer is in the nave.
                     trace.Clear();
-                    if(game.Area==Zone.Guardian && (Feet.z>=87 || game.Attack!=Pattern.None)) Battle();
+                    if(game.Area==Zone.Guardian && (Nave>=87 || game.Attack!=Pattern.None)) Battle();
                 }
                 else if(game.InField) SwordAttack(Quaternion.Inverse(Facing)*(Palm.position-head.position));
                 else if(game.Area==Zone.Guardian && (InRange || game.Attack!=Pattern.None)) Battle();
@@ -340,7 +353,7 @@ namespace BladeTrail
                 bool perfect=Now-lastGuardStart<.28f && align>=.7f;
                 float offLane=Mathf.Abs(Vector3.Dot(Feet-lockedPosition,Vector3.Cross(Vector3.up,laneForward)));
                 // A charge runs the archer down from across the nave; the other blows need arm's reach.
-                bool reach=InRange || (Archer && game.Attack==Pattern.Rush && Feet.z>=87);
+                bool reach=InRange || (Archer && game.Attack==Pattern.Rush && Nave>=87);
                 bool dodged=!reach || Now-recentDash<(Archer?.6f:.54f) || (game.Attack==Pattern.Rush&&offLane>1.02f);
                 bool deflect=InRange && Looking && guarded && (game.Strikes==0 || lastGuardStart>=clockHold);
                 var result=game.Impact(deflect,perfect,Height<baseline-.21f,dodged,reach);
@@ -421,7 +434,7 @@ namespace BladeTrail
         {
             game.SetFieldStage(zone);
             if(zone==Zone.Twins){fx.Sound("Pop");Note("작은 슬라임 둘로 분열했습니다");}
-            if(zone==Zone.Road){fx.Sound("Pop");Note("들판 정리 완료  ·  북쪽 성문으로 가세요",1.95f);}
+            if(zone==Zone.Road){fx.Sound("Pop");Note("초보 사냥터 정리 완료  ·  남쪽 성문의 봉인이 풀렸습니다",2.6f);}
         }
 
         void OnSlimeHit(FieldSlime attacker)
@@ -501,8 +514,9 @@ namespace BladeTrail
         void UpdateHud()
         {
             string chapter=HuntMap.InQuarry(Feet)?"중수 사냥터  ·  골렘 채석장":HuntMap.InHollow(Feet)?"고수 사냥터  ·  매혹의 골짜기":
-                Feet.z>86?"별의 전당":Feet.z>70?"북쪽 성문":Feet.z<17?"길잡이 캠프":
-                (Feet-new Vector3(-19,0,43)).sqrMagnitude<80?"서쪽 성소":(Feet-new Vector3(19,0,43)).sqrMagnitude<88?"동쪽 물레방아":"초보 사냥터  ·  슬라임 들판";
+                HuntMap.InMeadow(Feet)?"초보 사냥터  ·  슬라임 들판":
+                Nave>86?"별의 전당":Nave>70?"남쪽 성문":HuntMap.OnGateRoad(Feet)?"남쪽 순례길":Feet.z<17?"길잡이 캠프":
+                (Feet-new Vector3(-19,0,43)).sqrMagnitude<80?"서쪽 성소":(Feet-new Vector3(19,0,43)).sqrMagnitude<88?"동쪽 물레방아":"세 갈래 길";
             bool live=game.InField && targetSlime && targetSlime.Alive;
             string enemy=live?(targetSlime.Kind==SlimeKind.Golem?"바위 골렘":targetSlime.Kind==SlimeKind.Succubus?"서큐버스":
                 targetSlime.Kind==SlimeKind.Splitter?"분열 슬라임":targetSlime.Kind==SlimeKind.Fragment?"분열체":"기본 슬라임"):
@@ -515,12 +529,13 @@ namespace BladeTrail
             string goal=traceGoal;
             if(!rig.Held)
             {
-                goal=rig.Hovering?(vr?"그립을 한 번 쥐면 한손검이 손에 붙습니다":"F 키로 한손검을 잡으세요"):
+                goal=desk && game.Chosen?(archer?"F 키로 등에서 활을 꺼내세요":"F 키로 등에서 한손검을 뽑으세요"):
+                    rig.Hovering?(vr?"그립을 한 번 쥐면 한손검이 손에 붙습니다":"F 키로 한손검을 잡으세요"):
                     rig.HoveringBow?(vr?"그립을 한 번 쥐면 활이 손에 붙습니다":"F 키로 활을 잡으세요"):
                     archer?"활을 다시 장착하세요":game.Chosen?"한손검을 다시 장착하세요":
                     bow?(vr?"눈앞의 검(왼쪽)이나 활(오른쪽)에 손을 대고 그립을 쥐세요":"직업을 선택하세요  ·  검사 또는 궁수"):"진열대의 한손검에 다가가 바라보세요";
                 help=rig.Rooted?(vr?"직업을 고르면 움직일 수 있습니다   ·   오른쪽 스틱 회전":"1 검사   ·   2 궁수   ·   직업을 고르면 움직일 수 있습니다"):
-                    vr?"왼쪽 스틱 이동   ·   X 캠프 이동   ·   오른쪽 스틱 회전":"WASD 이동   ·   휠 드래그 시점   ·   F 잡기   ·   Tab 북쪽";
+                    vr?"왼쪽 스틱 이동   ·   X 캠프 이동   ·   오른쪽 스틱 회전":game.Chosen?"WASD 이동   ·   휠 드래그 시점   ·   F 무기 꺼내기":"WASD 이동   ·   휠 드래그 시점   ·   F 잡기   ·   Tab 북쪽";
             }
             else if(game.Area==Zone.Gate && !game.DoorReady)
             {
@@ -529,12 +544,15 @@ namespace BladeTrail
             }
             else if(game.Next>=0)
             {
-                goal=game.Next==0?"슬라임 들판  ·  "+Bearing(Meadow):game.Next==1?"북쪽 성문  ·  "+Bearing(Threshold):"전당으로 입장  ·  "+Bearing(stops[2].position);
+                goal=game.Next==0?"캠프 북쪽으로 나가면 사냥터가 열립니다":game.Next==1?"남쪽 성문  ·  "+Bearing(Threshold):"전당으로 입장  ·  "+Bearing(stops[2].position);
                 help=vr?"왼쪽 스틱 이동   ·   왼손 Y 다음 지점   ·   오른손 A 대시":"WASD 이동   ·   Ctrl 빠르게   ·   휠 드래그 시점   ·   T 다음 지점";
             }
-            else if(game.Fighting && (archer ? (game.InField ? !targetSlime : Feet.z<87) : !InRange || !Looking))
+            else if(game.Fighting && (archer ? (game.InField ? !targetSlime : Nave<87) : !InRange || !Looking))
             {
-                goal=game.InField?(HuntMap.InQuarry(Feet)?"골렘을 바라보세요  ·  느리지만 한 방이 큽니다":HuntMap.InHollow(Feet)?"서큐버스의 매혹 구슬을 피하세요":"서쪽 길은 골렘 채석장  ·  동쪽 길은 매혹의 골짜기"):Feet.z<87?"전당으로 복귀  ·  "+Bearing(stops[2].position):"수문장  ·  "+Bearing(idleBoss);
+                goal=game.InField?(HuntMap.InQuarry(Feet)?"골렘을 바라보세요  ·  느리지만 한 방이 큽니다":HuntMap.InHollow(Feet)?"서큐버스의 매혹 구슬을 피하세요":
+                    HuntMap.InMeadow(Feet)?"슬라임을 모두 잡으면 남쪽 성문의 봉인이 풀립니다":
+                    "초보 "+Bearing(Meadow)+"  ·  중수 "+Bearing(HuntMap.Door(HuntMap.ToQuarry,HuntMap.Quarry))+"  ·  고수 "+Bearing(HuntMap.Door(HuntMap.ToHollow,HuntMap.Hollow))):
+                    Nave<87?"전당으로 복귀  ·  "+Bearing(stops[2].position):"수문장  ·  "+Bearing(idleBoss);
                 help=vr?"왼쪽 스틱 이동   ·   오른쪽 스틱 회전":"WASD 이동   ·   Q / E 회전   ·   휠 드래그 시점";
             }
             else if(game.Area==Zone.Guardian)

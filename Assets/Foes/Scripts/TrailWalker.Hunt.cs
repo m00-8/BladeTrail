@@ -14,6 +14,8 @@ namespace BladeTrail
         void PrepareHunt()
         {
             HuntMap.Register();
+            // The slimes live in a square in the middle of their own ground.
+            field.fieldBounds=new Rect(HuntMap.Meadow.x-HuntMap.MeadowHalf,HuntMap.Meadow.z-HuntMap.MeadowHalf,HuntMap.MeadowHalf*2,HuntMap.MeadowHalf*2);
             // Golems: slow, a great deal of health, one heavy blow.
             quarry=stage.gameObject.AddComponent<HuntGround>();
             quarry.Build(SlimeKind.Golem,HuntMap.Quarry,HuntMap.Radius,6,6f,HuntMap.MonolithRadius+1.4f,
@@ -26,10 +28,10 @@ namespace BladeTrail
             hollow.Charmed+=OnCharm;
         }
 
-        // The grounds wake with the meadow and sleep with it.
+        // The golems and the succubi are out for as long as the hunt goes on, whatever the meadow is doing.
         void Hunt()
         {
-            bool live=field.Running;
+            bool live=game.InField;
             if(live!=quarry.Running){if(live)quarry.Begin(head);else quarry.End();}
             if(live!=hollow.Running){if(live)hollow.Begin(head);else hollow.End();}
             foes.Clear();

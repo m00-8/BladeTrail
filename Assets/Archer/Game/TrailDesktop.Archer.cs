@@ -83,8 +83,11 @@ namespace BladeTrail
             Vector3 grip=v.position+look*(Vector3.Lerp(new Vector3(-.27f,-.27f,.42f),new Vector3(.09f,-.17f,.52f),lift)+breath+
                 held*(cast==1?new Vector3(-.1f,-.04f,.05f):cast==2?new Vector3(-.03f,.1f,0):new Vector3(-.02f,.02f,.08f)));
             Vector3 aim=Vector3.Slerp(look*new Vector3(-.3f,.12f,1).normalized,(v.position+v.forward*42f-grip).normalized,level);
+            // Taken from the back, the bow swings in over the left shoulder.
+            float o=Out();
+            grip=Vector3.Lerp(v.position+f*new Vector3(-.26f,.16f,-.32f),grip,o);
             if(casting && cast==2)aim=Quaternion.AngleAxis(-30f*held,look*Vector3.right)*aim;
-            Quaternion hold=Quaternion.LookRotation(aim,look*Vector3.up)*Quaternion.Euler(Mathf.Lerp(25,0,level),0,0)*Quaternion.Euler(0,0,Mathf.Lerp(8,0,lift)-(casting && cast==1?78f*held:0));
+            Quaternion hold=Quaternion.LookRotation(aim,look*Vector3.up)*Quaternion.Euler(Mathf.Lerp(25,0,level),0,0)*Quaternion.Euler(0,0,Mathf.Lerp(8,0,lift)-(casting && cast==1?78f*held:0))*Quaternion.Euler(-95*(1-o),0,-40*(1-o));
             bow.transform.SetPositionAndRotation(grip,hold);
             // The bow hand closes round the grip with its knuckles up the bow and the back of the hand
             // outward; its forearm runs back level towards the left shoulder, as a bow arm is held.

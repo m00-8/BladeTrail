@@ -604,6 +604,7 @@ namespace BladeTrail.Editors
             AssetDatabase.AddObjectToAsset(cap, library);
             AssetDatabase.AddObjectToAsset(maul, library);
 
+
             // Camp weapon looks, slot by slot, and the two forged grades laid over them.
             Material blued = Load(Gear + "Blued steel.mat"), brass = Load(Gear + "Engraved brass.mat"),
                 leather = Load(Gear + "Wrapped leather.mat"), oak = Load(Gear + "Oiled oak.mat");
@@ -632,11 +633,23 @@ namespace BladeTrail.Editors
 
             var smith = new GameObject("Smith").AddComponent<CampKeeper>();
             smith.transform.SetParent(root.transform, false);
-            smith.transform.localPosition = new Vector3(0, .12f, 1.3f);
+            // Set down behind the anvil, where the hammering is done; the counter is where customers are met.
+            smith.transform.localPosition = new Vector3(-.65f, .12f, -.98f);
             smith.title = "대장장이"; smith.line = "걸려 있는 무기에 손을 대면 살 수 있습니다";
             smith.tint = new Color(.82f, .62f, .52f); smith.build = 1.14f; smith.stature = 1.04f;
             smith.hat = cap; smith.hatMaterials = Pick(ForgeMaterials, capUsed); smith.hatLift = .085f;
             smith.tool = maul; smith.toolMaterials = Pick(ForgeMaterials, maulUsed);
+            // Left alone, the smith stands behind the anvil and hammers; sparks fly from its face.
+            SmithGarb(smith, library);
+            smith.craft = CampKeeper.Craft.Hammer;
+            smith.serveSpot = new Vector3(0, .12f, 1.3f); smith.serveTurn = 0;
+            smith.detour = true; smith.via = new Vector3(.5f, .12f, -.55f);
+            // The middle of the anvil's face: the hammer and the bar are brought exactly here.
+            var face = new GameObject("Anvil face").transform;
+            face.SetParent(root.transform, false); face.localPosition = new Vector3(-.45f, .87f, -.25f);
+            smith.anvil = face;
+            smith.strike = Emit("Anvil sparks", root.transform, new Vector3(-.45f, .9f, -.25f), flameLook, 0, .55f, 3.2f, .045f,
+                new Color(1f, .62f, .2f), new Color(1f, .95f, .65f), 55, .04f, -1.1f, .3f, 60);
 
             var shelf = new GameObject("Wares").transform;
             shelf.SetParent(root.transform, false);
@@ -651,6 +664,8 @@ namespace BladeTrail.Editors
             // riser: oak, leather, brass, moonstone   limb: oak, leather, brass
             wares.Add(BowWare(shelf, WareX[2], "사냥꾼의 활", 1, 80, 125, riser, limb, cord, yew, leather, brass, garnet, cordMaterial));
             wares.Add(BowWare(shelf, WareX[3], "별빛 장궁", 2, 220, 160, riser, limb, cord, moonwood, leather, sun, gem, cordMaterial));
+            // Star steel is made with what the golems and the succubi leave.
+            wares[1].cores = wares[3].cores = 2; wares[1].gems = wares[3].gems = 1;
             forge.wares = wares.ToArray();
 
             var prefab = PrefabUtility.SaveAsPrefabAsset(root, Smithy + "Forge.prefab");
@@ -708,7 +723,7 @@ namespace BladeTrail.Editors
         // Where the price cards lean on the counter.
         const float CardY = 1.105f, CardZ = CounterZ + .275f, CardTilt = -24f;
         // Six wares stand in a row along the counter, set out from the customer's left to right.
-        static readonly float[] FlaskX = { 1.05f, .63f, .21f, -.21f, -.63f, -1.05f };
+        static readonly float[] FlaskX = { 1.14f, .76f, .38f, 0, -.38f, -.76f, -1.14f };
 
         // Bottles are not baked into the stall: each spot gets the belt vial's own model, in the colour of its liquid.
         struct VialSpot { public Matrix4x4 at; public int liquid; public float scale; }
@@ -831,10 +846,10 @@ namespace BladeTrail.Editors
                 float x = FlaskX[i];
                 s.Lathe(At(x, 1.051f, CounterZ + .06f), new[] { .12f, 0, .127f, .014f, .085f, .02f, 0, .02f }, 14, Brass);
                 s.Box(m, new Vector3(x, CardY, CardZ), new Vector3(.2f, .11f, .008f), new Vector3(CardTilt, 0, 0), Paper);
-                s.Box(m, new Vector3(x, CardY + .046f, CardZ - .0205f), new Vector3(.2f, .016f, .012f), new Vector3(CardTilt, 0, 0), i < 2 ? Red : i < 4 ? Blue : i == 4 ? Amber : Green);
+                s.Box(m, new Vector3(x, CardY + .046f, CardZ - .0205f), new Vector3(.2f, .016f, .012f), new Vector3(CardTilt, 0, 0), i < 2 ? Red : i < 4 ? Blue : i == 4 ? Amber : i == 5 ? Green : Brass);
             }
             // Mortar and pestle at the end of the counter.
-            var mortar = At(-1.4f, 1.04f, CounterZ - .04f);
+            var mortar = At(-1.42f, 1.04f, CounterZ - .2f);
             s.Lathe(mortar, new[] { 0, 0, .07f, 0, .11f, .1f, .095f, .1f, .06f, .03f, 0, .03f }, 12, Rock);
             s.Box(mortar, new Vector3(.03f, .13f, 0), new Vector3(.03f, .2f, .03f), new Vector3(0, 0, -28), Rock);
 
@@ -849,7 +864,6 @@ namespace BladeTrail.Editors
             }
             for (int i = 0; i < 6; i++)
                 s.Box(pot, new Vector3(Mathf.Cos(i * 1.1f) * .13f, .04f, Mathf.Sin(i * 1.1f) * .13f), new Vector3(.09f, .06f, .08f), new Vector3(i * 20, i * 50, 0), i % 2 == 0 ? Brass : Black);
-            s.Box(pot, new Vector3(.12f, .86f, .05f), new Vector3(.03f, .5f, .03f), new Vector3(0, 0, -20), Wood);
 
             // A crate of empties and a cask of spring water on the other side.
             var crate = At(1.45f, .12f, -.15f, 12);
@@ -903,6 +917,17 @@ namespace BladeTrail.Editors
             var mesh = s.Bake("AlchemistHat"); used = s.Used; return mesh;
         }
 
+        // A scroll of return: parchment rolled on a brass rod and tied with a red ribbon.
+        static Mesh ScrollMesh(out int[] used)
+        {
+            var s = new Shape(StallTints);
+            var m = Matrix4x4.identity;
+            s.Lathe(m, new[] { 0, 0, .03f, 0, .035f, .012f, .03f, .024f, .014f, .03f, .014f, .31f, .03f, .316f, .035f, .328f, .03f, .34f, 0, .34f }, 12, Brass);
+            s.Lathe(m, new[] { .016f, .035f, .047f, .035f, .047f, .305f, .016f, .305f }, 14, Paper);
+            s.Lathe(m, new[] { .048f, .15f, .052f, .153f, .052f, .187f, .048f, .19f }, 14, Red);
+            var mesh = s.Bake("ReturnScroll"); used = s.Used; return mesh;
+        }
+
         static GameObject BuildApothecary()
         {
             var stallMesh = StallMesh(out int[] stallUsed);
@@ -917,6 +942,8 @@ namespace BladeTrail.Editors
             AssetDatabase.DeleteAsset(library);
             AssetDatabase.CreateAsset(stallMesh, library);
             AssetDatabase.AddObjectToAsset(hat, library);
+            var scroll = ScrollMesh(out int[] scrollUsed);
+            AssetDatabase.AddObjectToAsset(scroll, library);
 
             var root = new GameObject("Apothecary");
             var shop = root.AddComponent<CampApothecary>();
@@ -927,8 +954,14 @@ namespace BladeTrail.Editors
 
             var keeper = new GameObject("Alchemist").AddComponent<CampKeeper>();
             keeper.transform.SetParent(root.transform, false);
-            keeper.transform.localPosition = new Vector3(0, .12f, .62f);
-            keeper.title = "연금술사"; keeper.line = "포션, 꾸러미, 영약  ·  쟁반 위의 물건을 바라보세요";
+            // Set down beside the cauldron, facing it.
+            keeper.transform.localPosition = new Vector3(-.6f, .12f, .15f);
+            keeper.transform.localRotation = Quaternion.Euler(0, -90, 0);
+            keeper.title = "연금술사"; keeper.line = "포션, 영약, 귀환 주문서  ·  쟁반 위의 물건을 바라보세요";
+            // Left alone, the alchemist stirs the cauldron.
+            keeper.craft = CampKeeper.Craft.Stir;
+            keeper.serveSpot = new Vector3(0, .12f, .62f); keeper.serveTurn = 0;
+            AlchemistGarb(keeper, library);
             keeper.tint = new Color(.62f, .84f, 1f); keeper.build = .96f; keeper.stature = .98f;
             keeper.hat = hat; keeper.hatMaterials = Pick(StallMaterials, hatUsed); keeper.hatLift = .1f;
 
@@ -952,7 +985,8 @@ namespace BladeTrail.Editors
                 Flask(root.transform, "마력 포션", CampApothecary.Kind.Mana, 40, 1, FlaskX[2], mana, flaskMaterials, 2f),
                 Flask(root.transform, "마력 포션 꾸러미", CampApothecary.Kind.ManaPack, 105, 3, FlaskX[3], mana, flaskMaterials, 2f),
                 Flask(root.transform, "힘의 영약", CampApothecary.Kind.Might, 120, 1, FlaskX[4], amber, flaskMaterials, 2f),
-                Flask(root.transform, "신속의 영약", CampApothecary.Kind.Swift, 90, 1, FlaskX[5], green, flaskMaterials, 2f)
+                Flask(root.transform, "신속의 영약", CampApothecary.Kind.Swift, 90, 1, FlaskX[5], green, flaskMaterials, 2f),
+                Scroll(root.transform, "귀환 주문서", 60, FlaskX[6], scroll, Pick(StallMaterials, scrollUsed))
             };
             var font = Resources.Load<Font>("TrailHud/TrailHangul");
             var ink = AssetDatabase.LoadAssetAtPath<Material>("Assets/Foes/Art/SignInk.mat");
@@ -972,6 +1006,21 @@ namespace BladeTrail.Editors
             var prefab = PrefabUtility.SaveAsPrefabAsset(root, Potions + "Apothecary.prefab");
             Object.DestroyImmediate(root);
             return prefab;
+        }
+
+        // Two scrolls of return, crossed on their tray.
+        static CampApothecary.Ware Scroll(Transform parent, string title, int price, float x, Mesh mesh, Material[] materials)
+        {
+            var node = new GameObject(title).transform;
+            node.SetParent(parent, false);
+            node.localPosition = new Vector3(x, 1.071f, CounterZ + .06f);
+            for (int side = -1; side <= 1; side += 2)
+            {
+                var roll = Part("Scroll", node, mesh, materials).transform;
+                roll.localPosition = new Vector3(side * .05f, 0, side * .03f);
+                roll.localRotation = Quaternion.Euler(0, 0, side * 17f);
+            }
+            return new CampApothecary.Ware { title = title, kind = CampApothecary.Kind.Recall, price = price, amount = 1, node = node, height = .36f };
         }
 
         // One flask on its tray, or a bundle of three of the same size, two in front and one behind. The belt vial's origin is at

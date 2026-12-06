@@ -7,7 +7,7 @@ namespace BladeTrail
     [DisallowMultipleComponent]
     public sealed class CampApothecary : MonoBehaviour
     {
-        public enum Kind { Health, HealthPack, Mana, ManaPack, Might, Swift }
+        public enum Kind { Health, HealthPack, Mana, ManaPack, Might, Swift, Recall }
 
         [System.Serializable]
         public sealed class Ware

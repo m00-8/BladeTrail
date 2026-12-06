@@ -94,6 +94,7 @@ namespace BladeTrail
             rig.InputCancelled+=ClearWeaponInput;
             rig.Setup(eye,left,right,relic,bow?bow.gameObject:null,potion,belt,stops);rig.SetDestination(-1);
             rig.SetupMana(manaVial,belt2);
+            OfferWares();
             // The ranger's own body under the eyes: chest, belt with the flasks at the hips, legs and boots.
             if(rangerBody && desk)TrailRanger.Create(stage,transform,head,left,right);
 #if UNITY_EDITOR || DEVELOPMENT_BUILD
@@ -220,7 +221,6 @@ namespace BladeTrail
             else if(desk && game.Chosen)
             {
                 // Its own weapon stays with the class: it rides on the back until it is wanted.
-                Carried(archer).SetActive(false);
                 Note(archer?"활을 등에 멨습니다  ·  F로 다시 꺼내기":"한손검을 등에 멨습니다  ·  F로 다시 뽑기",1.2f);
             }
             else
@@ -242,6 +242,15 @@ namespace BladeTrail
             {
                 var spare=Archer?relic:bow?bow.gameObject:null;
                 if(spare && spare.activeSelf)spare.SetActive(false);
+                // Put away on the desktop, the weapon is slung across the back: the bow lies flat from
+                // the left shoulder to the right hip, the sword hangs hilt up behind the right shoulder.
+                if(desk && !rig.Held)
+                {
+                    var slung=Carried(Archer);var f=Facing;
+                    if(!slung.activeSelf)slung.SetActive(true);
+                    if(Archer)slung.transform.SetPositionAndRotation(head.position+f*new Vector3(-.03f,-.42f,-.25f),f*Quaternion.Euler(0,0,28)*Quaternion.Euler(0,90,0));
+                    else slung.transform.SetPositionAndRotation(head.position+f*new Vector3(.17f,-.22f,-.25f),f*Quaternion.Euler(0,0,158));
+                }
             }
             if(!rig.Held)charge=0;
             else if(rig.Charging && charge<1){
@@ -599,7 +608,9 @@ namespace BladeTrail
             }
             hud.ShowChoice(!game.Chosen && !game.Finished && bow,bow);
             hud.ShowOffer(offerGoal!=null && offerTitle!=null && !game.Finished,offerTitle,offerCost,offerBody,offerHow,offerCan);
-            hud.ShowPurse(game.Gold,game.Mana,!game.Finished);
+            hud.ShowPurse(game.Gold,game.Mana,!game.Finished,game.Cores,game.Gems);
+            hud.ShowBuffs(MightLeft,SwiftLeft,WarriorRun.ElixirSeconds);
+            hud.ShowMap(mapShown && game.Chosen && !game.Finished,Feet,Facing.eulerAngles.y,game.Scrolls);
             hud.MaxHp=game.MaxHp;hud.ManaPotions=game.ManaFlasks;
             hud.ShowLevel(game.Level,game.Xp,game.XpNeed,game.Chosen && !game.Finished);
             ShowSkills();

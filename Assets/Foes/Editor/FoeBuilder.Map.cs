@@ -265,6 +265,88 @@ namespace BladeTrail.Foes
             label.color = new Color(1f, .93f, .75f);
         }
 
+        // The gateway to a hunting ground: two rough pillars and a lintel with its seams alight.
+        static float Arch(Vector3 p, out int id)
+        {
+            float d = 9;
+            for (int side = -1; side <= 1; side += 2)
+            {
+                d = Mathf.Min(d, Box(p, V(side * 4.45f, 2.5f, 0), V(.5f, 2.9f, .55f), .22f));
+                d = Mathf.Min(d, Box(p, V(side * 4.45f, .25f, 0), V(.72f, .5f, .78f), .2f));
+            }
+            d = Smin(d, Box(p, V(0, 5.35f, 0), V(5.5f, .42f, .6f), .22f), .25f);
+            d = Smin(d, Box(p, V(0, 6f, 0), V(1.1f, .5f, .5f), .25f), .3f);
+            d += Rock(p, 1.5f, .12f, out _);
+            // A lit stone set in the keystone, and one in the head of each pillar.
+            float gem = Mathf.Abs(p.x) + Mathf.Abs(p.y - 6f);
+            float eye = Mathf.Abs(Mathf.Abs(p.x) - 4.45f) + Mathf.Abs(p.y - 4.3f);
+            id = gem < .5f || eye < .3f ? 1 : 0;
+            return d;
+        }
+
+        // A cube that carries one colour, for the valley's materials that take theirs from the mesh.
+        static Mesh Tinted(string name, Color32 colour, string library)
+        {
+            var probe = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            var mesh = Object.Instantiate(probe.GetComponent<MeshFilter>().sharedMesh);
+            Object.DestroyImmediate(probe);
+            mesh.name = name;
+            var tint = new Color32[mesh.vertexCount];
+            for (int i = 0; i < tint.Length; i++) tint[i] = colour;
+            mesh.colors32 = tint;
+            AssetDatabase.AddObjectToAsset(mesh, library);
+            return mesh;
+        }
+
+        static Transform Slab(string name, Transform parent, Mesh mesh, Material look, Vector3 at, Vector3 size, float roll = 0)
+        {
+            var t = Part(name, parent, at, mesh, look);
+            t.localScale = size; t.localRotation = Quaternion.Euler(0, 0, roll);
+            t.GetComponent<MeshRenderer>().shadowCastingMode = ShadowCastingMode.Off;
+            return t;
+        }
+
+        // The arch stands across the road where it comes through the rim, hung with the ground's colours.
+        static void Gateway(Transform parent, Mesh arch, Mesh cloth, Mesh trim, Material cloths, int road, Vector3 ground, Color light)
+        {
+            Vector3 way = (HuntMap.Roads[road].from - ground).normalized;
+            var root = new GameObject("Gateway").transform;
+            root.SetParent(parent, false);
+            root.localPosition = ground + way * (HuntMap.Radius + 2.5f);
+            root.localRotation = Quaternion.LookRotation(way);
+            Part("Arch", root, Vector3.zero, arch, rock, glow);
+            // Banners on both faces, one each side of the road, each with a pointed tail.
+            for (int face = -1; face <= 1; face += 2)
+                for (int side = -1; side <= 1; side += 2)
+                {
+                    var banner = new GameObject("Banner").transform;
+                    banner.SetParent(root, false); banner.localPosition = V(side * 2.5f, 4.85f, face * .68f);
+                    Slab("Cloth", banner, cloth, cloths, V(0, -1.05f, 0), V(1.1f, 2.1f, .03f));
+                    Slab("Tail", banner, cloth, cloths, V(0, -2.1f, 0), V(.78f, .78f, .03f), 45);
+                    Slab("Band", banner, trim, cloths, V(0, -.3f, face * .012f), V(1.1f, .12f, .03f));
+                    Slab("Mark", banner, trim, cloths, V(0, -1.2f, face * .012f), V(.42f, .42f, .03f), 45);
+                    Slab("Rod", banner, trim, cloths, V(0, .02f, 0), V(1.3f, .07f, .07f));
+                }
+            Lamp("Gateway light", root, V(0, 4.2f, 0), light, 1.8f, 13);
+        }
+
+        // A lamp post beside a road: a post, an arm reaching over the verge and a lantern hung from it.
+        static void LampPost(Transform parent, Vector3 at, Vector3 inward, Mesh post, Mesh lantern, Material wood, Color light)
+        {
+            var root = new GameObject("Lamp post").transform;
+            root.SetParent(parent, false); root.localPosition = at; root.localRotation = Quaternion.LookRotation(inward);
+            Slab("Foot", root, post, wood, V(0, .12f, 0), V(.34f, .24f, .34f));
+            Slab("Post", root, post, wood, V(0, 1.6f, 0), V(.15f, 3.2f, .15f));
+            Slab("Arm", root, post, wood, V(0, 3.02f, .36f), V(.09f, .09f, .9f));
+            var brace = Slab("Brace", root, post, wood, V(0, 2.72f, .22f), V(.07f, .07f, .6f));
+            brace.localRotation = Quaternion.Euler(-45, 0, 0);
+            Slab("Chain", root, post, wood, V(0, 2.84f, .72f), V(.025f, .28f, .025f));
+            Slab("Cap", root, post, wood, V(0, 2.7f, .72f), V(.26f, .05f, .26f));
+            Slab("Glass", root, lantern, glow, V(0, 2.54f, .72f), V(.19f, .28f, .19f));
+            Slab("Base", root, post, wood, V(0, 2.38f, .72f), V(.24f, .05f, .24f));
+            Lamp("Lantern", root, V(0, 2.5f, .9f), light, 1.5f, 10);
+        }
+
         // Compass angle, anticlockwise from east, of the way from a ground's middle to where its road comes in.
         static float Opening(int road, Vector3 ground)
         {
@@ -484,10 +566,37 @@ namespace BladeTrail.Foes
             Sign(root, V(17.5f, 0, 52.5f), 35, "고수 사냥터  ↗\n매혹의 골짜기", wood, font);
             Sign(root, V(3.4f, 0, 22f), 0, "세 갈래 길\n북서 초보 · 북 중수 · 북동 고수", wood, font);
             Sign(root, V(4f, 0, -7f), 180, "↓  남쪽 성문\n별의 전당", wood, font);
-            Lamp("Meadow road light", root, Vector3.Lerp(HuntMap.Roads[0].from, HuntMap.Roads[0].to, .5f) + V(0, 2.5f, 0), new Color(.75f, 1f, .7f), 1.4f, 14);
-            Lamp("Quarry road light", root, Vector3.Lerp(HuntMap.Roads[1].from, HuntMap.Roads[1].to, .6f) + V(0, 2.5f, 0), Amber, 1.4f, 14);
-            Lamp("Hollow road light", root, Vector3.Lerp(HuntMap.Roads[2].from, HuntMap.Roads[2].to, .5f) + V(0, 2.5f, 0), Pink, 1.4f, 14);
-            Lamp("Gate road light", root, V(0, 3f, -40f), new Color(1f, .85f, .6f), 1.5f, 18);
+
+            // Lamp posts down both verges of every road, lit in the colour of where it leads, and a
+            // gateway hung with banners where each road comes into its ground.
+            Color leaf = new Color(.62f, 1f, .55f), torch = new Color(1f, .82f, .55f);
+            Color[] roadLight = { leaf, Amber, Pink, torch };
+            var postMesh = Tinted("LampWood", new Color32(86, 60, 40, 230), library);
+            var dressing = new GameObject("Road dressing").transform; dressing.SetParent(root, false);
+            for (int i = 0; i < HuntMap.Roads.Length; i++)
+            {
+                var road = HuntMap.Roads[i];
+                var lantern = Tinted("Lantern" + i, (Color32)Color.Lerp(roadLight[i], Color.white, .25f), library);
+                Vector3 along = (road.to - road.from).normalized, across = new Vector3(along.z, 0, -along.x);
+                // Short of the rim, where the gateway stands.
+                float length = (road.to - road.from).magnitude - (i == HuntMap.ToGate ? 4f : 11f);
+                int count = Mathf.Max(2, Mathf.RoundToInt(length / 10f));
+                for (int k = 0; k < count; k++)
+                {
+                    int side = k % 2 == 0 ? 1 : -1;
+                    Vector3 at = road.from + along * (6f + (length - 6f) * k / (count - 1)) + across * (side * (road.half + 1.25f));
+                    LampPost(dressing, at, across * -side, postMesh, lantern, wood, roadLight[i]);
+                }
+            }
+            Color32[] cloth = { new Color32(66, 132, 62, 235), new Color32(196, 120, 34, 235), new Color32(150, 44, 110, 235) };
+            var trimMesh = Tinted("BannerTrim", new Color32(226, 190, 104, 235), library);
+            var clothLook = AssetDatabase.LoadAssetAtPath<Material>(Valley + "Cloth.mat");
+            System.Func<Vector3, Vector3, Color>[] stone = { warm, warm, cold };
+            for (int i = 0; i < Grounds.Length; i++)
+            {
+                var arch = Prop("Gateway" + i, V(-6.2f, -.5f, -1.7f), V(6.2f, 7f, 1.7f), .085f, Arch, stone[i], roadLight[i], library);
+                Gateway(dressing, arch, Tinted("Banner" + i, cloth[i], library), trimMesh, clothLook, i, Grounds[i], roadLight[i]);
+            }
 
             MoveSlimes(library);
 

@@ -37,6 +37,12 @@ namespace BladeTrail
             Pose(false);
         }
         public override void ReturnRelic() { Detach(this,GripGeneration); }
+        public override void Place(Vector3 at,float facing)
+        {
+            yaw=facing;pitch=0;
+            transform.SetPositionAndRotation(at,Quaternion.Euler(0,facing,0));
+            eye.transform.localRotation=Quaternion.identity;
+        }
         public override void CancelInput()
         {
             trace=-1; pull=0; Guarding=Quick=false;

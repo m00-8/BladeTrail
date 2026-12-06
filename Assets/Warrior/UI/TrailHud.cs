@@ -214,8 +214,8 @@ namespace BladeTrail
         }
 
         // The purse, under the opponent plate.
-        RectTransform purse; Text purseText; int lastGold = -1, lastMana = -1;
-        public void ShowPurse(int gold, int mana, bool visible)
+        RectTransform purse; Text purseText; int lastGold = -1, lastMana = -1, lastLoot = -1;
+        public void ShowPurse(int gold, int mana, bool visible, int cores = 0, int gems = 0)
         {
             if (!sheet) return;
             if (!purse)
@@ -226,10 +226,106 @@ namespace BladeTrail
                 purseText = Label(purse, "Gold", -6, 0, 232, 30, 20, Gold, TextAnchor.MiddleRight);
             }
             Active(purse, visible);
-            if (lastGold != gold || lastMana != mana)
+            if (lastGold != gold || lastMana != mana || lastLoot != cores * 1000 + gems)
             {
-                lastGold = gold; lastMana = mana;
+                lastGold = gold; lastMana = mana; lastLoot = cores * 1000 + gems;
                 purseText.text = "마력 " + mana + " / " + WarriorRun.ManaCap + "     골드 " + gold + " G";
+            }
+            // What the golems and the succubi left, shown once there is any.
+            bool loot = visible && cores + gems > 0;
+            if (!sack)
+            {
+                if (!loot) return;
+                sack = Panel(top, "Loot", 441, BuffTop, 264, 28, Ink);
+                Plate(sack, "Spine", 130, 0, 4, 28, Gold);
+                sackText = Label(sack, "Loot", -6, 0, 232, 26, 18, Paper, TextAnchor.MiddleRight);
+            }
+            Active(sack, loot);
+            if (loot) Set(sackText, "골렘 핵 " + cores + "     매혹의 수정 " + gems);
+        }
+        RectTransform sack; Text sackText;
+        // The middle of the first row under the level plate.
+        float BuffTop => (stereo ? 262 : 300) - (stereo ? 38 : 32) * 2 - 6;
+
+        // The elixirs at work, under the level: what each does and how long it has left.
+        readonly RectTransform[] buff = new RectTransform[2], buffFill = new RectTransform[2];
+        readonly Text[] buffText = new Text[2];
+        public void ShowBuffs(float might, float swift, float whole)
+        {
+            if (!sheet) return;
+            int row = 0;
+            float y = BuffTop - 1 - (sack && sack.gameObject.activeSelf ? 32 : 0);
+            for (int i = 0; i < 2; i++)
+            {
+                float left = i == 0 ? might : swift;
+                if (left <= 0) continue;
+                if (!buff[row])
+                {
+                    buff[row] = Panel(top, "Elixir " + row, 441, 0, 264, 30, Ink);
+                    Plate(buff[row], "Spine", 130, 0, 4, 30, Aqua);
+                    buffText[row] = Label(buff[row], "Elixir", -6, 4, 232, 22, 18, Paper, TextAnchor.MiddleRight);
+                    buffFill[row] = Meter(buff[row], "Left", 0, -11, 232, 3, Aqua, out _);
+                }
+                buff[row].anchoredPosition = new Vector2(441, y - row * 34);
+                int s = Mathf.CeilToInt(left);
+                Set(buffText[row], (i == 0 ? "힘의 영약   공격력 +" + WarriorRun.ElixirBoost + "%" : "신속의 영약   이동 +" + WarriorRun.ElixirHaste + "%") + "     " + s / 60 + ":" + (s % 60).ToString("00"));
+                buffText[row].color = left < 15 ? Blood : i == 0 ? Gold : Aqua;
+                Bar(buffFill[row], whole > 0 ? left / whole : 0);
+                Active(buff[row], true);
+                row++;
+            }
+            for (; row < 2; row++) if (buff[row]) Active(buff[row], false);
+        }
+
+        // A small map of the land, north up: the camp, the three grounds, the hall, and where one stands.
+        RectTransform map, you; Text mapNote; int lastScrolls = -1;
+        const float MapScale = .8f, MapMiddle = 25f;
+        static Vector2 OnMap(float x, float z) { return new Vector2(x * MapScale, (z - MapMiddle) * MapScale + 12); }
+        void MapRoad(Vector3 a, Vector3 b)
+        {
+            Vector2 p = OnMap(a.x, a.z), q = OnMap(b.x, b.z);
+            var line = Panel(map, "Road", (p.x + q.x) * .5f, (p.y + q.y) * .5f, (q - p).magnitude, 3, new Color32(124, 142, 140, 255));
+            line.localRotation = Quaternion.Euler(0, 0, Mathf.Atan2(q.y - p.y, q.x - p.x) * Mathf.Rad2Deg);
+        }
+        void MapPlace(string name, Vector3 at, float size, Color tint, bool diamond, float labelY)
+        {
+            Vector2 p = OnMap(at.x, at.z);
+            var mark = Panel(map, name, p.x, p.y, size, size, tint);
+            if (diamond) mark.localRotation = Quaternion.Euler(0, 0, 45);
+            Label(map, name + " name", p.x, p.y + labelY, 70, 20, 15, Paper).text = name;
+        }
+        public void ShowMap(bool visible, Vector3 at, float yaw, int scrolls)
+        {
+            if (!sheet) return;
+            if (!map)
+            {
+                if (!visible) return;
+                map = Panel(top, "Map", -470, stereo ? -140 : -196, 206, 270, Ink);
+                Plate(map, "Spine", -101, 0, 4, 270, Gold);
+                MapRoad(new Vector3(0, 0, -8), new Vector3(0, 0, 73));
+                foreach (var road in HuntMap.Roads) MapRoad(road.from, road.to);
+                MapPlace("초보", HuntMap.Meadow, 24, new Color32(136, 214, 124, 255), true, -26);
+                MapPlace("중수", HuntMap.Quarry, 24, Gold, true, -26);
+                MapPlace("고수", HuntMap.Hollow, 24, new Color32(236, 132, 204, 255), true, -26);
+                MapPlace("보스", HuntMap.Hall(0, 0, 100), 20, Blood, false, 22);
+                MapPlace("캠프", new Vector3(0, 0, 5), 9, Paper, false, 0);
+                map.Find("캠프 name").GetComponent<RectTransform>().anchoredPosition += new Vector2(34, 0);
+                you = Panel(map, "You", 0, 0, 4, 15, Aqua);
+                var tip = Panel(you, "Tip", 0, 7, 8, 8, Aqua);
+                tip.localRotation = Quaternion.Euler(0, 0, 45);
+                Label(map, "North", 84, 118, 30, 20, 15, Gold).text = "N";
+                mapNote = Label(map, "Scrolls", 2, -121, 190, 22, 16, Aqua);
+            }
+            Active(map, visible);
+            if (!visible) return;
+            you.anchoredPosition = OnMap(at.x, at.z);
+            you.localRotation = Quaternion.Euler(0, 0, -yaw);
+            if (lastScrolls != scrolls)
+            {
+                lastScrolls = scrolls;
+                mapNote.text = stereo ? (scrolls > 0 ? "귀환 주문서 " + scrolls + "장  ·  왼쪽 스틱 누르기" : "귀환 주문서 없음")
+                    : scrolls > 0 ? "주문서 " + scrolls + "장  V  ·  지도 M" : "주문서 없음  ·  지도 M";
+                mapNote.color = scrolls > 0 ? Aqua : Track;
             }
         }
 

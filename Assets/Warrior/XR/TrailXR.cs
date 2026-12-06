@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.XR;
 using UnityEngine.InputSystem;
@@ -22,7 +23,7 @@ namespace BladeTrail
     {
         const string L = "<XRController>{LeftHand}/";
         const string R = "<XRController>{RightHand}/";
-        const int RelicMask = 1, PotionMask = 2, AreaMask = 4, AnchorMask = 8, StringMask = 16, ManaMask = 32;
+        const int RelicMask = 1, PotionMask = 2, AreaMask = 4, AnchorMask = 8, StringMask = 16, ManaMask = 32, WareMask = 64;
         XRGrabInteractable manaGrab; XRSocketInteractor manaSocket; Transform hip2;
 
         public override void SetupMana(GameObject vial, Transform slot)
@@ -80,6 +81,64 @@ namespace BladeTrail
         float allowedWarpUntil;
         Vector3 warpTarget;
         float restartHeld;
+        // The shops' wares, as XR Simple Interactables: a hand over one raises a Hover event, which shows
+        // what it is and ticks the controller; squeezing the grip there raises a Select event, which buys it.
+        struct Stall { public object key; public Transform node; public float length, lift; }
+        readonly List<Stall> stalls = new List<Stall>();
+        int wareLayer;
+        InputAction recall;
+        public override void Offer(object key, Transform node, float length, float lift)
+        {
+            var stall = new Stall { key = key, node = node, length = length, lift = lift };
+            if (ready) MakeWare(stall); else stalls.Add(stall);
+        }
+        void MakeWare(Stall stall)
+        {
+            var go = Child("Ware • XR Simple Interactable", stall.node, false);
+            go.layer = wareLayer;
+            go.transform.localPosition = Vector3.up * stall.lift;
+            var shape = go.AddComponent<CapsuleCollider>();
+            shape.isTrigger = true; shape.direction = 1;
+            shape.radius = 0.13f; shape.height = stall.length + 0.16f;
+            var ware = go.AddComponent<XRSimpleInteractable>();
+            ware.interactionManager = manager;
+            ware.interactionLayers = WareMask;
+            ware.selectMode = InteractableSelectMode.Single;
+            ware.colliders.Add(shape);
+            object key = stall.key;
+            ware.hoverEntered.AddListener(e =>
+            {
+                if (!(e.interactorObject is XRDirectInteractor hand)) return;
+                Hovered = key;
+                Buzz(hand.handedness == InteractorHandedness.Left, 0.16f, 0.025f);
+            });
+            ware.hoverExited.AddListener(e =>
+            {
+                if (ReferenceEquals(Hovered, key) && !ware.isHovered) Hovered = null;
+            });
+            ware.selectEntered.AddListener(e =>
+            {
+                if (!(e.interactorObject is XRDirectInteractor hand)) return;
+                Taken = key;
+                Buzz(hand.handedness == InteractorHandedness.Left, 0.4f, 0.06f);
+            });
+            go.SetActive(true);
+        }
+
+        // A scroll of return, or any other sudden move: an XRI teleport request, so room-scale offsets are kept.
+        public override void Place(Vector3 at, float facing)
+        {
+            if (!ready) return;
+            ExpectWarp(at);
+            teleporter.QueueTeleportRequest(new TeleportRequest
+            {
+                destinationPosition = at,
+                destinationRotation = Quaternion.Euler(0, facing, 0),
+                matchOrientation = MatchOrientation.TargetUpAndForward
+            });
+            Buzz(true, 0.5f, 0.12f); Buzz(false, 0.5f, 0.12f);
+        }
+
         static GameObject Child(string name, Transform parent, bool active = true)
         {
             var go = new GameObject(name);
@@ -131,7 +190,7 @@ namespace BladeTrail
             hand.PutsDown = it => bowGrab && ReferenceEquals(it, bowGrab);
             hand.interactionManager = manager;
             hand.handedness = left ? InteractorHandedness.Left : InteractorHandedness.Right;
-            hand.interactionLayers = RelicMask | PotionMask | StringMask | ManaMask;
+            hand.interactionLayers = RelicMask | PotionMask | StringMask | ManaMask | WareMask;
             hand.improveAccuracyWithSphereCollider = true;
             hand.physicsLayerMask = directPhysicsMask;
             hand.physicsTriggerInteraction = QueryTriggerInteraction.Collide;
@@ -270,6 +329,7 @@ namespace BladeTrail
             origin.RequestedTrackingOriginMode = XROrigin.TrackingOriginMode.Floor;
 
             directPhysicsMask = (1 << relic.layer) | (1 << potion.layer);
+            wareLayer = relic.layer;
             if (bow) directPhysicsMask |= 1 << bow.layer;
             leftInteractor = MakeHand(left, true, out leftHaptic);
             MakeHand(right, false, out rightHaptic);
@@ -325,6 +385,9 @@ namespace BladeTrail
             advance = Read("Next location", L + "secondaryButton", true);
             stickPress = Read("Third skill", R + "thumbstickClicked", true);
             restart = Read("Restart", R + "secondaryButton", true);
+            recall = Read("Scroll of return", L + "thumbstickClicked", true);
+            foreach (var stall in stalls) MakeWare(stall);
+            stalls.Clear();
             ready = true;
             ReturnPotion();
             SetDestination(destination);
@@ -528,6 +591,7 @@ namespace BladeTrail
                 SkillRequest = r.y > 0 ? 0 : 1;
             }
             if (!Rooted && stickPress.WasPressedThisFrame()) SkillRequest = 2;
+            if (!Rooted && recall.WasPressedThisFrame()) RecallRequest = true;
             bool inCamp = head.position.z < 17f;
             if (pointer.gameObject.activeSelf != inCamp)
             {
@@ -593,6 +657,7 @@ namespace BladeTrail
             leftStick?.Dispose();
             campAim?.Dispose();
             dashButton?.Dispose();
+            recall?.Dispose();
             stickPress?.Dispose();
             rightStick?.Dispose();
             advance?.Dispose();

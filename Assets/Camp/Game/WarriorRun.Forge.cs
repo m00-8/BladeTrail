@@ -13,10 +13,11 @@ namespace BladeTrail
         public static int Bounty(bool splitter,bool fragment) => splitter?30:fragment?10:15;
 
         public bool CanBuy(Role role,int tier,int price) => Chosen && !Finished && role==Class && tier>Tier && Gold>=price;
-        public bool Buy(Role role,int tier,int price,int edge)
+        // The better weapons also take what the harder grounds yield.
+        public bool Buy(Role role,int tier,int price,int edge,int cores=0,int gems=0)
         {
-            if(!CanBuy(role,tier,price) || price<0 || edge<100) return false;
-            Gold-=price; Tier=tier; Edge=edge;
+            if(!CanBuy(role,tier,price) || price<0 || edge<100 || cores<0 || gems<0 || Cores<cores || Gems<gems) return false;
+            Gold-=price; Cores-=cores; Gems-=gems; Tier=tier; Edge=edge;
             return true;
         }
         // The weapon's edge, the wielder's level and an elixir of might all scale a blow.

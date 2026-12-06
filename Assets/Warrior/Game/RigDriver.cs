@@ -6,6 +6,15 @@ namespace BladeTrail
         public bool PotionHeld, ManaHeld, Hovering, HoveringBow;
         // The blue flask on the other hip. Called once, after Setup.
         public virtual void SetupMana(GameObject vial, Transform slot) {}
+        // A ware on a counter, which a hand may hover over and take. It stands along its node's up,
+        // length long, its middle lift above the node. A rig with hands reports the hover and the taking
+        // by the key it was given; the walker clears Taken once it has dealt with it.
+        public virtual void Offer(object key, Transform node, float length, float lift) {}
+        [System.NonSerialized] public object Hovered, Taken;
+        // Asked to read a scroll of return this frame. The walker clears it.
+        [System.NonSerialized] public bool RecallRequest;
+        // Set down somewhere else, looking the given way.
+        public virtual void Place(Vector3 at, float facing) {}
         public virtual void ReturnMana() {}
         // The player's body, when there is one. Its hips carry the flasks.
         public TrailBody Body;

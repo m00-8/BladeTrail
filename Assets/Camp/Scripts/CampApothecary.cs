@@ -2,15 +2,18 @@ using UnityEngine;
 
 namespace BladeTrail
 {
-    // The potion stand in front of the blue tent. Its flasks never run out.
+    // The potion stall. Its wares never run out: single flasks, bundles of three, and two elixirs
+    // that are drunk on the spot.
     [DisallowMultipleComponent]
     public sealed class CampApothecary : MonoBehaviour
     {
+        public enum Kind { Health, HealthPack, Mana, ManaPack, Might, Swift }
+
         [System.Serializable]
         public sealed class Ware
         {
             public string title;
-            public bool mana;
+            public Kind kind;
             [Min(0)] public int price = 30;
             [Min(1)] public int amount = 1;
             // Stands at the foot of the flask, +Y up through its neck.

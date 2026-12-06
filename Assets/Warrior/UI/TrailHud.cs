@@ -279,6 +279,27 @@ namespace BladeTrail
             }
             Active(choice, visible);
         }
+        // What a ware is, what it costs and what it does, shown beside it while it is looked at or touched.
+        RectTransform offer; Text offerName, offerCost, offerBody, offerHow;
+        public void ShowOffer(bool visible, string name = null, string cost = null, string body = null, string how = null, bool can = true)
+        {
+            if (!sheet) return;
+            if (!offer)
+            {
+                if (!visible) return;
+                offer = Panel(sheet, "Offer", 330, stereo ? 40 : -10, 400, 256, Night);
+                Plate(offer, "Upper rule", 0, 126, 400, 4, Gold);
+                offerName = Label(offer, "Name", 0, 92, 372, 44, 30, Gold);
+                offerCost = Label(offer, "Cost", 0, 54, 372, 34, 25, Aqua);
+                Plate(offer, "Rule", 0, 32, 340, 2, Track);
+                offerBody = Label(offer, "Body", 0, -26, 372, 108, 21, Paper);
+                offerHow = Label(offer, "How", 0, -100, 372, 34, 21, Aqua);
+            }
+            Active(offer, visible);
+            if (!visible) return;
+            Set(offerName, name); Set(offerCost, cost); Set(offerBody, body); Set(offerHow, how);
+            offerHow.color = can ? Aqua : Blood;
+        }
         void Card(float x, string name, string title, string trait, string how, Color tint)
         {
             float y = stereo ? -32 : -40;

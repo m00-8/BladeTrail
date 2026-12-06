@@ -19,7 +19,7 @@ namespace BladeTrail
             Gold-=price; Tier=tier; Edge=edge;
             return true;
         }
-        // The weapon's edge and the wielder's level both scale a blow.
-        public int Forged(int amount) => amount<=0?0:(amount*Edge*Might+5000)/10000;
+        // The weapon's edge, the wielder's level and an elixir of might all scale a blow.
+        public int Forged(int amount) => amount<=0?0:(int)(((long)amount*Edge*Might*Boost+500000)/1000000);
     }
 }

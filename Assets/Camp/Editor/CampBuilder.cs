@@ -6,9 +6,10 @@ using UnityEngine.Rendering;
 
 namespace BladeTrail.Editors
 {
-    // Builds the camp's two shops, the smithy and the potion stall, each with its keeper, and keeps the
-    // loose yard pieces of the old baked camp mesh. Tools > Blade Trail > Rebuild Camp runs both again.
-    public static class CampBuilder
+    // Builds the camp's two shops, the smithy and the potion stall, each with its keeper, keeps the
+    // loose yard pieces of the old baked camp mesh, and dresses the yard between them.
+    // Tools > Blade Trail > Rebuild Camp runs all of it again.
+    public static partial class CampBuilder
     {
         const string Source = "Assets/Warrior/Valley/Meshes/CampCanopies.asset";
         const string Valley = "Assets/Warrior/Valley/Materials/";
@@ -288,14 +289,15 @@ namespace BladeTrail.Editors
         // ---------------------------------------------------------------- smithy
 
         // Shop frame: +Z points out through the open front towards the customer, +X runs along the front.
-        const int Oak = 0, Iron = 1, Stone = 2, Ember = 3, Leather = 4, Gold = 5, Tile = 6, Dark = 7;
-        static readonly string[] ForgeMaterials = { "Oak", "Iron", "Stone", "Ember", "Leather", "Gold", "Roof", "Oak" };
+        const int Oak = 0, Iron = 1, Stone = 2, Ember = 3, Leather = 4, Gold = 5, Tile = 6, Dark = 7, Flame = 8, Steel = 9, Banner = 10;
+        static readonly string[] ForgeMaterials = { "Oak", "Iron", "Stone", "Ember", "Leather", "Gold", "Roof", "Oak", "Ember", "Iron", "Cloth" };
         // The valley shader takes its base colour from the vertices and shade from their alpha, as the baked camp does.
         static readonly Color32[] ForgeTints =
         {
             new Color32(131, 82, 48, 220), new Color32(44, 46, 49, 215), new Color32(148, 139, 121, 225),
             new Color32(244, 112, 40, 235), new Color32(99, 46, 38, 215), new Color32(203, 152, 78, 220),
-            new Color32(128, 50, 38, 225), new Color32(74, 46, 30, 215)
+            new Color32(128, 50, 38, 225), new Color32(74, 46, 30, 215),
+            new Color32(255, 214, 110, 255), new Color32(168, 174, 184, 235), new Color32(150, 36, 34, 228)
         };
         // Half the width and half the depth of the smithy, and where it stands in the camp.
         const float SmithW = 3.2f, SmithD = 2.4f;
@@ -507,6 +509,7 @@ namespace BladeTrail.Editors
                 s.Box(lantern, new Vector3(0, -.1f, 0), new Vector3(.14f, .025f, .14f), Iron);
                 s.Block(lantern, .11f, new Vector2(.08f, .08f), .19f, new Vector2(.01f, .01f), Iron);
             }
+            DressForge(s);
             var mesh = s.Bake("Forge");
             used = s.Used;
             return mesh;
@@ -623,7 +626,8 @@ namespace BladeTrail.Editors
             var root = new GameObject("Forge");
             var forge = root.AddComponent<CampForge>();
             Part("ForgeVisual", root.transform, forgeMesh, Pick(ForgeMaterials, used));
-            forge.glow = Lamp("Hearth glow", root.transform, new Vector3(-1.95f, 1.4f, -1.2f), new Color(1f, .52f, .2f), 2.1f, 5.2f);
+            forge.glow = Lamp("Hearth glow", root.transform, new Vector3(-1.95f, 1.4f, -1.2f), new Color(1f, .52f, .2f), 2.6f, 6f);
+            ForgeFire(root.transform);
             Lamp("Counter lantern", root.transform, new Vector3(0, 2.25f, 1.7f), new Color(1f, .78f, .5f), 1.1f, 4.2f);
 
             var smith = new GameObject("Smith").AddComponent<CampKeeper>();
@@ -688,22 +692,26 @@ namespace BladeTrail.Editors
         // ---------------------------------------------------------------- apothecary
 
         const string Potions = "Assets/Camp/Apothecary/";
-        const int Wood = 0, Teal = 1, Brass = 2, Cream = 3, Rock = 4, Red = 5, Blue = 6, Green = 7, Herb = 8, Black = 9, Walnut = 10;
-        static readonly string[] StallMaterials = { "Oak", "Cloth", "Gold", "StitchedCloth", "Stone", "Glass", "Glass", "Glass", "Leaf", "Iron", "Oak" };
+        const int Wood = 0, Teal = 1, Brass = 2, Cream = 3, Rock = 4, Red = 5, Blue = 6, Green = 7, Herb = 8, Black = 9, Walnut = 10, Purple = 11, Amber = 12, Paper = 13;
+        static readonly string[] StallMaterials = { "Oak", "Cloth", "Gold", "StitchedCloth", "Stone", "Glass", "Glass", "Glass", "Leaf", "Iron", "Oak", "Glass", "Glass", "StitchedCloth" };
         static readonly Color32[] StallTints =
         {
             new Color32(131, 82, 48, 225), new Color32(22, 84, 96, 230), new Color32(216, 164, 79, 230), new Color32(222, 205, 170, 230),
             new Color32(148, 139, 121, 225), new Color32(214, 44, 52, 240), new Color32(52, 118, 226, 240), new Color32(64, 190, 110, 240),
-            new Color32(78, 122, 58, 225), new Color32(44, 46, 49, 215), new Color32(74, 46, 30, 215)
+            new Color32(78, 122, 58, 225), new Color32(44, 46, 49, 215), new Color32(74, 46, 30, 215),
+            new Color32(156, 74, 214, 240), new Color32(244, 164, 44, 240), new Color32(240, 230, 204, 235)
         };
         const float StallW = 2.2f, StallD = 1.7f;
         static readonly Vector3 StallAt = new Vector3(-8.6f, 0, 4.5f);
         const float StallYaw = 90f;
         const float CounterZ = StallD - .12f;
-        static readonly float[] FlaskX = { -.32f, .32f };
+        // Where the price cards lean on the counter.
+        const float CardY = 1.105f, CardZ = CounterZ + .275f, CardTilt = -24f;
+        // Six wares stand in a row along the counter, set out from the customer's left to right.
+        static readonly float[] FlaskX = { 1.05f, .63f, .21f, -.21f, -.63f, -1.05f };
 
-        // Bottles are not baked into the stall: each spot gets the belt vial's own model, red or blue.
-        struct VialSpot { public Matrix4x4 at; public bool red; public float scale; }
+        // Bottles are not baked into the stall: each spot gets the belt vial's own model, in the colour of its liquid.
+        struct VialSpot { public Matrix4x4 at; public int liquid; public float scale; }
         static readonly System.Collections.Generic.List<VialSpot> vialSpots = new System.Collections.Generic.List<VialSpot>();
         const string VialPath = "Assets/Warrior/Valley/Meshes/Vial.asset";
         const float VialHalf = .0825f;
@@ -711,16 +719,17 @@ namespace BladeTrail.Editors
 
         static void Bottle(Shape s, Matrix4x4 m, int liquid, float k = 1)
         {
-            vialSpots.Add(new VialSpot { at = m, red = liquid == Red, scale = k * 1.75f });
+            vialSpots.Add(new VialSpot { at = m, liquid = liquid, scale = k * 1.75f });
         }
 
-        // The belt vial with its moonwater turned to red: the glass and the glowing core are recoloured, the fittings kept.
-        static Mesh RedVial()
+        // The belt vial with its moonwater turned to another colour: the glass and the glowing core are
+        // recoloured, the fittings kept.
+        static Mesh TintedVial(string name, Color tone)
         {
             var source = AssetDatabase.LoadAssetAtPath<Mesh>(VialPath);
             if (!source) throw new System.InvalidOperationException("Missing " + VialPath);
             var mesh = Object.Instantiate(source);
-            mesh.name = "VialRed";
+            mesh.name = name;
             var colours = mesh.colors32;
             var done = new bool[colours.Length];
             for (int sub = 0; sub < 2 && sub < mesh.subMeshCount; sub++)
@@ -730,10 +739,14 @@ namespace BladeTrail.Editors
                     done[i] = true;
                     var c = colours[i];
                     float bright = Mathf.Max(c.g, c.b), dim = c.r;
-                    colours[i] = new Color32((byte)Mathf.Min(255, bright * 1.04f), (byte)(dim * .42f + bright * .06f), (byte)(dim * .46f + bright * .09f), c.a);
+                    colours[i] = new Color32(Channel(tone.r, bright, dim), Channel(tone.g, bright, dim), Channel(tone.b, bright, dim), c.a);
                 }
             mesh.colors32 = colours;
-            return Keep(mesh, Potions + "VialRed.asset");
+            return Keep(mesh, Potions + name + ".asset");
+        }
+        static byte Channel(float tone, float bright, float dim)
+        {
+            return (byte)Mathf.Min(255, tone * bright * 1.04f + (1 - tone) * dim * .44f);
         }
 
         static void Jar(Shape s, Matrix4x4 m, int body, float k = 1)
@@ -763,29 +776,16 @@ namespace BladeTrail.Editors
             s.Box(m, new Vector3(0, 2.66f, D - .08f), new Vector3(W * 2 + .1f, .14f, .16f), Walnut);
             s.Box(m, new Vector3(0, 2.66f, -D + .08f), new Vector3(W * 2 + .1f, .14f, .16f), Walnut);
 
-            // Three shelves of stock on the back wall.
-            var rng = new System.Random(9051);
-            int[] liquids = { Red, Blue, Green, Red, Blue };
+            // Three shelves of stock on the back wall, a colour to a shelf: red at the bottom, blue above
+            // it, and the two elixirs turn about along the top.
             for (int row = 0; row < 3; row++)
             {
                 float y = .98f + row * .52f;
                 s.Box(m, new Vector3(0, y, -D + .26f), new Vector3(W * 2 - .5f, .045f, .34f), Wood);
                 for (int side = -1; side <= 1; side += 2)
                     s.Box(m, new Vector3(side * 1.6f, y - .1f, -D + .2f), new Vector3(.04f, .16f, .2f), Walnut);
-                for (int i = 0; i < 11; i++)
-                {
-                    float x = -1.72f + i * .344f + (float)(rng.NextDouble() - .5) * .06f, z = -D + .26f + (float)(rng.NextDouble() - .5) * .08f;
-                    int kind = rng.Next(10);
-                    var at = At(x, y + .0225f, z, rng.Next(360));
-                    if (kind < 6) Bottle(s, at, liquids[rng.Next(5)], .8f + (float)rng.NextDouble() * .35f);
-                    else if (kind < 9) Jar(s, at, kind == 6 ? Cream : kind == 7 ? Rock : Brass, .9f + (float)rng.NextDouble() * .25f);
-                    else
-                    {
-                        // A few books leaning together.
-                        for (int b = 0; b < 3; b++)
-                            s.Box(m, new Vector3(x - .06f + b * .055f, y + .135f, z), new Vector3(.045f, .22f, .16f), new Vector3(0, 0, b == 2 ? -9 : 0), b == 0 ? Teal : b == 1 ? Red : Walnut);
-                    }
-                }
+                for (int i = 0; i < 9; i++)
+                    Bottle(s, At(-1.36f + i * .34f, y + .0225f, -D + .26f), row == 0 ? Red : row == 1 ? Blue : i % 2 == 0 ? Green : Amber, .95f);
             }
 
             // The striped awning: a short slope to the back, a long one out over the customer.
@@ -821,19 +821,22 @@ namespace BladeTrail.Editors
             for (int i = 0; i < 7; i++)
                 s.Box(m, new Vector3(-1.26f + i * .42f, .54f, CounterZ + .255f), new Vector3(.03f, .8f, .02f), Walnut);
             s.Box(m, new Vector3(0, 1.0f, CounterZ), new Vector3(3.06f, .08f, .7f), Walnut);
-            s.Box(m, new Vector3(0, 1.045f, CounterZ), new Vector3(1.3f, .012f, .72f), Teal);
-            s.Box(m, new Vector3(0, .93f, CounterZ + .356f), new Vector3(1.3f, .22f, .012f), Teal);
-            s.Box(m, new Vector3(0, .815f, CounterZ + .358f), new Vector3(1.3f, .028f, .014f), Brass);
-            foreach (float x in FlaskX)
-                s.Lathe(At(x, 1.051f, CounterZ + .1f), new[] { .13f, 0, .137f, .014f, .09f, .02f, 0, .02f }, 14, Brass);
-            // Mortar and pestle, a ledger, and a rack of small vials on the counter.
-            var mortar = At(-1.12f, 1.04f, CounterZ - .02f);
+            s.Box(m, new Vector3(0, 1.045f, CounterZ), new Vector3(2.6f, .012f, .72f), Teal);
+            s.Box(m, new Vector3(0, .93f, CounterZ + .356f), new Vector3(2.6f, .22f, .012f), Teal);
+            s.Box(m, new Vector3(0, .815f, CounterZ + .358f), new Vector3(2.6f, .028f, .014f), Brass);
+            for (int i = 0; i < FlaskX.Length; i++)
+            {
+                // A brass tray for each ware, and its price card leaning in front, edged in the colour
+                // of the ware. The price is written on it in the prefab.
+                float x = FlaskX[i];
+                s.Lathe(At(x, 1.051f, CounterZ + .06f), new[] { .12f, 0, .127f, .014f, .085f, .02f, 0, .02f }, 14, Brass);
+                s.Box(m, new Vector3(x, CardY, CardZ), new Vector3(.2f, .11f, .008f), new Vector3(CardTilt, 0, 0), Paper);
+                s.Box(m, new Vector3(x, CardY + .046f, CardZ - .0205f), new Vector3(.2f, .016f, .012f), new Vector3(CardTilt, 0, 0), i < 2 ? Red : i < 4 ? Blue : i == 4 ? Amber : Green);
+            }
+            // Mortar and pestle at the end of the counter.
+            var mortar = At(-1.4f, 1.04f, CounterZ - .04f);
             s.Lathe(mortar, new[] { 0, 0, .07f, 0, .11f, .1f, .095f, .1f, .06f, .03f, 0, .03f }, 12, Rock);
             s.Box(mortar, new Vector3(.03f, .13f, 0), new Vector3(.03f, .2f, .03f), new Vector3(0, 0, -28), Rock);
-            s.Box(m, new Vector3(1.05f, 1.065f, CounterZ - .02f), new Vector3(.3f, .05f, .22f), new Vector3(0, 14, 0), Red);
-            s.Box(m, new Vector3(1.05f, 1.068f, CounterZ - .02f), new Vector3(.28f, .05f, .2f), new Vector3(0, 14, 0), Cream);
-            s.Box(m, new Vector3(-.72f, 1.07f, CounterZ - .16f), new Vector3(.34f, .02f, .09f), Walnut);
-            for (int i = 0; i < 4; i++) Bottle(s, At(-.84f + i * .08f, 1.08f, CounterZ - .16f), i % 2 == 0 ? Green : Blue, .42f);
 
             // The cauldron, simmering on its coals.
             var pot = At(-1.38f, .12f, .15f);
@@ -862,13 +865,7 @@ namespace BladeTrail.Editors
             s.Lathe(cask, new[] { .222f, .09f, .232f, .095f, .238f, .14f, .23f, .145f }, 12, Black);
             s.Lathe(cask, new[] { .236f, .56f, .244f, .565f, .236f, .6f, .228f, .605f }, 12, Black);
 
-            // Herbs drying under the awning, and the sign: a red flask on a pale board.
-            for (int i = 0; i < 6; i++)
-            {
-                float x = -1.9f + i * .76f;
-                s.Box(m, new Vector3(x, 2.5f, D - .08f), new Vector3(.012f, .2f, .012f), Walnut);
-                s.Lathe(Matrix4x4.TRS(new Vector3(x, 2.4f, D - .08f), Quaternion.Euler(180, i * 40, 0), Vector3.one), new[] { .02f, 0, .075f, .26f, .05f, .34f, 0, .36f }, 7, i % 3 == 1 ? Cream : Herb);
-            }
+            // The sign: a red flask on a pale board.
             float signZ = frontZ - .1f;
             for (int side = -1; side <= 1; side += 2)
                 s.Box(m, new Vector3(side * .34f, 2.55f, signZ), new Vector3(.018f, .2f, .018f), Black);
@@ -877,6 +874,7 @@ namespace BladeTrail.Editors
             s.Lathe(Matrix4x4.TRS(new Vector3(0, 2.13f, signZ + .03f), Quaternion.Euler(90, 0, 0), Vector3.one), new[] { 0, 0, .13f, 0, .13f, .012f, 0, .012f }, 14, Red);
             s.Box(m, new Vector3(0, 2.3f, signZ + .036f), new Vector3(.07f, .12f, .012f), Red);
             s.Box(m, new Vector3(0, 2.375f, signZ + .036f), new Vector3(.11f, .03f, .014f), Brass);
+            DressStall(s, frontZ);
             var mesh = s.Bake("PotionStand");
             used = s.Used;
             return mesh;
@@ -909,8 +907,10 @@ namespace BladeTrail.Editors
         {
             var stallMesh = StallMesh(out int[] stallUsed);
             Folder("Assets/Camp", "Apothecary");
-            var health = RedVial();
+            var health = TintedVial("VialRed", new Color(1f, .06f, .09f));
             var mana = AssetDatabase.LoadAssetAtPath<Mesh>(VialPath);
+            var green = TintedVial("VialGreen", new Color(.2f, 1f, .4f));
+            var amber = TintedVial("VialAmber", new Color(1f, .68f, .1f));
             var hat = AlchemistHat(out int[] hatUsed);
 
             string library = Potions + "Apothecary.asset";
@@ -923,11 +923,12 @@ namespace BladeTrail.Editors
             Part("StandVisual", root.transform, stallMesh, Pick(StallMaterials, stallUsed));
             Lamp("Stall lantern", root.transform, new Vector3(0, 2.3f, 1.2f), new Color(.8f, .95f, 1f), 1.2f, 4.6f);
             Lamp("Cauldron glow", root.transform, new Vector3(-1.38f, 1.1f, .15f), new Color(.35f, 1f, .5f), .9f, 2.4f);
+            StallSteam(root.transform);
 
             var keeper = new GameObject("Alchemist").AddComponent<CampKeeper>();
             keeper.transform.SetParent(root.transform, false);
             keeper.transform.localPosition = new Vector3(0, .12f, .62f);
-            keeper.title = "연금술사"; keeper.line = "쟁반 위의 포션에 손을 대면 살 수 있습니다";
+            keeper.title = "연금술사"; keeper.line = "포션, 꾸러미, 영약  ·  쟁반 위의 물건을 바라보세요";
             keeper.tint = new Color(.62f, .84f, 1f); keeper.build = .96f; keeper.stature = .98f;
             keeper.hat = hat; keeper.hatMaterials = Pick(StallMaterials, hatUsed); keeper.hatLift = .1f;
 
@@ -937,7 +938,8 @@ namespace BladeTrail.Editors
             stock.SetParent(root.transform, false);
             foreach (var spot in vialSpots)
             {
-                var vial = Part(spot.red ? "Red vial" : "Blue vial", stock, spot.red ? health : mana, flaskMaterials).transform;
+                var look = spot.liquid == Red ? health : spot.liquid == Green ? green : spot.liquid == Amber ? amber : mana;
+                var vial = Part("Vial", stock, look, flaskMaterials).transform;
                 vial.localPosition = spot.at.MultiplyPoint3x4(new Vector3(0, VialHalf * spot.scale, 0));
                 vial.localRotation = spot.at.rotation;
                 vial.localScale = Vector3.one * spot.scale;
@@ -945,23 +947,50 @@ namespace BladeTrail.Editors
             }
             shop.wares = new[]
             {
-                Flask(root.transform, "체력 포션", false, 30, 1, FlaskX[0], health, flaskMaterials),
-                Flask(root.transform, "마력 포션", true, 40, 3, FlaskX[1], mana, flaskMaterials)
+                Flask(root.transform, "체력 포션", CampApothecary.Kind.Health, 30, 1, FlaskX[0], health, flaskMaterials, 2f),
+                Flask(root.transform, "체력 포션 꾸러미", CampApothecary.Kind.HealthPack, 80, 3, FlaskX[1], health, flaskMaterials, 2f),
+                Flask(root.transform, "마력 포션", CampApothecary.Kind.Mana, 40, 1, FlaskX[2], mana, flaskMaterials, 2f),
+                Flask(root.transform, "마력 포션 꾸러미", CampApothecary.Kind.ManaPack, 105, 3, FlaskX[3], mana, flaskMaterials, 2f),
+                Flask(root.transform, "힘의 영약", CampApothecary.Kind.Might, 120, 1, FlaskX[4], amber, flaskMaterials, 2f),
+                Flask(root.transform, "신속의 영약", CampApothecary.Kind.Swift, 90, 1, FlaskX[5], green, flaskMaterials, 2f)
             };
+            var font = Resources.Load<Font>("TrailHud/TrailHangul");
+            var ink = AssetDatabase.LoadAssetAtPath<Material>("Assets/Foes/Art/SignInk.mat");
+            var lean = Quaternion.Euler(CardTilt, 0, 0);
+            for (int i = 0; font && ink && i < shop.wares.Length; i++)
+            {
+                var price = new GameObject("Price " + shop.wares[i].title).AddComponent<TextMesh>();
+                price.transform.SetParent(root.transform, false);
+                price.transform.localPosition = new Vector3(FlaskX[i], CardY, CardZ) + lean * new Vector3(0, -.008f, .006f);
+                price.transform.localRotation = lean * Quaternion.Euler(0, 180, 0);
+                price.font = font; price.GetComponent<MeshRenderer>().sharedMaterial = ink;
+                price.fontSize = 64; price.characterSize = .0085f;
+                price.anchor = TextAnchor.MiddleCenter; price.alignment = TextAlignment.Center;
+                price.color = new Color(.22f, .12f, .07f);
+                price.text = shop.wares[i].price + " G";
+            }
             var prefab = PrefabUtility.SaveAsPrefabAsset(root, Potions + "Apothecary.prefab");
             Object.DestroyImmediate(root);
             return prefab;
         }
 
-        static CampApothecary.Ware Flask(Transform parent, string title, bool mana, int price, int amount, float x, Mesh mesh, Material[] materials)
+        // One flask on its tray, or a bundle of three of the same size, two in front and one behind. The belt vial's origin is at
+        // its middle, a turned flask's at its foot.
+        static CampApothecary.Ware Flask(Transform parent, string title, CampApothecary.Kind kind, int price, int amount, float x, Mesh mesh, Material[] materials,
+            float scale, float half = VialHalf)
         {
             var node = new GameObject(title).transform;
             node.SetParent(parent, false);
-            node.localPosition = new Vector3(x, 1.071f, CounterZ + .1f);
-            var flask = Part("Flask", node, mesh, materials).transform;
-            flask.localScale = Vector3.one * 2.4f;
-            flask.localPosition = new Vector3(0, VialHalf * 2.4f, 0);
-            return new CampApothecary.Ware { title = title, mana = mana, price = price, amount = amount, node = node, height = .42f };
+            node.localPosition = new Vector3(x, 1.071f, CounterZ + .06f);
+            for (int i = 0; i < amount; i++)
+            {
+                var flask = Part("Flask", node, mesh, materials).transform;
+                float a = (i * 120 - 90) * Mathf.Deg2Rad, r = amount > 1 ? .092f : 0;
+                flask.localScale = Vector3.one * scale;
+                flask.localPosition = new Vector3(Mathf.Cos(a) * r, half * scale, Mathf.Sin(a) * r);
+                flask.localRotation = Quaternion.Euler(0, i * 70, 0);
+            }
+            return new CampApothecary.Ware { title = title, kind = kind, price = price, amount = amount, node = node, height = .38f };
         }
 
         // ---------------------------------------------------------------- scene
@@ -978,7 +1007,7 @@ namespace BladeTrail.Editors
             if (old) { shadows = old.shadowCastingMode; receive = old.receiveShadows; Object.DestroyImmediate(old); }
             var filter = camp.GetComponent<MeshFilter>();
             if (filter) Object.DestroyImmediate(filter);
-            foreach (string gone in new[] { "BlueTent", "RedTent", "Lodge", "Smithy", "PotionShop" })
+            foreach (string gone in new[] { "BlueTent", "RedTent", "Lodge", "Smithy", "PotionShop", "Dressing" })
             {
                 var node = camp.transform.Find(gone);
                 if (node) Object.DestroyImmediate(node.gameObject);
@@ -1001,6 +1030,7 @@ namespace BladeTrail.Editors
 
             Stand(camp.transform, forgePrefab, "Smithy", SmithAt, SmithYaw);
             Stand(camp.transform, standPrefab, "PotionShop", StallAt, StallYaw);
+            DressYard(camp.transform);
             EditorSceneManager.MarkSceneDirty(camp.scene);
             EditorSceneManager.SaveScene(camp.scene);
         }

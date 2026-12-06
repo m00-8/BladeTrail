@@ -33,17 +33,6 @@ namespace BladeTrail
             restRotation=transform.localRotation;
         }
 
-        public void RegisterRack()
-        {
-            if(!slot || !slot.parent) return;
-            var rack=slot.parent;
-            for(int i=-4;i<=4;i++)
-            {
-                var post=rack.TransformPoint(new Vector3(i*.46f,0,0));
-                ValleyWalk.AddCircle(post.x,post.z,.22f);
-            }
-        }
-
         public bool CanAim(Camera eye)
         {
             Vector3 grip=transform.position;
@@ -94,9 +83,10 @@ namespace BladeTrail
             returnAt=Time.unscaledTime+.45f;
         }
 
-        // While a class is still to be chosen in the headset, the weapon waits within arm's reach:
-        // side -1 is to the left of the view, +1 to the right, 0 leaves it on the rack.
-        public void Rest(Camera eye,bool chosen,bool held,bool hovering,float offer=0)
+        // While a class is still to be chosen the weapon waits in front of the player: side -1 is to
+        // the left of the view, +1 to the right, 0 leaves it where it rests. In the headset it hangs
+        // within arm's reach; on a screen it hangs further out, either side of the choice panel.
+        public void Rest(Camera eye,bool chosen,bool held,bool hovering,float offer=0,bool screen=false)
         {
             Highlight(!held && hovering);
             if(held){offered=false;return;}
@@ -109,12 +99,13 @@ namespace BladeTrail
                 Vector3 gap=offerPoint-head;gap.y=0;
                 // The player is rooted while choosing, so it hangs where it was first shown. It is only
                 // moved again if tracking settles somewhere else or the player turns their back on it.
-                bool stale=!offered || gap.sqrMagnitude>1.1f*1.1f || gap.sqrMagnitude<.15f*.15f ||
-                    (ahead.sqrMagnitude>.01f && Vector3.Dot(gap.normalized,ahead)<-.1f) || Mathf.Abs(offerPoint.y-(head.y-.45f))>.45f;
+                float reach=screen?1.5f:1.1f;
+                bool stale=!offered || gap.sqrMagnitude>reach*reach || gap.sqrMagnitude<.15f*.15f ||
+                    (ahead.sqrMagnitude>.01f && Vector3.Dot(gap.normalized,ahead)<-.1f) || Mathf.Abs(offerPoint.y-(head.y-(screen?.24f:.45f)))>.45f;
                 if(stale && !hovering && ahead.sqrMagnitude>.01f)
                 {
                     offerTurn=Quaternion.LookRotation(ahead);
-                    offerPoint=head+offerTurn*new Vector3(.3f*Mathf.Sign(offer),-.45f,.58f);
+                    offerPoint=head+offerTurn*(screen?new Vector3(.66f*Mathf.Sign(offer),-.24f,1.02f):new Vector3(.3f*Mathf.Sign(offer),-.45f,.58f));
                     offered=true;
                 }
                 if(offered){t.SetPositionAndRotation(offerPoint,offerTurn*Quaternion.Euler(0,0,-12));return;}

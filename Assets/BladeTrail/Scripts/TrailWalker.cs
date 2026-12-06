@@ -51,7 +51,7 @@ namespace BladeTrail
             eye=GetComponentInChildren<Camera>();head=eye.transform;
             vr=HeadsetPresent();
             stage=TrailEffects.Root("Blade Trail • encounter",null);
-            ValleyWalk.Clear();ValleyLayout.Register();
+            ValleyWalk.Clear();ValleyLayout.Register();CampMap.Register();
             stage.gameObject.AddComponent<TrailWorld>().Build();
             fx=stage.gameObject.AddComponent<TrailEffects>();fx.Build(eye);
             stage.gameObject.AddComponent<ValleyAir>().Build(head,GameObject.Find("Mill wheel").transform,GameObject.Find("Astrarium").transform);
@@ -74,7 +74,6 @@ namespace BladeTrail
             boss.transform.SetPositionAndRotation(idleBoss,Quaternion.identity);
             boss.SetActive(false);
             relic=sword.gameObject;
-            sword.RegisterRack();
             PrepareArchery();
             PrepareForge();
             PrepareSkills();
@@ -209,7 +208,7 @@ namespace BladeTrail
                 if(game.Class!=role)
                 {
                     game.Select(role);rig.Pace=archer?1.25f:1f;
-                    // The choice is final for this run: the other weapon stays on the rack.
+                    // The choice is final for this run: the other weapon is put away.
                     rig.AllowSword=!archer;rig.AllowBow=archer;
                     if(body)body.Quiver=archer;
                     fx.Sound("Select");Note(archer?"궁수 선택 완료":"검사 선택 완료",1);
@@ -233,9 +232,17 @@ namespace BladeTrail
         GameObject Carried(bool archer){ return archer && bow?bow.gameObject:relic; }
         void Hands()
         {
-            bool offer=vr && !game.Chosen && !game.Finished;
-            sword.Rest(eye,game.Class==Role.Swordsman,rig.Held&&!rig.Bow,rig.Hovering,offer?-1:0);
-            if(bowRest)bowRest.Rest(eye,Archer,rig.Held&&rig.Bow,rig.HoveringBow,offer?1:0);
+            // There is no rack: until a class is chosen the sword and the bow hang in front of the
+            // player, and afterwards only the chosen one is left. In the headset it waits by the hand
+            // whenever it is let go; on the desktop it rides on the back.
+            bool choosing=!game.Chosen && !game.Finished, near=vr && !game.Finished;
+            sword.Rest(eye,game.Class==Role.Swordsman,rig.Held&&!rig.Bow,rig.Hovering,choosing || (near && !Archer)?-1:0,desk);
+            if(bowRest)bowRest.Rest(eye,Archer,rig.Held&&rig.Bow,rig.HoveringBow,choosing || (near && Archer)?1:0,desk);
+            if(game.Chosen)
+            {
+                var spare=Archer?relic:bow?bow.gameObject:null;
+                if(spare && spare.activeSelf)spare.SetActive(false);
+            }
             if(!rig.Held)charge=0;
             else if(rig.Charging && charge<1){
                 charge=Mathf.Min(1,charge+Time.unscaledDeltaTime/1.1f);
@@ -533,7 +540,7 @@ namespace BladeTrail
                     rig.Hovering?(vr?"그립을 한 번 쥐면 한손검이 손에 붙습니다":"F 키로 한손검을 잡으세요"):
                     rig.HoveringBow?(vr?"그립을 한 번 쥐면 활이 손에 붙습니다":"F 키로 활을 잡으세요"):
                     archer?"활을 다시 장착하세요":game.Chosen?"한손검을 다시 장착하세요":
-                    bow?(vr?"눈앞의 검(왼쪽)이나 활(오른쪽)에 손을 대고 그립을 쥐세요":"직업을 선택하세요  ·  검사 또는 궁수"):"진열대의 한손검에 다가가 바라보세요";
+                    bow?(vr?"눈앞의 검(왼쪽)이나 활(오른쪽)에 손을 대고 그립을 쥐세요":"직업을 선택하세요  ·  눈앞의 검(1) 또는 활(2)"):"눈앞의 한손검을 바라보세요";
                 help=rig.Rooted?(vr?"직업을 고르면 움직일 수 있습니다   ·   오른쪽 스틱 회전":"1 검사   ·   2 궁수   ·   직업을 고르면 움직일 수 있습니다"):
                     vr?"왼쪽 스틱 이동   ·   X 캠프 이동   ·   오른쪽 스틱 회전":game.Chosen?"WASD 이동   ·   휠 드래그 시점   ·   F 무기 꺼내기":"WASD 이동   ·   휠 드래그 시점   ·   F 잡기   ·   Tab 북쪽";
             }
@@ -591,6 +598,7 @@ namespace BladeTrail
 #endif
             }
             hud.ShowChoice(!game.Chosen && !game.Finished && bow,bow);
+            hud.ShowOffer(offerGoal!=null && offerTitle!=null && !game.Finished,offerTitle,offerCost,offerBody,offerHow,offerCan);
             hud.ShowPurse(game.Gold,game.Mana,!game.Finished);
             hud.MaxHp=game.MaxHp;hud.ManaPotions=game.ManaFlasks;
             hud.ShowLevel(game.Level,game.Xp,game.XpNeed,game.Chosen && !game.Finished);

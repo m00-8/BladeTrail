@@ -2,11 +2,18 @@ using System;
 namespace BladeTrail
 {
     // Pure C# rules, shared by the desktop and tracked-controller paths.
-    public sealed class WarriorRun
+    public sealed partial class WarriorRun
     {
         public enum Zone { Camp, Small, Large, Twins, Road, Gate, Guardian, Won, Lost }
         public enum Pattern { None, Leap, Overhead, Sweep, Rush, Double }
         public enum Outcome { None, Hurt, Parry, Perfect, Evade, Death }
+        // Keep the serialized shop roles compatible, using the equipped job as the single source of truth.
+        public enum Role
+        {
+            None=(int)JobId.None, Swordsman=(int)JobId.Swordsman, Archer=(int)JobId.Archer,
+            Mage=(int)JobId.Mage, Rogue=(int)JobId.Rogue
+        }
+        public Role Class => (Role)SelectedJob;
         public Zone Area { get; private set; }
         public Pattern Attack { get; private set; }
         public int Hp { get; private set; } = 100;
@@ -27,7 +34,7 @@ namespace BladeTrail
             public readonly JobId Job;
             public readonly Zone LastZone;
             public readonly double Seconds;
-            public readonly int Kills, DamageTaken, PotionsUsed, Health;
+            public readonly int Kills, DamageTaken, PotionsUsed, Health, MaxHealth;
 
             internal TrialResult(WarriorRun run,bool passed)
             {
@@ -40,6 +47,7 @@ namespace BladeTrail
                 DamageTaken=run.DamageTaken;
                 PotionsUsed=run.PotionsUsed;
                 Health=run.Hp;
+                MaxHealth=run.MaxHp;
             }
         }
         // A monotonic wall clock excludes combat slow motion and is independent of the rig.
@@ -52,7 +60,8 @@ namespace BladeTrail
         public int PotionsUsed { get; private set; }
         public double TrialSeconds => Result!=null ? Result.Seconds : trialStart.HasValue ? Now-trialStart.Value : 0;
 
-        internal void CountSlimeDeath() { if(trialStart.HasValue && InField)Kills++; }
+        internal void CountSlimeDeath() => CountHuntDeath();
+        internal void CountHuntDeath() { if(trialStart.HasValue && InField)Kills++; }
 
         internal void EnterPractice()
         {
@@ -66,7 +75,9 @@ namespace BladeTrail
             Result=new TrialResult(this,passed);
             Spawn(passed?Zone.Won:Zone.Lost,0);
         }
-        public bool InField => Area==Zone.Small || Area==Zone.Large || Area==Zone.Twins;
+        // Out hunting. Clearing the slime meadow breaks the seal on the gate (Road), and the other
+        // grounds stay open until the gate is reached.
+        public bool InField => Area==Zone.Small || Area==Zone.Large || Area==Zone.Twins || Area==Zone.Road;
         public bool Fighting => InField || Area==Zone.Guardian;
         public bool Exposed => InField || (Area==Zone.Guardian && Attack==Pattern.None && opening);
         public int Maximum => Area==Zone.Guardian?144:0;
@@ -87,10 +98,17 @@ namespace BladeTrail
         bool opening;
 #if UNITY_EDITOR || DEVELOPMENT_BUILD
         internal bool Immortal { get; set; }
-        internal void RefillHealth(){if(!Finished)Hp=100;}
-        internal void RefillFlasks(){if(!Finished)Flasks=2;}
+        internal void RefillHealth(){if(!Finished)Hp=MaxHp;}
+        internal void RefillFlasks(){if(!Finished)Flasks=Math.Max(Flasks,2);}
 #endif
-        public void Select(JobId job=JobId.Swordsman) { if(!Finished && JobNames.Valid(job)) SelectedJob=job; }
+        public void Select(Role role) => Select((JobId)role);
+        public void Select(JobId job=JobId.Swordsman)
+        {
+            if(Finished || !JobNames.Valid(job))return;
+            if(!Chosen)Mana=Math.Max(Mana,StartingMana);
+            if(SelectedJob!=job)SetConcealed(false);
+            SelectedJob=job;
+        }
         public bool Travel(int to) => Travel(to,false);
         internal bool Travel(int to,bool repeatTest)
         {
@@ -144,9 +162,14 @@ namespace BladeTrail
             if(Concealed || Area!=Zone.Guardian || !HasImpact) return Outcome.None;
             Strikes++;
             if(!inReach) return Outcome.Evade;
-            if(Attack==Pattern.Overhead || Attack==Pattern.Double)
+            // An archer carries no blade to parry with. A leap clears every pattern instead.
+            if(Class==Role.Archer)
             {
-                if(parry)
+                if(dash || (Attack==Pattern.Sweep && crouch)) return Outcome.Evade;
+            }
+            else if(Attack==Pattern.Overhead || Attack==Pattern.Double)
+            {
+                if(Class==Role.Swordsman && parry)
                 {
                     Guards++;
                     if(!HasImpact) Stop(perfect?2.75f:2.1f,true);
@@ -158,8 +181,8 @@ namespace BladeTrail
         }
         public int Strike(bool strong, bool charged)
         {
-            if(!Chosen || Area!=Zone.Guardian || !Exposed)return 0;
-            int amount=StrikePower(strong,charged);
+            if(Class!=Role.Swordsman || Area!=Zone.Guardian || !Exposed)return 0;
+            int amount=Forged(StrikePower(strong,charged));
             return DamageGuardian(amount) ? amount : 0;
         }
         internal bool DamageGuardian(int amount)
@@ -186,12 +209,12 @@ namespace BladeTrail
 
         public void SetFieldStage(Zone next)
         {
-            if(InField && (next==Zone.Small || next==Zone.Large || next==Zone.Twins || next==Zone.Road)) Spawn(next,0);
+            if(InField && Area!=Zone.Road && (next==Zone.Small || next==Zone.Large || next==Zone.Twins || next==Zone.Road)) Spawn(next,0);
         }
 
-        public Outcome ReceiveSlimeHit()
+        public Outcome ReceiveSlimeHit(int damage=6)
         {
-            return InField ? TakePlayerDamage(6) : Outcome.None;
+            return InField && !Concealed && damage>0 ? TakePlayerDamage(damage) : Outcome.None;
         }
 
         Outcome TakePlayerDamage(int damage)
@@ -207,8 +230,8 @@ namespace BladeTrail
         }
         public bool Heal()
         {
-            if(Finished || !Chosen || Flasks==0 || Hp==100) return false;
-            Hp=Math.Min(100,Hp+40); Flasks--;
+            if(Finished || !Chosen || Flasks==0 || Hp>=MaxHp) return false;
+            Hp=Math.Min(MaxHp,Hp+Math.Max(40,MaxHp*2/5)); Flasks--;
             if(trialStart.HasValue)PotionsUsed++;
             return true;
         }

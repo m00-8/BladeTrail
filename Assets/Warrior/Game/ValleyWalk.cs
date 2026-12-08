@@ -18,6 +18,37 @@ namespace BladeTrail
         }
         static readonly List<Disk> circles = new List<Disk>(160);
         internal static IReadOnlyList<FieldSlime> FieldActors;
+        // Open ground added beyond the valley: round clearings and the straight roads that lead to them.
+        static readonly List<Disk> grounds = new List<Disk>(4);
+        struct Lane { public float ax,az,bx,bz,half; }
+        static readonly List<Lane> lanes = new List<Lane>(4);
+        public static void AddGround(float x,float z,float radius) { grounds.Add(new Disk(x,z,radius-Padding)); }
+        // A road from a to b. Whatever stood on it, a trunk or a boulder, no longer bars the way.
+        public static void AddRoad(float ax,float az,float bx,float bz,float half)
+        {
+            var lane=new Lane{ax=ax,az=az,bx=bx,bz=bz,half=half};
+            lanes.Add(lane);
+            for(int i=circles.Count-1;i>=0;i--)
+                if(i!=encounterIndex && FromLane(lane,circles[i].x,circles[i].z)<half+circles[i].r+1.2f)
+                {
+                    circles.RemoveAt(i);
+                    if(encounterIndex>i)encounterIndex--;
+                }
+        }
+        static float FromLane(Lane l,float x,float z)
+        {
+            float wx=l.bx-l.ax,wz=l.bz-l.az;
+            float k=((x-l.ax)*wx+(z-l.az)*wz)/(wx*wx+wz*wz);
+            k=k<0?0:k>1?1:k;
+            float dx=x-l.ax-wx*k,dz=z-l.az-wz*k;
+            return (float)Math.Sqrt(dx*dx+dz*dz);
+        }
+        static bool InAddedGround(float x,float z)
+        {
+            for(int i=0;i<grounds.Count;i++)if(Inside(grounds[i],x,z))return true;
+            for(int i=0;i<lanes.Count;i++)if(FromLane(lanes[i],x,z)<=lanes[i].half)return true;
+            return false;
+        }
         static int encounterIndex=-1;
         static ValleyWalk(){Clear();}
         // A single extra footprint keeps the camera outside the animated actor.
@@ -35,10 +66,11 @@ namespace BladeTrail
         public static void Clear()
         {
             DoorOpen=Finished=false; circles.Clear();encounterIndex=-1; FieldActors=null;
-            AddCircle(-8.30f,4.5f,3.55f);
-            AddCircle(-5.95f,2.4f,1.0f);
+            grounds.Clear();lanes.Clear();
+            // The awning poles of the potion stall.
+            AddCircle(-6.27f,2.2f,.06f);
+            AddCircle(-6.27f,6.8f,.06f);
             AddCircle(-4.36f,1.08f,.68f);
-            AddCircle(-8.35f,12.35f,2.45f);
             AddCircle(4.16f,3.1f,.32f);
             AddCircle(-1.26f,2.7f,.42f);
             AddCircle(-19f,43f,1.2f);
@@ -65,14 +97,19 @@ namespace BladeTrail
         }
         static bool InBounds(float x,float z)
         {
-            if(z < -10 || z>115 || (!DoorOpen && z>=81.25f)) return false;
+            // The rounded end of the south road overlaps the gate. The gate bounds take priority.
+            float nave=HuntMap.Nave(new UnityEngine.Vector3(x,0,z));
+            if(nave>=78) return nave<=115 && (DoorOpen || nave<81.25f) && Math.Abs(x)<=(nave<=86?2.42f:12.8f);
+            if(InAddedGround(x,z))return true;
+            // The valley itself, from the camp to its north end.
+            if(z < -10 || z>=78) return false;
             float width = z<=23 ? 21 : z<31 ? 21+(z-23)*1.25f :
-                          z<=60 ? 31 : z<75 ? 31-(z-60)*(10f/15f) :
-                          z<78 ? 21 : z<=86 ? 2.42f : 12.8f;
+                          z<=60 ? 31 : z<75 ? 31-(z-60)*(10f/15f) : 21;
             if(Math.Abs(x)>width) return false;
             if(InBox(x,z,15.2f,26.8f,37.3f,48.7f))return false;
-            if(z<16 && (InBox(x,z,4.70f,12.12f,2.43f,10.67f) ||
-                        InBox(x,z,5.26f,8.37f,12f,14.22f))) return false;
+            // The smithy on the east side of the camp and the potion stall on the west.
+            if(z<16 && (InBox(x,z,6.2f,11.15f,3.25f,9.95f) ||
+                        InBox(x,z,-10.4f,-6.85f,2.2f,6.8f))) return false;
             return true;
         }
         static bool Inside(Disk d,float x,float z)
@@ -82,9 +119,11 @@ namespace BladeTrail
         }
         public static bool AtStop(int next,float x,float z)
         {
-            if(next==0)return x*x+(z-40)*(z-40)<=36;
-            if(next==1)return x*x+(z-82)*(z-82)<=110.25f;
-            return next==2 && DoorOpen && z>=88;
+            // The hunt starts on leaving the camp to the north; the gate and the hall lie to the south.
+            float nave=HuntMap.Nave(new UnityEngine.Vector3(x,0,z));
+            if(next==0)return z>=24;
+            if(next==1)return x*x+(nave-82)*(nave-82)<=110.25f;
+            return next==2 && DoorOpen && nave>=88;
         }
         static int FootprintCount => circles.Count + (FieldActors == null ? 0 : FieldActors.Count);
         static bool TryFootprint(int index,out Disk disk)

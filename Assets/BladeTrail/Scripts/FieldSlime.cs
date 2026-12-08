@@ -22,8 +22,20 @@ namespace BladeTrail
         }
     }
 
-    public enum SlimeKind { Basic, Splitter, Fragment }
+    public enum SlimeKind { Basic, Splitter, Fragment, Golem, Succubus }
     public enum SlimeState { Idle, Chase, Attack, Return, Dead }
+
+    // Whoever owns a group of foes: the slime meadow or one of the hunting grounds.
+    public interface IFoeHost
+    {
+        bool Running { get; }
+        bool PlayerHidden { get; }
+        Transform Player { get; }
+        bool InField(Vector3 p);
+        void Contact(FieldSlime a);
+        void Cast(FieldSlime a);
+        void OnDeath(FieldSlime actor, Vector3 where);
+    }
 
     [RequireComponent(typeof(NavMeshAgent), typeof(CapsuleCollider))]
     public sealed class FieldSlime : MonoBehaviour, ICombatReceiver
@@ -37,21 +49,140 @@ namespace BladeTrail
         public bool Alive => State != SlimeState.Dead;
         public bool CanSplit => Alive && Kind == SlimeKind.Splitter;
         public Transform Location => transform;
-        public bool Vulnerable => Alive && field && field.Running;
+        public bool Vulnerable => Alive && field != null && field.Running;
         public float AttackWait => Mathf.Max(0, nextAttack - Time.time);
         public int Generation { get; private set; }
-        public float HitRadius => agent.radius;
+        public float HitRadius => free ? reach : agent.radius;
+        // Where an arrow or a skill should look for the body, and how big it is there.
+        public float AimHeight => Kind == SlimeKind.Golem ? 1.75f : Kind == SlimeKind.Succubus ? 1.45f : HitRadius;
+        public float AimSize => Kind == SlimeKind.Golem ? 1.35f : Kind == SlimeKind.Succubus ? .62f : HitRadius;
+        // How high above the feet the health bar sits.
+        public float Crown => Kind == SlimeKind.Golem ? 3.75f : Kind == SlimeKind.Succubus ? 2.75f : HitRadius * 2 + .55f;
 
         NavMeshAgent agent;
         CapsuleCollider body;
         Transform visual;
         MeshRenderer skin;
         MaterialPropertyBlock color;
-        SlimeField field;
+        IFoeHost field;
         SlimeStats stats;
+        // Sculpted foes walk without the meadow's NavMesh.
+        bool free; float reach; FoeBody motion; HuntGround ground; float strafe;
         Vector3 size;
         float nextAttack, nextPath, jump, hitFlash;
         bool impacted;
+
+        internal void ConfigureFoe(HuntGround owner, GameObject art)
+        {
+            field = owner; ground = owner; free = true;
+            agent = GetComponent<NavMeshAgent>();
+            agent.enabled = false;
+            body = GetComponent<CapsuleCollider>();
+            body.isTrigger = true;
+            visual = Instantiate(art, transform).transform;
+            visual.name = "Visual";
+            motion = visual.GetComponent<FoeBody>();
+            if (!motion) motion = visual.gameObject.AddComponent<FoeBody>();
+        }
+
+        internal void SpawnFoe(SlimeKind kind, Vector3 position, SlimeStats settings, int hp, Transform player)
+        {
+            Kind = kind; stats = settings; Target = null; Home = position;
+            Maximum = Health = Mathf.Max(1, hp);
+            Generation++;
+            reach = kind == SlimeKind.Golem ? 1.2f : .5f;
+            float tall = kind == SlimeKind.Golem ? 3.3f : 2.3f;
+            body.radius = reach; body.height = tall; body.center = Vector3.up * tall * .5f;
+            Vector3 look = field.PlayerHidden ? Vector3.zero : player.position - position; look.y = 0;
+            transform.SetPositionAndRotation(position, look.sqrMagnitude > .01f ? Quaternion.LookRotation(look) : Quaternion.identity);
+            State = SlimeState.Idle;
+            nextAttack = Time.time + 1.2f; jump = hitFlash = 0; impacted = false;
+            strafe = (GetInstanceID() & 1) == 0 ? 1 : -1;
+            gameObject.SetActive(true);
+        }
+
+        // A straight step, refused if it would leave the ground or walk into the thing in its middle.
+        bool Step(Vector3 towards, float speed)
+        {
+            Vector3 d = towards - transform.position; d.y = 0;
+            if (d.sqrMagnitude < .0004f) return false;
+            Vector3 next = transform.position + d.normalized * Mathf.Min(d.magnitude, speed * Time.deltaTime);
+            if (!ground.CanStand(next, reach)) return false;
+            transform.position = next;
+            return true;
+        }
+
+        void Face(Vector3 towards, float rate)
+        {
+            Vector3 d = towards - transform.position; d.y = 0;
+            if (d.sqrMagnitude < .001f) return;
+            transform.rotation = Quaternion.RotateTowards(transform.rotation, Quaternion.LookRotation(d), rate * Time.deltaTime);
+        }
+
+        void FreeUpdate()
+        {
+            var player = field.Player;
+            Vector3 p = player.position, here = transform.position;
+            float d = Distance(p, here);
+            bool allowed = !field.PlayerHidden && field.InField(p);
+            bool golem = Kind == SlimeKind.Golem;
+            float moving = 0;
+            if ((State == SlimeState.Chase || State == SlimeState.Attack) && (!allowed || d > stats.abandon)) { State = SlimeState.Return; Target = null; }
+            if (State == SlimeState.Return)
+            {
+                Face(Home, 160);
+                if (!Step(Home, stats.speed) || Distance(Home, transform.position) < .4f) State = SlimeState.Idle;
+                else moving = 1;
+                if (allowed && d <= stats.detection) { State = SlimeState.Chase; Target = player; }
+            }
+            else if (State == SlimeState.Idle)
+            {
+                if (allowed && d <= stats.detection) { State = SlimeState.Chase; Target = player; }
+            }
+            else if (State == SlimeState.Chase)
+            {
+                Face(p, golem ? 110 : 260);
+                if (golem)
+                {
+                    if (d <= stats.attackRange) { if (Time.time >= nextAttack) { State = SlimeState.Attack; jump = 0; impacted = false; } }
+                    else if (Step(p, stats.speed)) moving = 1;
+                }
+                else
+                {
+                    // Keeps the player at throwing distance, drifting sideways while she waits.
+                    Vector3 away = here - p; away.y = 0; away.Normalize();
+                    Vector3 side = Vector3.Cross(Vector3.up, away) * strafe;
+                    if (d > 10.5f) { if (Step(p, stats.speed)) moving = 1; }
+                    else if (d < 6f) { if (Step(here + away * 3 + side, stats.speed)) moving = 1; else strafe = -strafe; }
+                    else if (Step(here + side * 3, stats.speed * .45f)) moving = .5f; else strafe = -strafe;
+                    if (d <= stats.attackRange && Time.time >= nextAttack) { State = SlimeState.Attack; jump = 0; impacted = false; }
+                }
+            }
+            else if (State == SlimeState.Attack)
+            {
+                jump += Time.deltaTime;
+                if (golem)
+                {
+                    if (jump < .8f) Face(p, 70);
+                    if (!impacted && jump >= 1.15f)
+                    {
+                        impacted = true;
+                        // The fists land in front of it: close and roughly ahead.
+                        Vector3 to = p - here; to.y = 0;
+                        if (d <= stats.attackRange + .6f && Vector3.Dot(to.normalized, transform.forward) > .35f) field.Contact(this);
+                    }
+                    if (jump >= 1.9f) { State = SlimeState.Chase; nextAttack = Time.time + stats.attackCooldown; }
+                }
+                else
+                {
+                    Face(p, 300);
+                    if (!impacted && jump >= .55f) { impacted = true; field.Cast(this); }
+                    if (jump >= .95f) { State = SlimeState.Chase; nextAttack = Time.time + stats.attackCooldown; }
+                }
+            }
+            hitFlash = Mathf.Max(0, hitFlash - Time.deltaTime);
+            if (motion) motion.Pose(Kind, State == SlimeState.Attack ? jump : -1, hitFlash, moving, Time.deltaTime);
+        }
 
         internal void Configure(SlimeField owner, MeshFilter template)
         {
@@ -104,12 +235,13 @@ namespace BladeTrail
             if (!Alive || amount <= 0 || !field.Running) return false;
             Health = Mathf.Max(0, Health - amount);
             hitFlash = .16f;
+            // Poison continues during concealment without revealing the player's position.
+            if (free && !field.PlayerHidden && State != SlimeState.Attack && Health > 0) { State = SlimeState.Chase; Target = field.Player; }
             if (Health == 0)
             {
                 var where = transform.position;
-                var kind = Kind;
                 Despawn();
-                field.OnDeath(kind, where);
+                field.OnDeath(this, where);
             }
             return true;
         }
@@ -117,7 +249,7 @@ namespace BladeTrail
         internal void Despawn()
         {
             State = SlimeState.Dead;
-            if (agent && agent.isOnNavMesh) { agent.ResetPath(); agent.isStopped = true; }
+            if (!free && agent && agent.isOnNavMesh) { agent.ResetPath(); agent.isStopped = true; }
             Target = null;
             gameObject.SetActive(false);
         }
@@ -150,12 +282,14 @@ namespace BladeTrail
             State = SlimeState.Return;
             Target = null;
             nextPath = 0;
-            Go(Home);
+            if(!free && agent.isOnNavMesh)Go(Home);
         }
 
         void Update()
         {
-            if (!Alive || !field.Running || !agent.isOnNavMesh) return;
+            if (!Alive || !field.Running) return;
+            if (free) { FreeUpdate(); return; }
+            if (!agent.isOnNavMesh) return;
             var player = field.Player;
             var p = player.position;
             float d = Distance(p, transform.position);

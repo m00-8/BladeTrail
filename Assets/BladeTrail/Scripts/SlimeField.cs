@@ -7,8 +7,15 @@ using UnityEngine.AI;
 namespace BladeTrail
 {
     [DisallowMultipleComponent]
-    public sealed class SlimeField : MonoBehaviour
+    public sealed class SlimeField : MonoBehaviour, IFoeHost
     {
+        void IFoeHost.Cast(FieldSlime a) {}
+        void IFoeHost.OnDeath(FieldSlime actor, Vector3 where)
+        {
+            if(!Running)return;
+            FoeKilled?.Invoke(actor);
+            OnDeath(actor.Kind, where);
+        }
         public bool spawnEnabled = true, repeatTest = true;
         [Range(1,4)] public int basicLimit = 4;
         [Range(1,2)] public int splitterLimit = 2;
@@ -30,6 +37,7 @@ namespace BladeTrail
         public bool Owns(FieldSlime actor)=>pool.Contains(actor);
         public event Action<WarriorRun.Zone> StageChanged;
         public event Action SlimeKilled;
+        internal event Action<FieldSlime> FoeKilled;
         public bool Running { get; private set; }
         public Transform Player { get; private set; }
         public int PendingFragments => fragments.Count;

@@ -3,7 +3,44 @@ namespace BladeTrail
 {
     public abstract class RigDriver : MonoBehaviour
     {
-        public bool PotionHeld, Hovering;
+        public bool PotionHeld, ManaHeld, Hovering, HoveringBow;
+        // The blue flask on the other hip. Called once, after Setup.
+        public virtual void SetupMana(GameObject vial, Transform slot) {}
+        // A ware on a counter, which a hand may hover over and take. It stands along its node's up,
+        // length long, its middle lift above the node. A rig with hands reports the hover and the taking
+        // by the key it was given; the walker clears Taken once it has dealt with it.
+        public virtual void Offer(object key, Transform node, float length, float lift) {}
+        [System.NonSerialized] public object Hovered, Taken;
+        // Asked to read a scroll of return this frame. The walker clears it.
+        [System.NonSerialized] public bool RecallRequest;
+        // Set down somewhere else, looking the given way.
+        public virtual void Place(Vector3 at, float facing) {}
+        public virtual void ReturnMana() {}
+        // The player's body, when there is one. Its hips carry the flasks.
+        public TrailBody Body;
+        // The ranger worn in the headset. The flasks stand in the cups on its belt.
+        public TrailRanger Ranger;
+        protected bool Hip(bool left, Transform slot)
+        {
+            if (!slot) return false;
+            if (Ranger) { Ranger.Hold(left, slot); return true; }
+            if (!Body) return false;
+            Body.Hold(left, slot);
+            return true;
+        }
+        protected bool ManaLeft;
+        protected bool FlaskInHand(bool left) => (PotionHeld && PotionLeft==left) || (ManaHeld && ManaLeft==left);
+        public static bool InCamp(Vector3 position) => Mathf.Abs(position.x)<22f && position.z>=-12f && position.z<17f;
+        public bool Bow => HeldItem && HeldItem.job==JobId.Archer;
+        public bool Pulling { get; protected set; }
+        public Vector3 PullPoint { get; protected set; }
+        public float Pace=1f;
+        public bool Rooted;
+        [System.NonSerialized] public int SkillRequest=-1;
+        protected bool CanRequestSkill => !Lab && !Rooted && Host &&
+            (Host.Selected==JobId.Swordsman || Host.Selected==JobId.Archer);
+        public virtual float SkillCast(int skill) => 0f;
+        public virtual Quaternion BowInPalm(bool left) => Quaternion.identity;
         public JobHost Host { get; internal set; }
         public bool Lab { get; internal set; }
         protected float MovementMultiplier => Host && Host.Active is IJobMovement movement ? movement.MovementMultiplier : 1f;
@@ -21,7 +58,8 @@ namespace BladeTrail
         public enum XRNodeHint { Head, Left, Right }
         protected bool CanTake(JobEquipment item) => item && item.available && (!Host || Host.CanEquip(item));
         protected bool PotionLeft=true;
-        public JobHand? PotionHand => PotionHeld ? (PotionLeft ? JobHand.Left : JobHand.Right) : (JobHand?)null;
+        public JobHand? PotionHand => PotionHeld ? (PotionLeft ? JobHand.Left : JobHand.Right) :
+            ManaHeld ? (ManaLeft ? JobHand.Left : JobHand.Right) : (JobHand?)null;
         public bool Held { get; private set; }
         public bool LeftHeld { get; private set; }
         public bool Charging { get; protected set; }
@@ -36,7 +74,7 @@ namespace BladeTrail
 
         protected uint TryEquip(JobEquipment item,object owner,bool left)
         {
-            if (owner==null || !CanTake(item) || PotionHeld && PotionLeft==left) return 0;
+            if (owner==null || !CanTake(item) || FlaskInHand(left)) return 0;
             if (Held && item==HeldItem && LeftHeld==left && ReferenceEquals(owner,gripOwner)) return GripGeneration;
             if (Held && HeldItem==item) Detach(gripOwner,GripGeneration);
             else if (Held) ReturnRelic();
@@ -60,18 +98,21 @@ namespace BladeTrail
 
         public virtual void CancelInput()
         {
-            Charging=false; waitForNeutral=true;
+            Charging=false; Pulling=false; SkillRequest=-1; RecallRequest=false; waitForNeutral=true;
             InputCancelled?.Invoke();
         }
-        public abstract void Setup(Camera eye, Transform left, Transform right, GameObject relic,
+        public void Setup(Camera eye, Transform left, Transform right, GameObject relic,
+            GameObject potion, Transform belt, Transform[] targets)
+            => Setup(eye,left,right,relic,null,potion,belt,targets);
+        public abstract void Setup(Camera eye, Transform left, Transform right, GameObject relic, GameObject bow,
             GameObject potion, Transform belt, Transform[] targets);
         public abstract void SetDestination(int index);
         public abstract void Buzz(bool left, float gain, float seconds);
         public abstract void ReturnPotion();
         public abstract void ReturnRelic();
-        public System.Action<int> OnDash;
+        public System.Action<Vector2> OnDash;
         public System.Action OnRestart;
-        protected void Dash(int sign) { OnDash?.Invoke(sign); }
+        protected void Dash(Vector2 stick) { OnDash?.Invoke(stick); }
         int lastRestartFrame=-1;
         protected void Restart()
         {

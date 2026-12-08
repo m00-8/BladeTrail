@@ -77,6 +77,9 @@ namespace BladeTrail
         readonly JobHost host;
         readonly Func<ICombatTarget,bool> accepts;
         ulong scope,sequence;
+        // MountainPass supplies progression and floating numbers. Labs keep raw damage.
+        internal Func<int,int> ScaleDirect;
+        internal Action<ICombatTarget,CombatResult> DamageApplied;
         public CombatResolver(JobHost host,Func<ICombatTarget,bool> accepts) { this.host=host; this.accepts=accepts; }
         public void Invalidate() { ++scope; }
         public CombatAction Begin(JobModule source) =>
@@ -106,6 +109,7 @@ namespace BladeTrail
             if(!applied)return default;
             var result=new CombatResult(before-t.Health,t.Health);
             effect.Origin.Source.OnCombatResult(result);
+            DamageApplied?.Invoke(t,result);
             return result;
         }
 
@@ -115,13 +119,14 @@ namespace BladeTrail
             if(!Valid(a,t,request.Generation) || a.Closed || !t.Vulnerable || request.Damage<=0 ||
                 !a.Hits.Add((t,request.Generation))) return default;
             int before=t.Health;
-            if(!(t is ICombatReceiver receiver) || !receiver.TakeDamage(request.Damage))
+            if(!(t is ICombatReceiver receiver) || !receiver.TakeDamage(ScaleDirect?.Invoke(request.Damage) ?? request.Damage))
             {
                 a.Hits.Remove((t,request.Generation));
                 return default;
             }
             var result=new CombatResult(before-t.Health,t.Health);
             a.Source.OnCombatResult(result);
+            DamageApplied?.Invoke(t,result);
             return result;
         }
     }

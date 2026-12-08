@@ -9,9 +9,9 @@ namespace BladeTrail
         public override string Hint => "청록색 점을 순서대로 이으세요";
         public string Controls(bool xr)=>ControlHelp(xr);
         public string AttackPrompt(bool xr)=>TraceHelp(xr);
-        public string DefensePrompt(bool xr)=>xr?"붉은 선에 손 맞춰 패링   ·   Y와 왼쪽 스틱 대시":"우클릭 패링   ·   C 숙이기   ·   A/D + Space 대시   ·   H 포션";
+        public string DefensePrompt(bool xr)=>xr?"붉은 선에 손 맞춰 패링   ·   A와 왼쪽 스틱 대시":"우클릭 패링   ·   C 숙이기   ·   A/D + Space 대시   ·   H 포션";
         public static string TraceHelp(bool xr)=>xr?"흰 점부터 순서대로 이으세요":"왼쪽 클릭으로 궤적을 따라가세요";
-        public static string ControlHelp(bool xr)=>xr?"그립 잡기   ·   트리거 충전   ·   왼쪽 허리 포션":"클릭 궤적   ·   Shift 충전   ·   H 포션   ·   R 재시작";
+        public static string ControlHelp(bool xr)=>xr?"그립 잡기   ·   트리거 충전   ·   왼쪽 허리 체력 / 오른쪽 허리 마력 포션":"클릭 궤적   ·   Shift 충전   ·   H 체력 / U 마력 포션   ·   R 재시작";
         [Min(.3f)] public float reach=3.1f;
         readonly TraceJudge trace=new TraceJudge();
         public int TraceIndex => trace.Index;

@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.XR;
 using UnityEngine.InputSystem;
@@ -19,18 +20,70 @@ namespace BladeTrail
     // Dynamic construction keeps scene references independent of package sample assets.
     // Input is sampled before the locomotion providers and the XRI interaction manager.
     [DefaultExecutionOrder(-310)]
-    public sealed class TrailXR : RigDriver
+    public sealed partial class TrailXR : RigDriver
     {
         const string L = "<XRController>{LeftHand}/";
         const string R = "<XRController>{RightHand}/";
-        const int RelicMask = 1, PotionMask = 2, AreaMask = 4, AnchorMask = 8;
+        const int RelicMask = 1, PotionMask = 2, AreaMask = 4, AnchorMask = 8, StringMask = 16, ManaMask = 32, WareMask = 64;
+        XRGrabInteractable manaGrab; XRSocketInteractor manaSocket; Transform hip2;
+
+        public override void SetupMana(GameObject vial, Transform slot)
+        {
+            hip2 = slot;
+            UpdateHip();
+            manaGrab = MakeGrab(vial, ManaMask);
+            manaGrab.selectFilters.Add(new XRSelectFilterDelegate((who,_) =>
+                !(who is XRDirectInteractor hand) || HandFreeForFlask(hand,false)));
+            manaGrab.selectEntered.AddListener(e =>
+            {
+                if(!(e.interactorObject is XRDirectInteractor hand))return;
+                if(!HandFreeForFlask(hand,false)){manager.SelectExit((IXRSelectInteractor)hand,(IXRSelectInteractable)manaGrab);return;}
+                ManaLeft=hand==leftInteractor;ManaHeld=true;
+            });
+            manaGrab.selectExited.AddListener(_ => ManaHeld = false);
+            var pocket = Child("Mana • XR Socket", slot, false);
+            var trigger = pocket.AddComponent<SphereCollider>();
+            trigger.isTrigger = true;
+            trigger.radius = 0.095f;
+            manaSocket = pocket.AddComponent<XRSocketInteractor>();
+            manaSocket.interactionManager = manager;
+            manaSocket.interactionLayers = ManaMask;
+            manaSocket.attachTransform = pocket.transform;
+            manaSocket.showInteractableHoverMeshes = false;
+            manaSocket.recycleDelayTime = 0.08f;
+            pocket.SetActive(true);
+            ReturnMana();
+        }
+
+        public override void ReturnMana()
+        {
+            ManaHeld = false;
+            if (!ready || !manaGrab || !manaSocket) return;
+            if (manaGrab.isSelected) manager.CancelInteractableSelection((IXRSelectInteractable)manaGrab);
+            UpdateHip();
+            manaGrab.transform.SetPositionAndRotation(hip2.position, hip2.rotation);
+            if (manaGrab.isActiveAndEnabled && manaSocket.isActiveAndEnabled)
+                manager.SelectEnter((IXRSelectInteractor)manaSocket, (IXRSelectInteractable)manaGrab);
+        }
         const int CampPhysicsLayer = 30;
         const float StickThreshold = 0.68f, NeutralThreshold = 0.36f;
         readonly TeleportationAnchor[] anchors = new TeleportationAnchor[3];
         XRInteractionManager manager;
         TeleportationProvider teleporter;
         SnapTurnProvider turn;
-        XRDirectInteractor leftInteractor;
+        XRDirectInteractor leftInteractor, rightInteractor;
+        XRGrabInteractable bowGrab;
+        const float ReleaseGuard=.45f;
+        float releasedAt=-9;
+        readonly bool[] behind=new bool[2];
+        InputAction stickPress;
+        bool skillLatched;
+        bool HandFreeForFlask(XRDirectInteractor hand,bool healing)
+        {
+            bool left=hand==leftInteractor;
+            return !(Held && LeftHeld==left) && !(Pulling && stringHand==hand.transform) &&
+                !(healing ? ManaHeld && ManaLeft==left : PotionHeld && PotionLeft==left);
+        }
         XRGrabInteractable potionGrab;
         TrackedPoseDriver leftPose,rightPose;
         bool trackedGrip;
@@ -62,6 +115,64 @@ namespace BladeTrail
         Vector3 warpTarget;
         float restartHeld;
         bool restartNeedsRelease=true;
+        // The shops' wares, as XR Simple Interactables: a hand over one raises a Hover event, which shows
+        // what it is and ticks the controller; squeezing the grip there raises a Select event, which buys it.
+        struct Stall { public object key; public Transform node; public float length, lift; }
+        readonly List<Stall> stalls = new List<Stall>();
+        int wareLayer;
+        InputAction recall;
+        public override void Offer(object key, Transform node, float length, float lift)
+        {
+            var stall = new Stall { key = key, node = node, length = length, lift = lift };
+            if (ready) MakeWare(stall); else stalls.Add(stall);
+        }
+        void MakeWare(Stall stall)
+        {
+            var go = Child("Ware • XR Simple Interactable", stall.node, false);
+            go.layer = wareLayer;
+            go.transform.localPosition = Vector3.up * stall.lift;
+            var shape = go.AddComponent<CapsuleCollider>();
+            shape.isTrigger = true; shape.direction = 1;
+            shape.radius = 0.13f; shape.height = stall.length + 0.16f;
+            var ware = go.AddComponent<XRSimpleInteractable>();
+            ware.interactionManager = manager;
+            ware.interactionLayers = WareMask;
+            ware.selectMode = InteractableSelectMode.Single;
+            ware.colliders.Add(shape);
+            object key = stall.key;
+            ware.hoverEntered.AddListener(e =>
+            {
+                if (!(e.interactorObject is XRDirectInteractor hand)) return;
+                Hovered = key;
+                Buzz(hand.handedness == InteractorHandedness.Left, 0.16f, 0.025f);
+            });
+            ware.hoverExited.AddListener(e =>
+            {
+                if (ReferenceEquals(Hovered, key) && !ware.isHovered) Hovered = null;
+            });
+            ware.selectEntered.AddListener(e =>
+            {
+                if (!(e.interactorObject is XRDirectInteractor hand)) return;
+                Taken = key;
+                Buzz(hand.handedness == InteractorHandedness.Left, 0.4f, 0.06f);
+            });
+            go.SetActive(true);
+        }
+
+        // A scroll of return, or any other sudden move: an XRI teleport request, so room-scale offsets are kept.
+        public override void Place(Vector3 at, float facing)
+        {
+            if (!ready) return;
+            ExpectWarp(at);
+            teleporter.QueueTeleportRequest(new TeleportRequest
+            {
+                destinationPosition = at,
+                destinationRotation = Quaternion.Euler(0, facing, 0),
+                matchOrientation = MatchOrientation.TargetUpAndForward
+            });
+            Buzz(true, 0.5f, 0.12f); Buzz(false, 0.5f, 0.12f);
+        }
+
         static GameObject Child(string name, Transform parent, bool active = true)
         {
             var go = new GameObject(name);
@@ -171,10 +282,13 @@ namespace BladeTrail
             var touch = go.AddComponent<SphereCollider>();
             touch.radius = 0.115f;
             touch.isTrigger = true;
-            var hand = go.AddComponent<XRDirectInteractor>();
+            var hand = go.AddComponent<StickyHand>();
+            // Only the full bow needs a fixed grip. Lab equipment keeps ordinary hold-to-grab.
+            hand.Keeps = item => bowGrab && ReferenceEquals(item,bowGrab);
+            hand.PutsDown = hand.Keeps;
             hand.interactionManager = manager;
             hand.handedness = left ? InteractorHandedness.Left : InteractorHandedness.Right;
-            hand.interactionLayers = RelicMask | PotionMask;
+            hand.interactionLayers = RelicMask | PotionMask | StringMask | ManaMask | WareMask;
             hand.improveAccuracyWithSphereCollider = true;
             hand.physicsLayerMask = directPhysicsMask;
             hand.physicsTriggerInteraction = QueryTriggerInteraction.Collide;
@@ -280,7 +394,7 @@ namespace BladeTrail
             return line;
         }
 
-        public override void Setup(Camera eye, Transform left, Transform right, GameObject relic,
+        public override void Setup(Camera eye, Transform left, Transform right, GameObject relic, GameObject bow,
             GameObject potion, Transform belt, Transform[] targets)
         {
             if (ready) return;
@@ -316,22 +430,29 @@ namespace BladeTrail
             origin.RequestedTrackingOriginMode = XROrigin.TrackingOriginMode.Floor;
 
             primary=relic?relic.GetComponent<JobEquipment>():null;
-            directPhysicsMask=1 << potion.layer;
+            wareLayer = relic ? relic.layer : potion.layer;
+            directPhysicsMask=(1 << potion.layer) | (1 << wareLayer);
             if(Host){foreach(var item in Host.Catalog)directPhysicsMask|=1<<item.gameObject.layer;}
             else if(relic)directPhysicsMask|=1<<relic.layer;
             leftInteractor = MakeHand(left, true, out leftHaptic);
-            MakeHand(right, false, out rightHaptic);
+            rightInteractor=MakeHand(right, false, out rightHaptic);
             if(Host){foreach(var item in Host.Catalog)BindEquipment(item,MakeGrab(item.gameObject,RelicMask));}
             else if(primary)BindEquipment(primary,MakeGrab(relic,RelicMask));
+            if(bow && bow.TryGetComponent<CampBow>(out var equippedBow))
+            {
+                bowGrab=bow.GetComponent<XRGrabInteractable>();
+                MakeString(equippedBow);
+                ReadAim();
+            }
             potionGrab = MakeGrab(potion, PotionMask);
             potionGrab.selectFilters.Add(new XRSelectFilterDelegate((who,_) =>
-                !(who is XRDirectInteractor hand) || !Held || (hand==leftInteractor)!=LeftHeld));
+                !(who is XRDirectInteractor hand) || HandFreeForFlask(hand,true)));
             InputDevices.deviceDisconnected+=ControllerLost;
             potionGrab.selectEntered.AddListener(e =>
             {
                 if(!(e.interactorObject is XRDirectInteractor hand))return;
                 PotionLeft=hand==leftInteractor;
-                if(Held && LeftHeld==PotionLeft){manager.SelectExit((IXRSelectInteractor)hand,(IXRSelectInteractable)potionGrab);return;}
+                if(!HandFreeForFlask(hand,true)){manager.SelectExit((IXRSelectInteractor)hand,(IXRSelectInteractable)potionGrab);return;}
                 PotionHeld=true;
             });
             potionGrab.selectExited.AddListener(_ => PotionHeld = false);
@@ -369,9 +490,13 @@ namespace BladeTrail
 
             leftStick = Read("Free movement", L + "thumbstick", false);
             campAim = Read("Camp teleport", L + "primaryButton", true);
-            dashButton = Read("Evade", L + "secondaryButton", true);
+            dashButton = Read("Evade", R + "primaryButton", true);
             rightStick = Read("Turn", R + "thumbstick", false);
-            advance = Read("Next location", R + "primaryButton", true);
+            advance = Read("Next location", L + "secondaryButton", true);
+            stickPress=Read("Third skill", R+"thumbstickClicked", true);
+            recall=Read("Scroll of return", L+"thumbstickClicked", true);
+            foreach(var stall in stalls)MakeWare(stall);
+            stalls.Clear();
             leftTrigger=Read("Left auxiliary",L+"triggerPressed",true);
             rightTrigger=Read("Right auxiliary",R+"triggerPressed",true);
             restart = Read("Restart", R + "secondaryButton", true);
@@ -385,9 +510,11 @@ namespace BladeTrail
         {
             uint generation=0;
             relicGrab.selectFilters.Add(new XRSelectFilterDelegate((who,_) =>
-                who is XRDirectInteractor hand && CanTake(item) && (!PotionHeld || (hand==leftInteractor)!=PotionLeft)));
-            relicGrab.firstHoverEntered.AddListener(_ => {HoverItem=item;Hovering=true;});
-            relicGrab.lastHoverExited.AddListener(_ => {if(HoverItem==item){HoverItem=null;Hovering=false;}});
+                who is XRDirectInteractor hand && CanTake(item) && !FlaskInHand(hand==leftInteractor) &&
+                (!(bowGrab && relicGrab==bowGrab && HeldItem==item) || ReferenceEquals(hand,gripOwner) ||
+                    (!Pulling && OnGrip(hand))) && (!behind[hand==leftInteractor?0:1] || Time.unscaledTime-releasedAt>=ReleaseGuard)));
+            relicGrab.firstHoverEntered.AddListener(_ => {HoverItem=item;Hovering=true;HoveringBow=item.job==JobId.Archer;});
+            relicGrab.lastHoverExited.AddListener(_ => {if(HoverItem==item){HoverItem=null;Hovering=HoveringBow=false;}});
             relicGrab.selectEntered.AddListener(e =>
             {
                 if (!(e.interactorObject is XRDirectInteractor hand)) return;
@@ -402,12 +529,13 @@ namespace BladeTrail
             {
                 // XRI removes a live selection before its exit notification. A late exit
                 // from the same hand must not cancel a selection XRI still owns.
-                if (HeldItem==item && !relicGrab.interactorsSelecting.Contains(e.interactorObject))
-                    Detach(e.interactorObject,generation);
+                if(HeldItem==item && !relicGrab.interactorsSelecting.Contains(e.interactorObject) &&
+                    Detach(e.interactorObject,generation))releasedAt=Time.unscaledTime;
             });
             relicGrab.activated.AddListener(e =>
             {
-                if (HeldItem==item && ReferenceEquals(e.interactorObject,gripOwner) && !waitForNeutral){Charging=item.job!=JobId.Rogue;Button(JobButton.Activate,true);}
+                if(HeldItem==item && ReferenceEquals(e.interactorObject,gripOwner) && !waitForNeutral && relicGrab!=bowGrab)
+                { Charging=item.job==JobId.Swordsman;Button(JobButton.Activate,true); }
             });
             relicGrab.deactivated.AddListener(e =>
             {
@@ -451,6 +579,14 @@ namespace BladeTrail
             Detach(gripOwner,GripGeneration);
         }
 
+        public override void CancelInput()
+        {
+            castAt=-1;
+            if(nock && nock.isSelected)
+                manager.CancelInteractableSelection((IXRSelectInteractable)nock);
+            base.CancelInput();
+        }
+
         public override void ReturnPotion()
         {
             PotionHeld = false;
@@ -473,6 +609,12 @@ namespace BladeTrail
         void ReleaseLostHand(bool left,bool right)
         {
             if (Held && (LeftHeld ? left : right)) ReturnRelic();
+            else if (Pulling && (LeftHeld ? right : left)) CancelInput();
+            if (ManaHeld && manaGrab)
+            {
+                var other=manaGrab.firstInteractorSelecting as XRDirectInteractor;
+                if (other!=null && (ReferenceEquals(other,leftInteractor) ? left : right)) ReturnMana();
+            }
             if (!PotionHeld || !potionGrab) return;
             var hand=potionGrab.firstInteractorSelecting as XRDirectInteractor;
             if (hand!=null && (ReferenceEquals(hand,leftInteractor) ? left : right)) ReturnPotion();
@@ -484,16 +626,59 @@ namespace BladeTrail
             {
                 restartHeld=0;restartNeedsRelease=true;
                 if(Held)ReturnRelic();else CancelInput();
+                if(PotionHeld)ReturnPotion();
+                if(ManaHeld)ReturnMana();
             }
         }
 
         void UpdateHip()
         {
+            if (Hip(true, hip)) { Hip(false, hip2); return; }
             Vector3 flat = Vector3.ProjectOnPlane(head.forward, Vector3.up);
             Quaternion facing = flat.sqrMagnitude < 0.01f ? transform.rotation : Quaternion.LookRotation(flat);
             Vector3 pos = head.position + facing * new Vector3(-0.235f, -0.54f, 0.16f);
             pos.y = Mathf.Max(transform.position.y + 0.28f, pos.y);
             hip.SetPositionAndRotation(pos, facing);
+            if (!hip2) return;
+            // The blue flask rides on the right hip.
+            pos = head.position + facing * new Vector3(0.235f, -0.54f, 0.16f);
+            pos.y = Mathf.Max(transform.position.y + 0.28f, pos.y);
+            hip2.SetPositionAndRotation(pos, facing);
+        }
+
+        // Back over the shoulder: behind the eyes, between the waist and a little above the head.
+        bool OverShoulder(Transform hand)
+        {
+            Vector3 flat = Vector3.ProjectOnPlane(head.forward, Vector3.up);
+            Quaternion facing = flat.sqrMagnitude < 0.01f ? transform.rotation : Quaternion.LookRotation(flat);
+            Vector3 local = Quaternion.Inverse(facing) * (hand.position - head.position);
+            return local.z < -0.06f && local.y > -0.32f && local.y < 0.32f && Mathf.Abs(local.x) < 0.45f;
+        }
+
+        void Sling()
+        {
+            for (int i = 0; i < 2; i++)
+            {
+                var hand = i == 0 ? leftInteractor : rightInteractor;
+                if (!hand) continue;
+                bool holds = Held && ReferenceEquals(gripOwner, hand);
+                bool free = !Held && !hand.hasSelection;
+                bool near = Host && Host.SelectedEquipment && (holds || free) && OverShoulder(hand.transform);
+                // A tick as the hand comes where the weapon can be taken or put away.
+                if (near && !behind[i]) Buzz(i == 0, 0.12f, 0.03f);
+                behind[i] = near;
+                if (!near || !hand.selectInput.ReadWasPerformedThisFrame() || Time.unscaledTime - releasedAt < ReleaseGuard) continue;
+                if (holds) ReturnRelic();
+                else
+                {
+                    var item=Host.SelectedEquipment;
+                    if(!CanTake(item) || FlaskInHand(i==0))continue;
+                    var grab = item.GetComponent<XRGrabInteractable>();
+                    if (grab && grab.isActiveAndEnabled) manager.SelectEnter((IXRSelectInteractor)hand, (IXRSelectInteractable)grab);
+                }
+                Buzz(i == 0, 0.3f, 0.05f);
+                return;
+            }
         }
 
         void ExpectWarp(Vector3 target)
@@ -540,11 +725,13 @@ namespace BladeTrail
                 waitForNeutral=false;
             if(Held)
             {
-                bool occupied=PotionHeld && PotionLeft!=LeftHeld && HeldItem.job==JobId.Rogue;
+                bool occupied=FlaskInHand(!LeftHeld) && HeldItem.job==JobId.Rogue;
                 if(occupied && auxiliary.IsPressed())supportBlocked=true;
                 if(!auxiliary.IsPressed())supportBlocked=false;
                 Button(JobButton.Auxiliary,!waitForNeutral && !occupied && !supportBlocked && auxiliary.IsPressed());
             }
+            if(Pulling && stringHand)PullPoint=stringHand.position;
+            MeasureAim();
             turn.rightHandTurnInput.manualValue=Vector2.zero;
             if(RestartRequested()){Restart();return;}
             if (!Lab && ValleyWalk.Finished)
@@ -554,6 +741,8 @@ namespace BladeTrail
                 return;
             }
             ConstrainRoomWalk();
+            if(!Lab && !InCamp(head.position))Sling();
+            CastStep();
             var r = rightStick.ReadValue<Vector2>();
             var l = Vector2.ClampMagnitude(leftStick.ReadValue<Vector2>(),1f);
             if (Mathf.Abs(r.x) < NeutralThreshold) turnLatched = false;
@@ -562,13 +751,21 @@ namespace BladeTrail
                 turn.rightHandTurnInput.manualValue = new Vector2(Mathf.Sign(r.x), 0);
                 turnLatched = true;
             }
-            bool inCamp = head.position.z < 17f;
+            if (Mathf.Abs(r.y) < NeutralThreshold) skillLatched=false;
+            if (!skillLatched && Mathf.Abs(r.y)>StickThreshold && Mathf.Abs(r.y)>Mathf.Abs(r.x)*1.4f)
+            {
+                skillLatched=true;
+                if(Held && CanRequestSkill && !waitForNeutral)SkillRequest=r.y>0?0:1;
+            }
+            if(Held && CanRequestSkill && !waitForNeutral && stickPress.WasPressedThisFrame())SkillRequest=2;
+            if(!Lab && !Rooted && recall.WasPressedThisFrame())RecallRequest=true;
+            bool inCamp = InCamp(head.position);
             if (pointer && pointer.gameObject.activeSelf != inCamp)
             {
                 pointer.gameObject.SetActive(inCamp);
                 camp.gameObject.SetActive(inCamp);
             }
-            bool aim = pointer && inCamp && campAim.IsPressed();
+            bool aim = pointer && inCamp && !Rooted && campAim.IsPressed();
             if(pointer){
             var press = pointer.selectInput;
             press.manualPerformed = aim;
@@ -577,24 +774,24 @@ namespace BladeTrail
             if (!aim && aiming) press.manualFrameCompleted = Time.frameCount;
             }
             aiming = aim;
-            bool advanceNow=!aim && Held && destination >= 0 && (destination!=2 || ValleyWalk.DoorOpen)
+            bool advanceNow=!aim && !Rooted && Held && destination >= 0 && (destination!=2 || ValleyWalk.DoorOpen)
                 && advance.WasPressedThisFrame() && anchors[destination].isActiveAndEnabled;
             if(advanceNow)
             {
                 anchors[destination].RequestTeleport();
-                Buzz(false, 0.21f, 0.045f);
+                Buzz(true, 0.21f, 0.045f);
             }
-            else if(!aim && dashButton.WasPressedThisFrame())
+            else if(!Rooted && !aim && dashButton.WasPressedThisFrame())
             {
-                Dash(l.x<-.1f?-1:1);
+                Dash(l);
             }
-            else if(!aim && l.sqrMagnitude>.0225f)
+            else if(!Rooted && !aim && l.sqrMagnitude>.0225f)
             {
                 Vector3 f=Vector3.ProjectOnPlane(head.forward,Vector3.up);
                 f=f.sqrMagnitude>.001f?f.normalized:transform.forward;
                 Vector3 side=Vector3.Cross(Vector3.up,f);
                 float dt=Mathf.Min(Time.unscaledDeltaTime,.08f);
-                Vector3 delta=(side*l.x+f*l.y)*2.65f*dt*MovementMultiplier;
+                Vector3 delta=(side*l.x+f*l.y)*2.65f*Pace*dt*MovementMultiplier;
                 Vector3 start=head.position;
                 transform.position+=MoveOnGround(start,delta)-start;
             }
@@ -642,6 +839,7 @@ namespace BladeTrail
         {
             Application.onBeforeRender -= SyncTrackingHeight;
             InputDevices.deviceDisconnected-=ControllerLost;
+            ForgetAim();recall?.Dispose();stickPress?.Dispose();
             leftStick?.Dispose();
             campAim?.Dispose();
             dashButton?.Dispose();

@@ -104,7 +104,7 @@ namespace BladeTrail
 
         public void Released(Vector3 head)
         {
-            fieldRecovery=head.z>=17;
+            fieldRecovery=!RigDriver.InCamp(head);
             returnAt=Time.unscaledTime+.45f;
         }
 
@@ -113,7 +113,7 @@ namespace BladeTrail
             Highlight(!held && hovering);
             if(held || Time.unscaledTime<returnAt) return;
             var t=transform;
-            if(!chosen || !fieldRecovery || eye.transform.position.z<17)
+            if(!chosen || !fieldRecovery || RigDriver.InCamp(eye.transform.position))
             {
                 if(slot) t.SetPositionAndRotation(slot.TransformPoint(restPosition),slot.rotation*restRotation);
                 return;

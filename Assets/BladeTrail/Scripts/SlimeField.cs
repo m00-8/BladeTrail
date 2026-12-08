@@ -26,7 +26,10 @@ namespace BladeTrail
         public Transform[] spawnPoints;
         [Tooltip("World XZ bounds of the meadow")] public Rect fieldBounds = new Rect(-22, 27, 44, 31);
         public event Action<FieldSlime> PlayerHit;
+        public event Action PopulationReset;
+        public bool Owns(FieldSlime actor)=>pool.Contains(actor);
         public event Action<WarriorRun.Zone> StageChanged;
+        public event Action SlimeKilled;
         public bool Running { get; private set; }
         public Transform Player { get; private set; }
         public int PendingFragments => fragments.Count;
@@ -107,6 +110,7 @@ namespace BladeTrail
 
         public void End()
         {
+            PopulationReset?.Invoke();
             Running=false;
             if(ValleyWalk.FieldActors==pool) ValleyWalk.FieldActors=null;
             foreach (var a in pool) if (a && a.Alive) a.Despawn();
@@ -143,11 +147,19 @@ namespace BladeTrail
             return best;
         }
 
-        public void Contact(FieldSlime a) { if(Running && a.Alive) PlayerHit?.Invoke(a); }
+        public bool PlayerHidden {get; private set;}
+        public void SetPlayerHidden(bool hidden)
+        {
+            PlayerHidden=hidden;
+            if(hidden)foreach(var actor in pool)actor.LosePlayer();
+        }
+
+        public void Contact(FieldSlime a) { if(Running && !PlayerHidden && a.Alive && a.State==SlimeState.Attack) PlayerHit?.Invoke(a); }
 
         internal void OnDeath(SlimeKind kind, Vector3 where)
         {
             if(!Running) return;
+            SlimeKilled?.Invoke();
             if(kind==SlimeKind.Splitter && Count(true)==SplitCap-1) nextSplitter=Time.time+SplitDelay;
             if(kind!=SlimeKind.Splitter && Count(false)==BasicCap-1) nextBasic=Time.time+BasicDelay;
             if(kind==SlimeKind.Splitter)
@@ -206,7 +218,6 @@ namespace BladeTrail
                 nextBirth = now + .18f;
                 return;
             }
-            if (!spawnEnabled && (!repeating || (basicDebt==0 && splitterDebt==0))) return;
             bool basicDue = basics < BasicCap && PendingFragments == 0 && (basicDebt > 0 || (repeating && spawnEnabled)) && now >= nextBasic;
             bool splitDue = splits < SplitCap && !blocked && (splitterDebt > 0 || (repeating && spawnEnabled)) && now >= nextSplitter;
             if (!basicDue && !splitDue) return;
@@ -229,7 +240,7 @@ namespace BladeTrail
 
         float RetryDelay(SlimeKind kind) => Mathf.Min(8, 1 << Mathf.Min(3,failures[(int)kind]-1));
 
-        bool Birth(SlimeKind kind, Vector3 parent)
+        bool Birth(SlimeKind kind, Vector3 parent, bool manual=false)
         {
             int seed = cursor;
             cursor = (cursor + 1) % 65521;
@@ -287,7 +298,7 @@ namespace BladeTrail
             int slot=(int)kind;
             failures[slot]=Mathf.Min(10000,failures[slot]+1);
             string why = impossible ? "최소 이격 거리가 들판보다 큽니다" : !connected ? "들판 중앙의 NavMesh를 확인하세요" : "거리·장애물·연결 경로를 만족하는 지점이 없습니다";
-            reasons[slot] = why + " · " + RetryDelay(kind) + "초 후 재탐색";
+            reasons[slot] = manual && !spawnEnabled ? why + " · 수동 생성 실패" : why + " · " + RetryDelay(kind) + "초 후 재탐색";
             if (failures[slot]==1) Debug.LogWarning("슬라임 생성 대기 · "+why,this);
             return false;
         }
@@ -313,12 +324,13 @@ namespace BladeTrail
             if (Count(split)>=(split?SplitCap:BasicCap)) return "생존 수 상한에 도달했습니다";
             if (split && !HasSplitReservation(Count(true))) return "분열체 예약 공간이 부족합니다";
             var kind=split?SlimeKind.Splitter:SlimeKind.Basic;
-            return Birth(kind,Vector3.zero) ? "한 마리 생성했습니다" : reasons[(int)kind];
+            return Birth(kind,Vector3.zero,true) ? "한 마리 생성했습니다" : reasons[(int)kind];
         }
 
         public void DebugClear()
         {
             if (!DebugReady) return;
+            PopulationReset?.Invoke();
             foreach (var a in pool) if (a.Alive) a.Despawn();
             fragments.Clear();
             Array.Clear(failures,0,failures.Length); Array.Clear(reasons,0,reasons.Length);

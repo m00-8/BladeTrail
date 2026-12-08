@@ -406,12 +406,8 @@ namespace BladeTrail
             stickPress = Read("Third skill", R + "thumbstickClicked", true);
             restart = Read("Restart", R + "secondaryButton", true);
             recall = Read("Scroll of return", L + "thumbstickClicked", true);
-            turnMode = Read("Turn mode", L + "menu", true);
-            turnMode.Disable(); // bindings are added while the action is off
-            turnMode.AddBinding(L + "{MenuButton}");
-            turnMode.AddBinding(L + "start");
-            turnMode.AddBinding("<Keyboard>/t");
-            turnMode.Enable();
+            // The left menu button opens the options panel (TrailOptions), where the turn is chosen. T is a shortcut.
+            turnMode = Read("Turn mode", "<Keyboard>/t", true);
             foreach (var stall in stalls) MakeWare(stall);
             stalls.Clear();
             ready = true;
@@ -570,7 +566,8 @@ namespace BladeTrail
                 if (!hand) continue;
                 bool holds = Held && ReferenceEquals(gripOwner, hand);
                 bool free = !Held && !hand.hasSelection;
-                bool near = !Choosing && (holds || free) && OverShoulder(hand.transform);
+                // The swordsman's sword lives in the scabbard at the hip, not on the back.
+                bool near = !Choosing && (holds || free) && (SwordClass ? AtScabbard(hand, holds) : OverShoulder(hand.transform));
                 // A tick as the hand comes where the weapon can be taken or put away.
                 if (near && !behind[i]) Buzz(i == 0, 0.12f, 0.03f);
                 behind[i] = near;
@@ -641,6 +638,7 @@ namespace BladeTrail
             ConstrainRoomWalk();
             Sling();
             CastStep();
+            SwordStep();
             var r = rightStick.ReadValue<Vector2>();
             var l = Vector2.ClampMagnitude(leftStick.ReadValue<Vector2>(),1f);
             if (Mathf.Abs(r.x) < NeutralThreshold) turnLatched = false;
@@ -724,6 +722,11 @@ namespace BladeTrail
         }
 
         /// <summary>Switches between XRI Snap Turn (30 degrees) and Continuous Turn.</summary>
+        // For the options panel.
+        public float SnapAngle { get { return turn ? turn.turnAmount : 30f; } set { if (turn) turn.turnAmount = value; } }
+        public float SmoothTurnRate { get { return smoothTurn ? smoothTurn.turnSpeed : SmoothTurnSpeed; } set { if (smoothTurn) smoothTurn.turnSpeed = value; } }
+        public bool TurnReady { get { return ready && turn && smoothTurn; } }
+
         public void SetSmoothTurning(bool on)
         {
             if (!ready) return;

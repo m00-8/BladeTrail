@@ -51,6 +51,8 @@ namespace BladeTrail
         // How the bow is turned in the palm of the hand that holds it, for a rig whose hands carry the
         // bow. The desktop sets the hand from the bow instead.
         public virtual Quaternion BowInPalm(bool left) { return Quaternion.identity; }
+        // How the sword lies in the hand, in the same way.
+        public virtual Quaternion SwordInPalm(bool left) { return Quaternion.identity; }
         public uint GripGeneration { get; private set; }
         public event System.Action<bool> GripChanged;
         public event System.Action InputCancelled;

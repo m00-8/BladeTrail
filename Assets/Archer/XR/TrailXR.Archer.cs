@@ -82,9 +82,9 @@ namespace BladeTrail
         // frame, so the point turns in the hand that holds the bow; for anything else it lies straight.
         void AimBow()
         {
-            bool bow = Held && Bow;
-            Grip(leftInteractor, bow && LeftHeld ? aimInGrip[0] : Quaternion.identity);
-            Grip(rightInteractor, bow && !LeftHeld ? aimInGrip[1] : Quaternion.identity);
+            bool bow = Held && Bow, sword = Held && !Bow;
+            Grip(leftInteractor, bow && LeftHeld ? aimInGrip[0] : sword && LeftHeld ? SwordInPalm(true) : Quaternion.identity);
+            Grip(rightInteractor, bow && !LeftHeld ? aimInGrip[1] : sword && !LeftHeld ? SwordInPalm(false) : Quaternion.identity);
         }
 
         static void Grip(XRDirectInteractor hand, Quaternion turn)

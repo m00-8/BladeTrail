@@ -283,6 +283,7 @@ namespace BladeTrail
                     Vector3 at=head.position;Quaternion f=Facing;float size=1;
                     if(vr && ranger){var frame=ranger.Frame();at=frame.position;f=frame.rotation;size=frame.localScale.y;}
                     if(Archer)slung.transform.SetPositionAndRotation(at+f*(new Vector3(-.03f,-.42f,-.25f)*size),f*Quaternion.Euler(0,0,28)*Quaternion.Euler(0,90,0));
+                    else if(vr && TrailScabbard.Instance)slung.transform.SetPositionAndRotation(TrailScabbard.Instance.SwordAt,TrailScabbard.Instance.SwordTurn);
                     else slung.transform.SetPositionAndRotation(at+f*(new Vector3(.17f,-.22f,-.25f)*size),f*Quaternion.Euler(0,0,158));
                 }
             }

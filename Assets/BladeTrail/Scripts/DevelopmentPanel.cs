@@ -37,7 +37,7 @@ namespace BladeTrail
             hud.Label(panel,"Title",-64,268,530,50,32,gold,TextAnchor.MiddleLeft).text="BLADE TRAIL VR   /   개발 도구";
             Make(Tool.Close,292,267,76,"닫기");
             player=Row("Player tools",195);
-            Make(Tool.Immortal,-210,136,198,""); Make(Tool.Heal,0,136,194,"체력 회복"); Make(Tool.Potions,210,136,198,"포션 복원");
+            Make(Tool.Immortal,-210,136,198,""); Make(Tool.Heal,0,136,194,"체력 회복"); Make(Tool.Potions,210,136,198,"체력 포션 복원");
             monsters=Row("Population tools",64);
             Make(Tool.Auto,-210,8,198,""); Make(Tool.Basic,0,8,194,"기본형 생성"); Make(Tool.Splitter,210,8,198,"분열형 생성");
             Make(Tool.Clear,-104,-48,198,"전체 제거"); Make(Tool.Reset,104,-48,198,"스폰 초기화");
@@ -46,7 +46,7 @@ namespace BladeTrail
             status=hud.Label(panel,"Tool feedback",0,-248,650,78,23,TrailHud.Heading);
             badge=hud.Panel(hud.Sheet,"Invincibility",-441,82,264,42,ink);
             hud.Label(badge,"God mode",0,0,248,40,24,gold).text="개발 도구  ·  무적 ON";
-            meter=hud.Panel(hud.Sheet,"Frame meter",405,-315,330,68,ink);
+            meter=hud.Panel(hud.Sheet,"Frame meter",405,-277,330,68,ink);
             timing=hud.Label(meter,"Frame values",0,0,314,65,23,TrailHud.Accent);
             panel.gameObject.SetActive(false);badge.gameObject.SetActive(false);meter.gameObject.SetActive(false);
         }
@@ -78,14 +78,24 @@ namespace BladeTrail
             else {Cursor.lockState=oldLock;Cursor.visible=oldVisible;}
             hud.InputCaptured=value;
             panel.gameObject.SetActive(value);
+            meter.gameObject.SetActive(!open && showFrames);
+            badge.gameObject.SetActive(!open && game.Immortal);
+        }
+
+        internal void HideForResult()
+        {
+            game.Immortal=false;
+            SetOpen(false);
+            meter.gameObject.SetActive(false);
+            badge.gameObject.SetActive(false);
         }
 
         internal bool HandleInput()
         {
+            if(game.Finished)return false;
             if(wasRepeat && !field.repeatTest){game.Immortal=false;field.spawnEnabled=originalAuto;}
             wasRepeat=field.repeatTest;
-            if(game.Finished)game.Immortal=false;
-            badge.gameObject.SetActive(game.Immortal);
+            badge.gameObject.SetActive(!open && game.Immortal);
             var k=Keyboard.current;
             if(Application.isFocused && k!=null && k.f2Key.wasPressedThisFrame){SetOpen(!open);return true;}
             if(!open)return false;
@@ -114,7 +124,7 @@ namespace BladeTrail
             else if(tool==Tool.Frames)
             {
                 showFrames=!showFrames;frames=0;sampleTime=0;
-                timing.text="프레임 측정 중";meter.gameObject.SetActive(showFrames);
+                timing.text="프레임 측정 중";meter.gameObject.SetActive(!open && showFrames);
             }
             else if(!CanChange)status.text="상태 변경은 반복 모드에서만 가능합니다";
             else
@@ -139,14 +149,15 @@ namespace BladeTrail
 
         void Refresh()
         {
-            player.text="플레이어    체력 "+game.Hp+" / 100    포션 "+game.Flasks+" / 2";
+            player.text="체력 "+game.Hp+" / "+game.MaxHp+"    체력 포션 "+game.Flasks+" / "+WarriorRun.FlaskCap+
+                "    마력 포션 "+game.ManaFlasks+" / "+WarriorRun.ManaFlaskCap;
             monsters.text="몬스터    기본형 "+field.Count(false)+"/"+field.BasicCap+"   분열형 "+field.Count(true)+"/"+field.SplitCap+"   대기 "+field.PendingFragments;
             labels[(int)Tool.Immortal].text="무적  "+Flag(game.Immortal);
             labels[(int)Tool.Auto].text="자동 생성  "+Flag(field.spawnEnabled);
             labels[(int)Tool.Frames].text="FPS 표시  "+Flag(showFrames);
             labels[(int)Tool.Details].text="상세 테스트 HUD  "+Flag(hud.ShowDetails);
             for(int i=0;i<(int)Tool.Frames;i++)labels[i].color=CanChange?TrailHud.BodyText:Color.gray;
-            badge.gameObject.SetActive(game.Immortal);
+            badge.gameObject.SetActive(!open && game.Immortal);
         }
 
         static string Flag(bool enabled) => enabled?"ON":"OFF";

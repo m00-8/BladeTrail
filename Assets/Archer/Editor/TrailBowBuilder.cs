@@ -26,11 +26,24 @@ namespace BladeTrail.Editors
         const int Oak = 0, Leather = 1, Brass = 2, Stone = 3;
         // Where the limbs leave the grip, and the string groove measured from there.
         const float Joint = .10f;
+        // The arrow leaves through a brass collar set in the grip: its height above the middle of the
+        // grip, the bore that just clears the nock, and the collar's radius and half length.
+        const float Shelf = .035f, Bore = .0058f, Collar = .016f, CollarHalf = .0195f;
+        // Raised whenever the shapes here change, so that a bow from an older build is made again.
+        const int Build = 2;
         static readonly Vector3 Tip = new Vector3(0, .465f, -.15f);
         static readonly string[] Clips = { "Draw", "Loose", "Arrow" };
         static bool running;
 
-        static TrailBowBuilder() { EditorApplication.delayCall += EnsureReady; }
+        static TrailBowBuilder()
+        {
+            EditorApplication.delayCall += EnsureReady;
+            // Scripts that change during play are only loaded on the way in, when nothing can be built.
+            EditorApplication.playModeStateChanged += change =>
+            {
+                if (change == PlayModeStateChange.EnteredEditMode) EditorApplication.delayCall += EnsureReady;
+            };
+        }
 
         public static void EnsureReady()
         {
@@ -41,7 +54,9 @@ namespace BladeTrail.Editors
                 return;
             }
             var rack = AssetDatabase.LoadAssetAtPath<GameObject>(Rack);
-            bool ready = AssetDatabase.LoadAssetAtPath<GameObject>(Prefab) && rack && rack.GetComponentInChildren<CampBow>(true);
+            var made = AssetDatabase.LoadAssetAtPath<GameObject>(Prefab);
+            bool ready = made && rack && rack.GetComponentInChildren<CampBow>(true);
+            ready = ready && made.GetComponent<CampBow>() && made.GetComponent<CampBow>().build == Build;
             foreach (var clip in Clips) ready &= File.Exists(Sounds + clip + ".wav");
             if (!ready) Rebuild();
         }
@@ -140,6 +155,25 @@ namespace BladeTrail.Editors
                 Cap(lower, -axis, part, sides); Cap(upper, axis, part, sides);
             }
 
+            // A sleeve with a hole down its middle: the outside, the lining and a flat face at each end.
+            public void Sleeve(Vector3 from, Vector3 to, float outer, float inner, Vector3 across, Vector3 through, int part, int lining, int sides)
+            {
+                Vector3 axis = (to - from).normalized;
+                Tube(from, to, outer, outer, outer, outer, across, through, part, sides, false);
+                int near = Ring(from, across, through, inner, inner, 0, sides);
+                int far = Ring(to, across, through, inner, inner, Vector3.Distance(from, to) * 6, sides);
+                for (int i = near; i < points.Count; i++) normals[i] = -normals[i];
+                Join(near, far, lining, sides);
+                for (int end = 0; end < 2; end++)
+                {
+                    Vector3 at = end == 0 ? from : to;
+                    int rim = Ring(at, across, through, outer, outer, 0, sides);
+                    int lip = Ring(at, across, through, inner, inner, (outer - inner) * 6, sides);
+                    for (int i = rim; i < points.Count; i++) normals[i] = end == 0 ? -axis : axis;
+                    Join(rim, lip, part, sides);
+                }
+            }
+
             // A thin flat face seen from both sides.
             public void Blade(Vector3[] outline, Vector3 normal, int part)
             {
@@ -205,7 +239,11 @@ namespace BladeTrail.Editors
                     last = ring;
                 }
             };
-            run(-.045f, .045f, 6, Leather);
+            // The grip stops inside the collar on either side of the bore, so the hole is clear. The
+            // bore is lined dark, so that it reads as a hole against the brass even seen from above.
+            float gap = Bore + .0005f;
+            run(-.045f, Shelf - gap, 6, Leather);
+            run(Shelf + gap, .045f, 1, Leather);
             run(.045f, Joint, 5, Oak);
             run(-Joint, -.045f, 5, Oak);
             foreach (float sign in new[] { -1f, 1f })
@@ -213,9 +251,11 @@ namespace BladeTrail.Editors
                 Action<float, float, float> band = (from, to, proud) =>
                     pen.Tube(centre(sign * from), centre(sign * to), wide(from) + proud, deep(from) + proud,
                         wide(to) + proud, deep(to) + proud, x, z, Brass, sides, true);
-                band(.040f, .054f, .0022f);
+                // Above the hand the collar takes the place of the inner band.
+                if (sign < 0) band(.040f, .054f, .0022f);
                 band(.087f, .105f, .0026f);
             }
+            pen.Sleeve(centre(Shelf) - z * CollarHalf, centre(Shelf) + z * CollarHalf, Collar, Bore, x, Vector3.up, Brass, Leather, 20);
             pen.Gem(centre(.071f) + z * (deep(.071f) + .0005f), new Vector3(.0058f, .0105f, .0042f), Stone);
             return pen.Build("Bow");
         }
@@ -359,7 +399,7 @@ namespace BladeTrail.Editors
                 lower.localPosition = new Vector3(0, -Joint, 0);
                 lower.localScale = new Vector3(1, -1, 1);
 
-                const float brace = .15f, shelf = .035f;
+                const float brace = .15f, shelf = Shelf;
                 Vector3 top = upper.localPosition + Tip, nock = new Vector3(0, shelf, -brace);
                 var line = Part("String", pivot, null).AddComponent<LineRenderer>();
                 line.useWorldSpace = false;
@@ -389,7 +429,7 @@ namespace BladeTrail.Editors
                 var bow = root.AddComponent<CampBow>();
                 bow.pivot = pivot; bow.upperLimb = upper; bow.lowerLimb = lower;
                 bow.arrow = shaft.transform; bow.bowString = line;
-                bow.limbTip = Tip; bow.braceHeight = brace; bow.shelf = shelf;
+                bow.limbTip = Tip; bow.braceHeight = brace; bow.shelf = shelf; bow.arrowPass = Bore; bow.build = Build;
 
                 // Left disabled like the sword's. TrailXR enables it once a headset drives the rig.
                 var grab = root.AddComponent<XRGrabInteractable>();

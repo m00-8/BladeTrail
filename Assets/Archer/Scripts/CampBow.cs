@@ -21,6 +21,9 @@ namespace BladeTrail
         [Tooltip("Height of the arrow above the grip.")]
         public float shelf = .035f;
         [Range(5, 45)] public float limbFlex = 30f;
+        [Tooltip("Radius of the hole in the grip that the arrow leaves through.")]
+        public float arrowPass;
+        [HideInInspector] public int build;
 
         public float Draw { get; private set; }
         public bool Drawn { get; private set; }

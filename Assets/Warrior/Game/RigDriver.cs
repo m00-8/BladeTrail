@@ -18,9 +18,13 @@ namespace BladeTrail
         public virtual void ReturnMana() {}
         // The player's body, when there is one. Its hips carry the flasks.
         public TrailBody Body;
+        // The ranger worn in the headset. The flasks stand in the cups on its belt.
+        public TrailRanger Ranger;
         protected bool Hip(bool left, Transform slot)
         {
-            if (!Body || !slot) return false;
+            if (!slot) return false;
+            if (Ranger) { Ranger.Hold(left, slot); return true; }
+            if (!Body) return false;
             Body.Hold(left, slot);
             return true;
         }
@@ -44,6 +48,9 @@ namespace BladeTrail
         // A skill has been cast. A rig that acts it out returns how long until the moment of release,
         // and the skill is let go then; 0 lets it go at once.
         public virtual float SkillCast(int skill) { return 0; }
+        // How the bow is turned in the palm of the hand that holds it, for a rig whose hands carry the
+        // bow. The desktop sets the hand from the bow instead.
+        public virtual Quaternion BowInPalm(bool left) { return Quaternion.identity; }
         public uint GripGeneration { get; private set; }
         public event System.Action<bool> GripChanged;
         public event System.Action InputCancelled;

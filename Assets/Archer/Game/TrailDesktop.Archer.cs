@@ -90,12 +90,18 @@ namespace BladeTrail
             Quaternion hold=Quaternion.LookRotation(aim,look*Vector3.up)*Quaternion.Euler(Mathf.Lerp(25,0,level),0,0)*Quaternion.Euler(0,0,Mathf.Lerp(8,0,lift)-(casting && cast==1?78f*held:0))*Quaternion.Euler(-95*(1-o),0,-40*(1-o));
             bow.transform.SetPositionAndRotation(grip,hold);
             // The bow hand closes round the grip with its knuckles up the bow and the back of the hand
-            // outward; its forearm runs back level towards the left shoulder, as a bow arm is held.
-            // The palm sits behind the grip so that the fingers close round it.
+            // outward. The hand is set from the bow itself, so that the palm lies on the leather and the
+            // fingers of TrailGrasp close exactly round it, with the index finger just under the arrow
+            // pass. Round the grip it is turned until its forearm runs back towards the left shoulder,
+            // as a bow arm is held; the fingers fit within these limits. The arm comes first, though:
+            // with the bow canted flat for a skill the hand only leans that way, and the forearm still
+            // comes in level from the shoulder instead of dropping in from above.
             if(drink<0)
             {
-                Quaternion fist=Quaternion.LookRotation((grip-(v.position+look*new Vector3(-.27f,-.17f,.08f))).normalized,-(hold*Vector3.right));
-                left.SetPositionAndRotation(grip-fist*new Vector3(.02f,-.035f,-.01f),fist);
+                Vector3 back=grip-(v.position+look*new Vector3(-.27f,-.17f,.08f)), arm=Quaternion.Inverse(hold)*back;
+                Quaternion round=hold*TrailGrasp.BowTurn(Mathf.Clamp(Mathf.Atan2(arm.x,arm.z)*Mathf.Rad2Deg,TrailGrasp.MinRound,TrailGrasp.MaxRound),-1);
+                Quaternion fist=Quaternion.RotateTowards(Quaternion.LookRotation(back.normalized,-(hold*Vector3.right)),round,14f);
+                left.SetPositionAndRotation(grip+hold*TrailGrasp.BowPalm(Quaternion.Inverse(hold)*fist,-1),fist);
             }
             Vector3 rest=bow.transform.TransformPoint(0,bow.shelf,0);
             PullPoint=rest-aim*(bow.braceHeight+bow.fullDraw*drawn01);

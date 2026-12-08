@@ -145,7 +145,7 @@ namespace BladeTrail
         }
 
         // First thing met between a and b: a slime, the guardian, the scenery or the ground.
-        bool Strike(Vector3 a, Vector3 b, bool scenery, out ArrowHit hit)
+        internal bool Strike(Vector3 a, Vector3 b, bool scenery, out ArrowHit hit)
         {
             hit = default;
             float best = float.PositiveInfinity;

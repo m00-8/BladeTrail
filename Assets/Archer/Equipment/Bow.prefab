@@ -669,6 +669,8 @@ MonoBehaviour:
   fullDraw: 0.42
   shelf: 0.035
   limbFlex: 30
+  arrowPass: 0.0058
+  build: 2
 --- !u!114 &24413823818986809
 MonoBehaviour:
   m_ObjectHideFlags: 0

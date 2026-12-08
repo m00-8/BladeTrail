@@ -63,8 +63,15 @@ namespace BladeTrail
         XRInteractionManager manager;
         TeleportationProvider teleporter;
         SnapTurnProvider turn;
-        XRDirectInteractor leftInteractor;
+        XRDirectInteractor leftInteractor, rightInteractor;
         XRGrabInteractable relicGrab, bowGrab, potionGrab;
+        // Once a class is chosen its weapon rides on the back, as on the desktop. A hand reached back
+        // over the shoulder takes it out with a squeeze of the grip, and the hand that holds it puts it
+        // back the same way. For a moment after a weapon leaves a hand nothing takes it up again, so
+        // the squeeze that put it away cannot catch it before it reaches the back.
+        const float ReleaseGuard = .45f;
+        float releasedAt = -9;
+        readonly bool[] behind = new bool[2];
         XRSocketInteractor socket;
         XRRayInteractor pointer;
         TeleportationArea camp;
@@ -332,7 +339,7 @@ namespace BladeTrail
             wareLayer = relic.layer;
             if (bow) directPhysicsMask |= 1 << bow.layer;
             leftInteractor = MakeHand(left, true, out leftHaptic);
-            MakeHand(right, false, out rightHaptic);
+            rightInteractor = MakeHand(right, false, out rightHaptic);
             relicGrab = MakeGrab(relic, RelicMask);
             potionGrab = MakeGrab(potion, PotionMask);
             BindWeapon(relicGrab, false);
@@ -341,6 +348,7 @@ namespace BladeTrail
                 bowGrab = MakeGrab(bow, RelicMask);
                 BindWeapon(bowGrab, true);
                 MakeString(bow.GetComponent<CampBow>());
+                ReadAim();
             }
             InputDevices.deviceDisconnected+=ControllerLost;
             potionGrab.selectEntered.AddListener(e => PotionHeld = e.interactorObject is XRDirectInteractor);
@@ -395,11 +403,13 @@ namespace BladeTrail
 
         void BindWeapon(XRGrabInteractable grab, bool bow)
         {
-            // One weapon at a time. The sword may change hands directly; the bow may not,
-            // so the hand that reaches for its string never takes the bow instead.
+            // One weapon at a time. The sword may change hands directly. The bow changes hands only
+            // when the other hand closes on its grip and not while the string is drawn, so the hand
+            // that reaches for its string never takes the bow instead.
             grab.selectFilters.Add(new XRSelectFilterDelegate((hand, _) =>
                 (bow ? AllowBow : AllowSword) &&
-                (!Held || (Bow == bow && (!bow || ReferenceEquals(hand, gripOwner))))));
+                (Held ? Bow == bow && (!bow || ReferenceEquals(hand, gripOwner) || (!Pulling && OnGrip(hand)))
+                    : Time.unscaledTime - releasedAt >= ReleaseGuard)));
             if (bow)
             {
                 grab.firstHoverEntered.AddListener(_ => HoveringBow = true);
@@ -421,8 +431,8 @@ namespace BladeTrail
             {
                 // XRI removes a live selection before its exit notification. A late exit
                 // from the same hand must not cancel a selection XRI still owns.
-                if (!grab.interactorsSelecting.Contains(e.interactorObject))
-                    Detach(e.interactorObject,GripGeneration);
+                if (!grab.interactorsSelecting.Contains(e.interactorObject) && Detach(e.interactorObject,GripGeneration))
+                    releasedAt = Time.unscaledTime;
             });
             if (bow) return;
             grab.activated.AddListener(e =>
@@ -525,6 +535,39 @@ namespace BladeTrail
             hip2.SetPositionAndRotation(pos, facing);
         }
 
+        // Back over the shoulder: behind the eyes, between the waist and a little above the head.
+        bool OverShoulder(Transform hand)
+        {
+            Vector3 flat = Vector3.ProjectOnPlane(head.forward, Vector3.up);
+            Quaternion facing = flat.sqrMagnitude < 0.01f ? transform.rotation : Quaternion.LookRotation(flat);
+            Vector3 local = Quaternion.Inverse(facing) * (hand.position - head.position);
+            return local.z < -0.06f && local.y > -0.32f && local.y < 0.32f && Mathf.Abs(local.x) < 0.45f;
+        }
+
+        void Sling()
+        {
+            for (int i = 0; i < 2; i++)
+            {
+                var hand = i == 0 ? leftInteractor : rightInteractor;
+                if (!hand) continue;
+                bool holds = Held && ReferenceEquals(gripOwner, hand);
+                bool free = !Held && !hand.hasSelection;
+                bool near = !Choosing && (holds || free) && OverShoulder(hand.transform);
+                // A tick as the hand comes where the weapon can be taken or put away.
+                if (near && !behind[i]) Buzz(i == 0, 0.12f, 0.03f);
+                behind[i] = near;
+                if (!near || !hand.selectInput.ReadWasPerformedThisFrame() || Time.unscaledTime - releasedAt < ReleaseGuard) continue;
+                if (holds) ReturnRelic();
+                else
+                {
+                    var grab = AllowBow && !AllowSword ? bowGrab : relicGrab;
+                    if (grab && grab.isActiveAndEnabled) manager.SelectEnter((IXRSelectInteractor)hand, (IXRSelectInteractable)grab);
+                }
+                Buzz(i == 0, 0.3f, 0.05f);
+                return;
+            }
+        }
+
         void ExpectWarp(Vector3 target)
         {
             allowedWarpUntil = Time.unscaledTime + .55f;
@@ -561,6 +604,7 @@ namespace BladeTrail
                 waitForNeutral=false;
             turn.rightHandTurnInput.manualValue=Vector2.zero;
             if (Pulling && stringHand) PullPoint = stringHand.position;
+            MeasureAim();
             if (restart.IsPressed())
             {
                 float old = restartHeld;
@@ -575,6 +619,8 @@ namespace BladeTrail
                 return;
             }
             ConstrainRoomWalk();
+            Sling();
+            CastStep();
             var r = rightStick.ReadValue<Vector2>();
             var l = Vector2.ClampMagnitude(leftStick.ReadValue<Vector2>(),1f);
             if (Mathf.Abs(r.x) < NeutralThreshold) turnLatched = false;
@@ -654,6 +700,7 @@ namespace BladeTrail
         void OnDestroy()
         {
             InputDevices.deviceDisconnected-=ControllerLost;
+            ForgetAim();
             leftStick?.Dispose();
             campAim?.Dispose();
             dashButton?.Dispose();

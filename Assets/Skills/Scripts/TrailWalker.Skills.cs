@@ -35,31 +35,42 @@ namespace BladeTrail
             if(wait>0){owed=ask;owedAt=Time.time+wait;return;}
             Launch(ask);
         }
+        const float SkillReach=26f;
         void Launch(int ask)
         {
             Vector3 feet=Feet;feet.y=transform.position.y;
-            Vector3 ahead=Facing*Vector3.forward;
-            bool live=game.InField && targetSlime && targetSlime.Alive;
-            bool atGuardian=game.Area==Zone.Guardian && boss.activeSelf;
-            // The wave and the star go where the fight is; with nothing to aim at they follow the view.
-            Vector3 aim=live?targetSlime.transform.position:atGuardian?boss.transform.position:feet+ahead*9f;
+            // A skill goes where the player aims, never to a foe picked for them: along the bow in a
+            // headset archer's hand, otherwise along the view.
+            bool bowAim=vr && Archer && bow && rig.Held && rig.Bow;
+            Vector3 from=bowAim?bow.transform.TransformPoint(0,bow.shelf,0):head.position;
+            Vector3 line=bowAim?bow.transform.forward:head.forward;
+            Vector3 ahead=Vector3.ProjectOnPlane(line,Vector3.up);
+            ahead=ahead.sqrMagnitude>.0001f?ahead.normalized:Facing*Vector3.forward;
             int power=WarriorRun.SkillPower(ask);
             if(ask==0)
             {
-                Vector3 way=aim-feet;way.y=0;
-                skills.Wave(feet,(live || atGuardian) && way.sqrMagnitude>.25f && Vector3.Dot(way.normalized,ahead)>.5f?way:ahead,power,Archer);
+                skills.Wave(feet,ahead,power,Archer);
                 fx.Sound("Dash");
             }
             else if(ask==1){skills.Nova(feet,power,Archer);fx.Sound("Charge");}
             else
             {
-                Vector3 to=aim-feet;to.y=0;
-                if(to.magnitude>26)aim=feet+to.normalized*26;
+                Vector3 aim=feet+ahead*Fall(from,line,ahead,feet);
                 if(Archer)skills.Rain(aim,feet,power);else skills.Meteor(aim,feet,power);
                 fx.Sound("Charge");
             }
             rig.Buzz(true,.7f,.12f);rig.Buzz(false,.7f,.12f);hud.Flash(false);
             Note(WarriorRun.SkillName(game.Class,ask),.9f);
+        }
+
+        // How far ahead the star falls: on the first thing the aim meets, as an arrow would, a foe, the
+        // guardian, a wall or the ground; aimed over everything, as far as it reaches.
+        float Fall(Vector3 from,Vector3 line,Vector3 ahead,Vector3 feet)
+        {
+            Vector3 at=from+line*(SkillReach*1.5f);
+            if(archery && archery.Strike(from,at,true,out var hit))at=hit.Point;
+            else if(line.y<-.01f)at=from+line*((from.y-feet.y)/-line.y);
+            return Mathf.Clamp(Vector3.Dot(at-feet,ahead),0,SkillReach);
         }
 
         bool SkillHitSlime(FieldSlime victim,int power)

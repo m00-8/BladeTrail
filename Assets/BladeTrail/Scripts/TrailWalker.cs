@@ -15,7 +15,7 @@ namespace BladeTrail
         public Transform leftGate, rightGate;
         Camera eye; Transform head,left,right,belt,stage;
         GameObject relic,potion,manaVial,handL,handR,boss,oldBoss,scout;
-        Transform belt2; bool manaInHand; TrailBody body; TrailGrasp grasp;
+        Transform belt2; bool manaInHand; TrailBody body; TrailRanger ranger; TrailGrasp grasp,graspR;
         [Tooltip("아래를 보면 궁수의 몸(가슴·벨트·다리·부츠)이 보입니다. 끄면 손과 포션만 남습니다.")] public bool rangerBody=true;
         public CampSword sword;
         public SlimeField field;
@@ -64,7 +64,7 @@ namespace BladeTrail
             for(int i=0;i<3;i++){stops[i]=TrailEffects.Root("Arrival "+(i+1),stage);stops[i].position=coords[i];}
             handL=TrailArt.Create("Hand_L",left);handR=TrailArt.Create("Hand_R",right);
             if(handL){handL.transform.localPosition=new Vector3(0,0,-.075f);grasp=handL.AddComponent<TrailGrasp>();}
-            if(handR)handR.transform.localPosition=new Vector3(0,0,-.075f);
+            if(handR){handR.transform.localPosition=new Vector3(0,0,-.075f);graspR=handR.AddComponent<TrailGrasp>();}
             scout=TrailArt.Create("Adventurer",stage);
             if(scout)scout.transform.SetPositionAndRotation(new Vector3(-1.26f,0,2.7f),Quaternion.Euler(0,149,0));
             oldBoss=GameObject.Find("Guardian of the pass");
@@ -85,18 +85,20 @@ namespace BladeTrail
             PrepareHunt();
             field.PlayerHit+=OnSlimeHit;
             field.StageChanged+=OnFieldStage;
+            // The ranger's own body under the eyes: chest, belt with the flasks at the hips, legs and boots.
+            // In the headset it is sized to the player and carries the flasks in its belt cups.
+            if(rangerBody)ranger=TrailRanger.Create(stage,transform,head,left,right,vr);
             if(vr)rig=gameObject.AddComponent<TrailXR>();
             else {desk=gameObject.AddComponent<TrailDesktop>();rig=desk;}
             // The whole figure under the camera is optional: its chest hides the belt from a look down.
             rig.Body=body;
+            if(vr)rig.Ranger=ranger;
             rig.OnDash=Dash;rig.OnRestart=Restart;
             rig.GripChanged+=GripChanged;
             rig.InputCancelled+=ClearWeaponInput;
             rig.Setup(eye,left,right,relic,bow?bow.gameObject:null,potion,belt,stops);rig.SetDestination(-1);
             rig.SetupMana(manaVial,belt2);
             OfferWares();
-            // The ranger's own body under the eyes: chest, belt with the flasks at the hips, legs and boots.
-            if(rangerBody && desk)TrailRanger.Create(stage,transform,head,left,right);
 #if UNITY_EDITOR || DEVELOPMENT_BUILD
             if(desk) tools=gameObject.AddComponent<DevelopmentPanel>();
             if(tools)tools.Setup(game,field,rig,potion,hud,eye);
@@ -155,7 +157,7 @@ namespace BladeTrail
                 rightGate.localRotation=Quaternion.Euler(0,180+angle,0);
                 ValleyWalk.DoorOpen=game.DoorReady;
             }
-            int next=rig.Held || (desk && game.Chosen)?game.Next:-1;
+            int next=rig.Held || game.Chosen?game.Next:-1;
             if(lastStop!=next){lastStop=next;rig.SetDestination(next);}
             if(next<0 || !ValleyWalk.AtStop(next,Feet.x,Feet.z) || !game.Travel(next))return;
             rig.SetDestination(-1);lastStop=-1;
@@ -214,14 +216,19 @@ namespace BladeTrail
                     if(body)body.Quiver=archer;
                     fx.Sound("Select");Note(archer?"궁수 선택 완료":"검사 선택 완료",1);
                 }
-                else Note(archer?(desk?"활을 등에서 꺼냈습니다":"활을 다시 장착했습니다"):desk?"한손검을 등에서 뽑았습니다":"한손검을 다시 장착했습니다",.8f);
+                // In the headset the sword may go straight from one hand to the other: it is let go and
+                // taken up again in the same frame, and never reaches the back.
+                else if(Time.frameCount==slungFrame)Note(archer?"활을 다른 손으로 옮겨 잡았습니다":"한손검을 다른 손으로 옮겨 잡았습니다",.8f);
+                else Note(archer?"활을 등에서 꺼냈습니다":"한손검을 등에서 뽑았습니다",.8f);
                 Carried(archer).SetActive(true);
-                if(desk)fx.Sound("Dash");
+                if(Time.frameCount!=slungFrame)fx.Sound("Dash");
             }
-            else if(desk && game.Chosen)
+            else if(game.Chosen)
             {
                 // Its own weapon stays with the class: it rides on the back until it is wanted.
-                Note(archer?"활을 등에 멨습니다  ·  F로 다시 꺼내기":"한손검을 등에 멨습니다  ·  F로 다시 뽑기",1.2f);
+                slungFrame=Time.frameCount;
+                Note(desk?(archer?"활을 등에 멨습니다  ·  F로 다시 꺼내기":"한손검을 등에 멨습니다  ·  F로 다시 뽑기"):
+                    archer?"활을 등에 멨습니다  ·  어깨 뒤로 손을 뻗어 그립으로 꺼내기":"한손검을 등에 멨습니다  ·  어깨 뒤로 손을 뻗어 그립으로 뽑기",1.2f);
             }
             else
             {
@@ -230,26 +237,51 @@ namespace BladeTrail
             }
         }
         GameObject Carried(bool archer){ return archer && bow?bow.gameObject:relic; }
+        int slungFrame=-1;
+        // In the headset the bow stays where the controller holds it, and the glove that holds it is
+        // turned onto the grip as the desktop bow hand is, so that its fingers close round the leather.
+        // The turn round the bow keeps the glove close along the controller; the fingers fit from
+        // TrailGrasp.MinRound up.
+        const float GloveRound=22f;
+        float bowGloveL,bowGloveR;
+        void BowGlove(GameObject glove,ref float weight,bool holds,int side)
+        {
+            if(!glove)return;
+            float before=weight;
+            weight=Mathf.MoveTowards(weight,holds?1:0,Time.unscaledDeltaTime/.12f);
+            if(weight==0 && before==0)return;
+            Quaternion turn=TrailGrasp.BowTurn(GloveRound,side);
+            // The glove hangs .075 behind its palm; the palm lies on the grip of the bow, whose own
+            // origin is where the controller holds it, turned in the hand to point where it aims.
+            Quaternion bowTurn=rig.BowInPalm(side<0);
+            Vector3 at=bowTurn*(TrailGrasp.BowPalm(turn,side)+turn*new Vector3(0,0,-.075f));
+            float k=Mathf.SmoothStep(0,1,weight);
+            glove.transform.localPosition=Vector3.Lerp(new Vector3(0,0,-.075f),at,k);
+            glove.transform.localRotation=Quaternion.Slerp(Quaternion.identity,bowTurn*turn,k);
+        }
         void Hands()
         {
             // There is no rack: until a class is chosen the sword and the bow hang in front of the
-            // player, and afterwards only the chosen one is left. In the headset it waits by the hand
-            // whenever it is let go; on the desktop it rides on the back.
-            bool choosing=!game.Chosen && !game.Finished, near=vr && !game.Finished;
-            sword.Rest(eye,game.Class==Role.Swordsman,rig.Held&&!rig.Bow,rig.Hovering,choosing || (near && !Archer)?-1:0,desk);
-            if(bowRest)bowRest.Rest(eye,Archer,rig.Held&&rig.Bow,rig.HoveringBow,choosing || (near && Archer)?1:0,desk);
+            // player, and afterwards only the chosen one is left. Whenever it is let go it rides on the
+            // back, on the desktop and in the headset alike.
+            bool choosing=!game.Chosen && !game.Finished;
+            sword.Rest(eye,game.Class==Role.Swordsman,rig.Held&&!rig.Bow,rig.Hovering,choosing?-1:0,desk);
+            if(bowRest)bowRest.Rest(eye,Archer,rig.Held&&rig.Bow,rig.HoveringBow,choosing?1:0,desk);
             if(game.Chosen)
             {
                 var spare=Archer?relic:bow?bow.gameObject:null;
                 if(spare && spare.activeSelf)spare.SetActive(false);
-                // Put away on the desktop, the weapon is slung across the back: the bow lies flat from
-                // the left shoulder to the right hip, the sword hangs hilt up behind the right shoulder.
-                if(desk && !rig.Held)
+                // Put away, the weapon is slung across the back: the bow lies flat from the left
+                // shoulder to the right hip, the sword hangs hilt up behind the right shoulder. In the
+                // headset it hangs on the ranger's body, which turns after the head and has the player's size.
+                if(!rig.Held)
                 {
-                    var slung=Carried(Archer);var f=Facing;
+                    var slung=Carried(Archer);
                     if(!slung.activeSelf)slung.SetActive(true);
-                    if(Archer)slung.transform.SetPositionAndRotation(head.position+f*new Vector3(-.03f,-.42f,-.25f),f*Quaternion.Euler(0,0,28)*Quaternion.Euler(0,90,0));
-                    else slung.transform.SetPositionAndRotation(head.position+f*new Vector3(.17f,-.22f,-.25f),f*Quaternion.Euler(0,0,158));
+                    Vector3 at=head.position;Quaternion f=Facing;float size=1;
+                    if(vr && ranger){var frame=ranger.Frame();at=frame.position;f=frame.rotation;size=frame.localScale.y;}
+                    if(Archer)slung.transform.SetPositionAndRotation(at+f*(new Vector3(-.03f,-.42f,-.25f)*size),f*Quaternion.Euler(0,0,28)*Quaternion.Euler(0,90,0));
+                    else slung.transform.SetPositionAndRotation(at+f*(new Vector3(.17f,-.22f,-.25f)*size),f*Quaternion.Euler(0,0,158));
                 }
             }
             if(!rig.Held)charge=0;
@@ -281,8 +313,12 @@ namespace BladeTrail
             bool l=(rig.Held&&rig.LeftHeld)||(rig.PotionHeld&&Vector3.Distance(left.position,potion.transform.position)<.17f)||(rig.ManaHeld&&Vector3.Distance(left.position,manaVial.transform.position)<.17f)||(rig.Pulling&&!rig.LeftHeld);
             bool r=(rig.Held&&!rig.LeftHeld)||(rig.PotionHeld&&Vector3.Distance(right.position,potion.transform.position)<.17f)||(rig.ManaHeld&&Vector3.Distance(right.position,manaVial.transform.position)<.17f)||(rig.Pulling&&rig.LeftHeld);
             if(l!=gripL){gripL=l;TrailArt.Play(handL,l?"Grip":"Open");}
-            // On the desktop the bow hand closes right round the grip.
-            if(grasp)grasp.Tight=desk&&rig.Held&&rig.Bow&&rig.LeftHeld&&!rig.PotionHeld&&!rig.ManaHeld;
+            // The bow hand closes right round the grip. On the desktop the bow is in the left hand; in the
+            // headset it is in whichever hand took it, and that glove is turned onto the grip first.
+            bool bowHand=rig.Held&&rig.Bow&&(vr || !rig.PotionHeld&&!rig.ManaHeld);
+            if(grasp){grasp.Held=l;grasp.Tight=bowHand&&rig.LeftHeld;}
+            if(graspR){graspR.Held=r;graspR.Tight=vr&&bowHand&&!rig.LeftHeld;}
+            if(vr){BowGlove(handL,ref bowGloveL,rig.Held&&rig.Bow&&rig.LeftHeld,-1);BowGlove(handR,ref bowGloveR,rig.Held&&rig.Bow&&!rig.LeftHeld,1);}
             if(r!=gripR){gripR=r;TrailArt.Play(handR,r?"Grip":"Open");}
         }
         void Update()
@@ -538,14 +574,15 @@ namespace BladeTrail
                 targetSlime.Kind==SlimeKind.Splitter?"분열 슬라임":targetSlime.Kind==SlimeKind.Fragment?"분열체":"기본 슬라임"):
                 game.Area==Zone.Guardian?(game.Life<=72?"분노한 수문장":"수문장"):"";
             bool archer=Archer;
-            string help=archer?(vr?"반대 손 그립으로 시위 당기기   ·   놓아서 발사   ·   A 도약":"좌클릭 누른 채 당기기   ·   놓아서 발사   ·   Space 도약   ·   H 체력 / G 마력 포션"):
+            string help=archer?(vr?(rig.Held && rig.Bow && !rig.LeftHeld?"왼손으로 시위를 쥐어 당기기   ·   손잡이를 쥐면 왼손으로 옮겨 잡기   ·   A 도약":"반대 손 그립으로 시위 당기기   ·   놓아서 발사   ·   A 도약"):"좌클릭 누른 채 당기기   ·   놓아서 발사   ·   Space 도약   ·   H 체력 / G 마력 포션"):
                 vr?"트리거 충전   ·   왼쪽 허리 체력 / 오른쪽 허리 마력 포션":"클릭 궤적   ·   Shift 충전   ·   H 체력 / G 마력 포션   ·   R 재시작";
             string traceGoal=archer?(vr?"시위를 끝까지 당겨 조준하고 놓으세요":"좌클릭을 누른 채 조준하고 놓으세요"):
                 vr?"흰 점부터 순서대로 이으세요":"왼쪽 클릭으로 궤적을 따라가세요";
             string goal=traceGoal;
             if(!rig.Held)
             {
-                goal=desk && game.Chosen?(archer?"F 키로 등에서 활을 꺼내세요":"F 키로 등에서 한손검을 뽑으세요"):
+                goal=game.Chosen?(desk?(archer?"F 키로 등에서 활을 꺼내세요":"F 키로 등에서 한손검을 뽑으세요"):
+                    archer?"어깨 뒤로 손을 뻗어 그립을 쥐면 등의 활을 꺼냅니다":"어깨 뒤로 손을 뻗어 그립을 쥐면 등의 한손검을 뽑습니다"):
                     rig.Hovering?(vr?"그립을 한 번 쥐면 한손검이 손에 붙습니다":"F 키로 한손검을 잡으세요"):
                     rig.HoveringBow?(vr?"그립을 한 번 쥐면 활이 손에 붙습니다":"F 키로 활을 잡으세요"):
                     archer?"활을 다시 장착하세요":game.Chosen?"한손검을 다시 장착하세요":

@@ -10,6 +10,8 @@ namespace BladeTrail
     // the hips, the skirt of the tunic, and the legs and boots standing on the ground beyond.
     // It is modelled here, not loaded, stands upright under the eyes and turns with the rig; the legs
     // reach for the ground, so they bend on a duck, leave it on a hop and step when the rig walks.
+    // In the headset the eyes move on their own, so the body stands under where they would be with
+    // the head held level, is sized to the player and turns after the head, as a body does.
     [DefaultExecutionOrder(210)]
     [DisallowMultipleComponent]
     public sealed class TrailRanger : MonoBehaviour
@@ -29,23 +31,97 @@ namespace BladeTrail
         const float Wrist = .075f, Forearm = .2f, Upper = .3f;
         Transform frame, eye;
         readonly Transform[] thigh = new Transform[2], shin = new Transform[2], foot = new Transform[2];
-        readonly Transform[] palm = new Transform[2], sleeve = new Transform[2], fore = new Transform[2];
+        readonly Transform[] palm = new Transform[2], sleeve = new Transform[2], fore = new Transform[2], glove = new Transform[2];
         readonly Quaternion[] rest = new Quaternion[2];
+        readonly Transform[] slots = new Transform[2];
         Material[] paints;
         readonly List<Object> owned = new List<Object>();
         Vector3 last, heading = Vector3.forward; bool moved;
         float pace, stride;
 
+        // The headset: how far the eyes stand in front of and above the top of the neck with the head
+        // level, how far the head turns before the body follows, and the body's own turn and size.
+        static readonly Vector3 Neck = new Vector3(0, .11f, .09f);
+        const float Dead = 28f;
+        bool headset, measured;
+        int turned = -1;
+        float yaw, rigYaw, stand = EyeHeight, scale = 1;
+        const float EyeHeight = 1.62f;
+
         // left and right are the palms the rig moves. Each glove brings its own forearm; an upper arm is
         // added at the elbow.
-        public static TrailRanger Create(Transform stage, Transform frame, Transform eye, Transform left, Transform right)
+        public static TrailRanger Create(Transform stage, Transform frame, Transform eye, Transform left, Transform right, bool headset = false)
         {
             if (!frame || !eye) return null;
             var ranger = new GameObject("Ranger").AddComponent<TrailRanger>();
             ranger.transform.SetParent(stage, false);
             ranger.frame = frame; ranger.eye = eye; ranger.palm[0] = left; ranger.palm[1] = right;
+            ranger.headset = headset;
             ranger.Build();
             return ranger;
+        }
+
+        // ---------------------------------------------------------------- placement
+
+        // Where the body stands this frame: its origin is the eyes over it, its turn the way it faces.
+        // Cheap, and safe to ask for more than once a frame: the turn only moves on the first call.
+        void Place()
+        {
+            if (!headset) { transform.SetPositionAndRotation(eye.position, frame.rotation); return; }
+            if (turned != Time.frameCount)
+            {
+                Vector3 look = Vector3.ProjectOnPlane(eye.forward, Vector3.up);
+                // Looking straight down or up, the top of the head says where the body faces.
+                if (look.sqrMagnitude < .04f) look = Vector3.ProjectOnPlane(eye.forward.y < 0 ? eye.up : -eye.up, Vector3.up);
+                float gaze = Mathf.Atan2(look.x, look.z) * Mathf.Rad2Deg, rig = frame.eulerAngles.y;
+                if (turned < 0) yaw = gaze;
+                else
+                {
+                    float dt = Mathf.Min(Time.unscaledDeltaTime, .05f);
+                    // A snap turn turns the whole body with the rig.
+                    yaw += Mathf.DeltaAngle(rigYaw, rig);
+                    // The hips turn once the head has turned far enough, and settle under it, faster on the move.
+                    float delta = Mathf.DeltaAngle(yaw, gaze);
+                    if (Mathf.Abs(delta) > Dead) yaw += delta - Mathf.Sign(delta) * Dead;
+                    yaw = Mathf.LerpAngle(yaw, gaze, 1 - Mathf.Exp(-dt * (pace > .3f ? 5f : .8f)));
+                }
+                rigYaw = rig; turned = Time.frameCount;
+            }
+            Quaternion turn = Quaternion.Euler(0, yaw, 0);
+            // The head nods and turns on the top of the neck, which stays where it is.
+            Vector3 level = eye.position - eye.rotation * Neck + turn * Neck;
+            // The player's height is the highest the eyes have stood since the headset was put on; a
+            // crouch bends the legs. Until it is worn the eyes are not the player's.
+            bool worn = UnityEngine.XR.XRSettings.isDeviceActive;
+            if (worn && !measured) stand = 1.4f;
+            measured = worn;
+            if (worn) stand = Mathf.Clamp(Mathf.Max(stand, level.y - frame.position.y), 1.4f, 1.95f);
+            scale = stand / EyeHeight;
+            transform.SetPositionAndRotation(level, turn);
+            transform.localScale = Vector3.one * scale;
+        }
+
+        // The eyes over the body and the way it faces, as they stand this frame. In the headset the
+        // body has the player's size, which its scale carries.
+        public Transform Frame()
+        {
+            Place();
+            return transform;
+        }
+
+        // A rig that hangs the flasks on this body hands over the transforms they rest on: each stands
+        // in its cup on the belt, now and again once the body has been posed.
+        public void Hold(bool left, Transform slot)
+        {
+            slots[left ? 0 : 1] = slot;
+            if (!slot) return;
+            Place();
+            Rest(left ? 0 : 1);
+        }
+
+        void Rest(int i)
+        {
+            slots[i].SetPositionAndRotation(transform.TransformPoint(Flask(i == 0 ? -1 : 1)), transform.rotation);
         }
 
         // ---------------------------------------------------------------- surfaces
@@ -629,19 +705,23 @@ namespace BladeTrail
             for (int i = 0; i < 2; i++)
             {
                 if (!sleeve[i]) continue;
-                bool shown = palm[i] && palm[i].gameObject.activeInHierarchy;
+                int side = i == 0 ? -1 : 1;
+                // A controller that has lost its tracking leaves its hand far out of any arm's reach.
+                bool shown = palm[i] && palm[i].gameObject.activeInHierarchy &&
+                    (palm[i].position - transform.TransformPoint(new Vector3(Shoulder.x * side, Shoulder.y, Shoulder.z))).sqrMagnitude < 1.21f * scale * scale;
                 if (sleeve[i].gameObject.activeSelf != shown) sleeve[i].gameObject.SetActive(shown);
                 if (!shown) continue;
-                int side = i == 0 ? -1 : 1;
                 if (!fore[i])
                 {
                     foreach (var bone in palm[i].GetComponentsInChildren<Transform>(true))
                         if (bone.name.StartsWith("Forearm")) { fore[i] = bone; rest[i] = bone.localRotation; break; }
+                    // The glove is turned on its palm while it holds the bow in the headset.
+                    glove[i] = palm[i].Find(i == 0 ? "Hand_L" : "Hand_R");
                 }
                 Vector3 wrist = fore[i] ? fore[i].position : palm[i].TransformPoint(0, 0, -Wrist);
                 Vector3 root = transform.TransformPoint(new Vector3(Shoulder.x * side, Shoulder.y, Shoulder.z));
                 Vector3 hang = transform.TransformDirection(new Vector3(.45f * side, -.85f, -.25f).normalized);
-                Vector3 straight = -palm[i].forward;
+                Vector3 straight = -(glove[i] ? glove[i] : palm[i]).forward;
                 // A wrist bends only a little, so the arm runs straight on from the hand as it was posed.
                 Vector3 along = Vector3.RotateTowards(straight, ((root - wrist).normalized + hang).normalized, 14f * Mathf.Deg2Rad, 0);
                 if (fore[i])
@@ -653,7 +733,7 @@ namespace BladeTrail
                 Vector3 front = Vector3.ProjectOnPlane(-along, up);
                 if (front.sqrMagnitude < 1e-4f) front = Vector3.ProjectOnPlane(transform.forward, up);
                 sleeve[i].SetPositionAndRotation(bend, Quaternion.LookRotation(front.normalized, up));
-                sleeve[i].localScale = new Vector3(1, Mathf.Max(1, (root - bend).magnitude / Upper), 1);
+                sleeve[i].localScale = new Vector3(1, Mathf.Max(1, (root - bend).magnitude / (Upper * scale)), 1);
             }
         }
 
@@ -668,9 +748,10 @@ namespace BladeTrail
         void Pose()
         {
             if (!frame || !eye) return;
-            transform.SetPositionAndRotation(eye.position, frame.rotation);
+            Place();
             float floor = frame.position.y, dt = Time.deltaTime;
-            Vector3 spot = eye.position; spot.y = 0;
+            // The body walks where its middle goes: in the headset the eyes also lean and turn on the spot.
+            Vector3 spot = transform.position; spot.y = 0;
             if (moved && dt > 1e-5f)
             {
                 Vector3 velocity = (spot - last) / dt;
@@ -679,21 +760,22 @@ namespace BladeTrail
                 if (speed > 9f) speed = 0;
                 pace = Mathf.MoveTowards(pace, Mathf.Clamp01(speed / 2.2f), dt * 4f);
                 if (speed > .2f) heading = Vector3.Lerp(heading, velocity / speed, Mathf.Clamp01(dt * 10f)).normalized;
-                stride += speed * dt / .8f * Mathf.PI;
+                stride += speed * dt / (.8f * scale) * Mathf.PI;
             }
             last = spot; moved = true;
+            float thighLength = Thigh * scale, shinLength = Shin * scale;
             for (int i = 0; i < 2; i++)
             {
                 int side = i == 0 ? -1 : 1;
                 Vector3 hip = transform.TransformPoint(new Vector3(Hip.x * side, Hip.y, Hip.z));
                 float phase = stride + (i == 0 ? 0 : Mathf.PI), swing = Mathf.Max(0, Mathf.Sin(phase)) * pace;
-                Vector3 ankle = transform.TransformPoint(new Vector3(Stand.x * side, 0, Stand.z)); ankle.y = floor + Ankle;
-                ankle += heading * (-Mathf.Cos(phase) * .16f * pace) + Vector3.up * (swing * .07f);
+                Vector3 ankle = transform.TransformPoint(new Vector3(Stand.x * side, 0, Stand.z)); ankle.y = floor + Ankle * scale;
+                ankle += (heading * (-Mathf.Cos(phase) * .16f * pace) + Vector3.up * (swing * .07f)) * scale;
                 // The leg is only so long: past its reach the foot leaves the ground.
-                Vector3 to = ankle - hip; float reach = to.magnitude, most = Thigh + Shin - .004f;
+                Vector3 to = ankle - hip; float reach = to.magnitude, most = thighLength + shinLength - .004f;
                 if (reach > most) { ankle = hip + to / reach * most; reach = most; }
                 Vector3 line = (ankle - hip) / reach;
-                float along = (Thigh * Thigh - Shin * Shin + reach * reach) / (2 * reach), bend = Mathf.Sqrt(Mathf.Max(0, Thigh * Thigh - along * along));
+                float along = (thighLength * thighLength - shinLength * shinLength + reach * reach) / (2 * reach), bend = Mathf.Sqrt(Mathf.Max(0, thighLength * thighLength - along * along));
                 Vector3 front = transform.TransformDirection(new Vector3(.12f * side, 0, 1).normalized);
                 Vector3 knee = hip + line * along + Vector3.ProjectOnPlane(front, line).normalized * bend;
                 Aim(thigh[i], hip, knee, front);
@@ -701,6 +783,7 @@ namespace BladeTrail
                 foot[i].SetPositionAndRotation(ankle, transform.rotation * Quaternion.Euler(swing * 16f, 9f * side, 0));
             }
             Arms();
+            for (int i = 0; i < 2; i++) if (slots[i]) Rest(i);
         }
 
         void LateUpdate() { Pose(); }

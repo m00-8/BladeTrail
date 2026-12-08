@@ -26,7 +26,7 @@ namespace BladeTrail
     public enum SlimeState { Idle, Chase, Attack, Return, Dead }
 
     [RequireComponent(typeof(NavMeshAgent), typeof(CapsuleCollider))]
-    public sealed class FieldSlime : MonoBehaviour
+    public sealed class FieldSlime : MonoBehaviour, ICombatReceiver
     {
         public SlimeKind Kind { get; private set; }
         public SlimeState State { get; private set; } = SlimeState.Dead;
@@ -36,6 +36,8 @@ namespace BladeTrail
         public Transform Target { get; private set; }
         public bool Alive => State != SlimeState.Dead;
         public bool CanSplit => Alive && Kind == SlimeKind.Splitter;
+        public Transform Location => transform;
+        public bool Vulnerable => Alive && field && field.Running;
         public float AttackWait => Mathf.Max(0, nextAttack - Time.time);
         public int Generation { get; private set; }
         public float HitRadius => agent.radius;
@@ -69,7 +71,7 @@ namespace BladeTrail
         {
             Kind = kind;
             stats = settings;
-            Target = player;
+            Target = null;
             Home = position;
             Maximum = Health = Mathf.Max(1, hp);
             Generation++;
@@ -135,6 +137,14 @@ namespace BladeTrail
             if (NavMesh.SamplePosition(p,out var hit,1.5f,agent.areaMask)) agent.SetDestination(hit.position);
         }
 
+        internal void LosePlayer()
+        {
+            if(State!=SlimeState.Chase && State!=SlimeState.Attack)return;
+            impacted=true;
+            jump=0;
+            ReturnHome();
+        }
+
         void ReturnHome()
         {
             State = SlimeState.Return;
@@ -150,7 +160,7 @@ namespace BladeTrail
             var p = player.position;
             float d = Distance(p, transform.position);
             float homeDistance = Distance(Home, transform.position);
-            bool allowed = field.InField(p) && Distance(Home, p) <= stats.leash;
+            bool allowed = !field.PlayerHidden && field.InField(p) && Distance(Home, p) <= stats.leash;
             if ((State == SlimeState.Chase || State == SlimeState.Attack) &&
                 (!allowed || d > Mathf.Max(stats.detection + .1f, stats.abandon) || homeDistance > stats.leash))
                 ReturnHome();

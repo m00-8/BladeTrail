@@ -80,8 +80,18 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: bdb7d3b3d7a43b44da0d77613f04420e, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::BladeTrail.CampSword
+  equipmentId: camp-sword
+  job: 1
+  displayName: "\uD55C\uC190\uAC80"
+  visualRoot: {fileID: 918129925252487415}
+  mainGrip: {fileID: 2949082638089153117}
+  supportGrip: {fileID: 0}
+  available: 1
   pickupDistance: 1.65
   highlightBand: {fileID: 4175261778935162526}
+  highlightMaterialIndex: 2
+  highlightColor: {r: 0.45, g: 1, b: 0.88, a: 1}
+  highlightIntensity: 1.1
 --- !u!54 &7375567662972635160
 Rigidbody:
   m_ObjectHideFlags: 0

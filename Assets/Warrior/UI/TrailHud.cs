@@ -21,15 +21,17 @@ namespace BladeTrail
         RectTransform healthFill, foeFill, focusFill;
         Image pulse, curtain, healthLight, foeLight;
         Text placeText, hpText, goalText, foeText, foeHpText, focusText, itemText, helpText;
-        Text toastText, outcome, timeText, retry;
+        Text toastText, outcome, resultReason, retry;
+        RectTransform brief, records;
+        Image resultRule;
+        readonly Text[] recordValues=new Text[6];
         Font type;
         Material ink;
         int lastHp = -1, lastPotions = -1, lastEnemyHp = -1, lastMax = -1, lastCharge = -1;
-        int elapsedSeconds = -1;
-        bool hasOutcome, won;
         float pulseLeft, fadeLeft, lastAspect = -1, lastFov = -1;
         float introControlsUntil;
-        bool controlsPinned;
+        bool controlsPinned, persistentJobControls;
+        public void ShowJobControls(bool visible){persistentJobControls=visible;}
         Color pulseColor;
 
         RectTransform fieldPanel;
@@ -74,6 +76,11 @@ namespace BladeTrail
             Plate(guide, "Compass", 0, statusHeight * .5f - 3, 78, 2, Gold);
             goalText = Label(guide, "Goal", 0, 0, goalWidth - 32, statusHeight - 9, 24, Paper);
 
+            brief=Panel(top,"Trial briefing",0,180,594,90,Night);
+            Label(brief,"Trial",0,20,554,35,24,Gold).text="입문 시험";
+            Label(brief,"Mission",0,-17,562,39,24,Paper).text="슬라임 들판을 지나 수문장을 쓰러뜨리세요.";
+            Active(brief,false);
+
             rival = Panel(top, "Opponent", 441, statusY, 264, statusHeight, Ink);
             Plate(rival, "Spine", 130, 0, 4, statusHeight, Blood);
             foeText = Label(rival, "Name", -31, 9, 169, 38, 22, Paper, TextAnchor.MiddleLeft);
@@ -112,13 +119,21 @@ namespace BladeTrail
             Plate(toast, "Mark", -267, 0, 5, 66, Gold);
             toastText = Label(toast, "Message", 0, 0, 510, 60, 23, Paper);
 
-            result = Panel(sheet, "Final result", 0, 0, 710, 280, Night);
-            Plate(result, "Upper rule", 0, 138, 710, 4, Gold);
-            Plate(result, "Divider", 0, -54, 610, 1, Track);
-            Label(result, "Seal", 0, 98, 604, 40, 19, Gold).text = "B L A D E   T R A I L   /   V R";
-            outcome = Label(result, "Result", 0, 43, 654, 79, 44, Paper);
-            timeText = Label(result, "Duration", 0, -18, 617, 44, 23, Paper);
-            retry = Label(result, "Restart", 0, -95, 650, 68, 22, Paper);
+            result=Panel(sheet,"Final result",0,0,748,450,Night);
+            resultRule=Plate(result,"Rule",0,222,748,5,Gold);
+            outcome=Label(result,"Result",0,167,690,66,48,Aqua);
+            resultReason=Label(result,"Summary",0,107,690,46,26,Paper);
+            records=Rect(result,"Trial record",0,-32,680,196);
+            string[] captions={"선택 직업","시험 시간","몬스터 처치","받은 피해","포션 사용","남은 체력"};
+            for(int i=0;i<captions.Length;i++)
+            {
+                float x=i%2==0?-170:170;
+                float y=59-(i/2)*59;
+                Label(records,captions[i],x-64,y,168,45,23,Paper,TextAnchor.MiddleLeft).text=captions[i];
+                recordValues[i]=Label(records,"Value "+i,x+85,y,116,45,28,Gold,TextAnchor.MiddleRight);
+                Plate(records,"Divider "+i,x,y-25,298,1,Track);
+            }
+            retry=Label(result,"Restart",0,-171,680,55,25,Paper);
 
             pulse = Plate(sheet, "Feedback wash", 0, 0, 6800, 5600, Color.clear);
             curtain = Plate(sheet, "Travel fade", 0, 0, 6800, 5600, Color.clear);
@@ -126,33 +141,47 @@ namespace BladeTrail
             Active(result, false); Active(toast, false); Active(rival, false);
         }
 
-        // All labels and bars are changed only on transitions. Calling Show every frame is safe.
+        public void ShowResult(WarriorRun.TrialResult score)
+        {
+            if(result.gameObject.activeSelf)return;
+            Active(top,false);Active(bottom,false);Active(toast,false);
+            Active(pulse.rectTransform,false);Active(curtain.rectTransform,false);
+            pulseLeft=fadeLeft=0;
+            Active(result,true);
+            Color accent=score.Passed?Aqua:Blood;
+            resultRule.color=score.Passed?Gold:Blood;
+            outcome.color=accent;
+            string zone=score.LastZone==WarriorRun.Zone.Guardian?"별의 전당":"슬라임 들판";
+            outcome.text=score.IsTrial?(score.Passed?"입문 시험 통과":"입문 시험 실패"):"반복 테스트 종료";
+            resultReason.text=score.IsTrial?(score.Passed?"관문을 지키던 수문장을 쓰러뜨렸습니다.":zone+"에서 쓰러졌습니다."):zone+" 연습을 마쳤습니다.";
+            Active(records,score.IsTrial);
+            if(score.IsTrial)
+            {
+                int seconds=(int)score.Seconds;
+                recordValues[0].text=score.Job.Label();
+                recordValues[1].text=(seconds/60).ToString("00")+":"+(seconds%60).ToString("00");
+                recordValues[2].text=score.Kills+"마리";
+                recordValues[3].text=score.DamageTaken.ToString();
+                recordValues[4].text=score.PotionsUsed+"회";
+                recordValues[5].text=score.Health+" / 100";
+            }
+            else
+            {
+                result.sizeDelta=new Vector2(748,258);
+                resultRule.rectTransform.anchoredPosition=new Vector2(0,126);
+                outcome.rectTransform.anchoredPosition=new Vector2(0,67);
+                resultReason.rectTransform.anchoredPosition=Vector2.zero;
+                retry.rectTransform.anchoredPosition=new Vector2(0,-79);
+            }
+            retry.text=stereo?"오른손 B 버튼을 1초간 눌러 캠프로 복귀":"R 키를 눌러 캠프로 복귀";
+        }
+
         public void Show(string chapter, string objective, string controls, int hp, int enemyHp, int enemyMax,
-            string enemyName, float charge, int potions, string message, bool finished, bool victory, float elapsed)
+            string enemyName, float charge, int potions, string message, bool showBrief)
         {
             if (!sheet) return;
-            Active(result, finished);
-            Active(top, !finished); Active(bottom, !finished);
-            Active(toast, !finished && !string.IsNullOrEmpty(message));
-            if (finished)
-            {
-                if (!hasOutcome || won != victory)
-                {
-                    outcome.text = victory ? "수문장을 쓰러뜨렸습니다" : "여정이 멈췄습니다";
-                    outcome.color = victory ? Aqua : Blood;
-                    won = victory;
-                }
-                hasOutcome = true;
-                int seconds = Mathf.Max(0, Mathf.FloorToInt(elapsed));
-                if (elapsedSeconds != seconds)
-                {
-                    elapsedSeconds = seconds;
-                    timeText.text = "플레이 시간    " + (seconds / 60).ToString("00") + " : " + (seconds % 60).ToString("00");
-                }
-                Set(retry, controls);
-                return;
-            }
-            hasOutcome = false;
+            Active(top,!InputCaptured);Active(bottom,!InputCaptured);Active(brief,showBrief);
+            Active(toast,!InputCaptured && !string.IsNullOrEmpty(message));
             Set(placeText, chapter); Set(goalText, objective); Set(helpText, controls);
             Set(toastText, message);
             Active(guide, !string.IsNullOrEmpty(objective));
@@ -189,9 +218,14 @@ namespace BladeTrail
             }
         }
 
+        public void ShowFocus(bool visible)
+        {
+            Active(focusText.rectTransform,visible);
+            if(focusFill)Active((RectTransform)focusFill.parent,visible);
+        }
         public void ShowField(SlimeField field,bool finished)
         {
-            bool visible=field.repeatTest && ShowDetails && !finished;
+            bool visible=field.repeatTest && ShowDetails && !InputCaptured && !finished;
             Active(fieldPanel,visible);
             if(!visible)return;
             int a=field.Count(false), b=field.Count(true), q=field.PendingFragments;
@@ -232,7 +266,7 @@ namespace BladeTrail
                     controlsPinned = !controlsPanel.gameObject.activeSelf;
                     introControlsUntil = 0;
                 }
-                Active(controlsPanel, controlsPinned || Time.unscaledTime < introControlsUntil);
+                Active(controlsPanel, !InputCaptured && (persistentJobControls || controlsPinned || Time.unscaledTime < introControlsUntil));
             }
             if (pulseLeft > 0)
             {

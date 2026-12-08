@@ -78,14 +78,24 @@ namespace BladeTrail
             else {Cursor.lockState=oldLock;Cursor.visible=oldVisible;}
             hud.InputCaptured=value;
             panel.gameObject.SetActive(value);
+            meter.gameObject.SetActive(!open && showFrames);
+            badge.gameObject.SetActive(!open && game.Immortal);
+        }
+
+        internal void HideForResult()
+        {
+            game.Immortal=false;
+            SetOpen(false);
+            meter.gameObject.SetActive(false);
+            badge.gameObject.SetActive(false);
         }
 
         internal bool HandleInput()
         {
+            if(game.Finished)return false;
             if(wasRepeat && !field.repeatTest){game.Immortal=false;field.spawnEnabled=originalAuto;}
             wasRepeat=field.repeatTest;
-            if(game.Finished)game.Immortal=false;
-            badge.gameObject.SetActive(game.Immortal);
+            badge.gameObject.SetActive(!open && game.Immortal);
             var k=Keyboard.current;
             if(Application.isFocused && k!=null && k.f2Key.wasPressedThisFrame){SetOpen(!open);return true;}
             if(!open)return false;
@@ -114,7 +124,7 @@ namespace BladeTrail
             else if(tool==Tool.Frames)
             {
                 showFrames=!showFrames;frames=0;sampleTime=0;
-                timing.text="프레임 측정 중";meter.gameObject.SetActive(showFrames);
+                timing.text="프레임 측정 중";meter.gameObject.SetActive(!open && showFrames);
             }
             else if(!CanChange)status.text="상태 변경은 반복 모드에서만 가능합니다";
             else
@@ -146,7 +156,7 @@ namespace BladeTrail
             labels[(int)Tool.Frames].text="FPS 표시  "+Flag(showFrames);
             labels[(int)Tool.Details].text="상세 테스트 HUD  "+Flag(hud.ShowDetails);
             for(int i=0;i<(int)Tool.Frames;i++)labels[i].color=CanChange?TrailHud.BodyText:Color.gray;
-            badge.gameObject.SetActive(game.Immortal);
+            badge.gameObject.SetActive(!open && game.Immortal);
         }
 
         static string Flag(bool enabled) => enabled?"ON":"OFF";

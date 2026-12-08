@@ -249,15 +249,17 @@ namespace BladeTrail
             if(!glove)return;
             float before=weight;
             weight=Mathf.MoveTowards(weight,holds?1:0,Time.unscaledDeltaTime/.12f);
-            if(weight==0 && before==0)return;
+            // A free glove lies the way the controller points, not up its handle. See TrailWalker.Gloves.cs.
+            GloveRest(side,out Vector3 restAt,out Quaternion restTurn);
+            if(weight==0 && before==0){glove.transform.localPosition=restAt;glove.transform.localRotation=restTurn;return;}
             Quaternion turn=TrailGrasp.BowTurn(GloveRound,side);
             // The glove hangs .075 behind its palm; the palm lies on the grip of the bow, whose own
             // origin is where the controller holds it, turned in the hand to point where it aims.
             Quaternion bowTurn=rig.BowInPalm(side<0);
             Vector3 at=bowTurn*(TrailGrasp.BowPalm(turn,side)+turn*new Vector3(0,0,-.075f));
             float k=Mathf.SmoothStep(0,1,weight);
-            glove.transform.localPosition=Vector3.Lerp(new Vector3(0,0,-.075f),at,k);
-            glove.transform.localRotation=Quaternion.Slerp(Quaternion.identity,bowTurn*turn,k);
+            glove.transform.localPosition=Vector3.Lerp(restAt,at,k);
+            glove.transform.localRotation=Quaternion.Slerp(restTurn,bowTurn*turn,k);
         }
         void Hands()
         {

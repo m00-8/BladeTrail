@@ -63,6 +63,11 @@ namespace BladeTrail
         XRInteractionManager manager;
         TeleportationProvider teleporter;
         SnapTurnProvider turn;
+        // Smooth turning as an alternative to the 30 degree snap. Toggled with the left menu button (or T on a keyboard).
+        ContinuousTurnProvider smoothTurn;
+        InputAction turnMode;
+        const float SmoothTurnSpeed = 90f;
+        public bool SmoothTurning { get; private set; }
         XRDirectInteractor leftInteractor, rightInteractor;
         XRGrabInteractable relicGrab, bowGrab, potionGrab;
         // Once a class is chosen its weapon rides on the back, as on the desktop. A hand reached back
@@ -332,6 +337,13 @@ namespace BladeTrail
             turn.debounceTime = 0.22f;
             turn.leftHandTurnInput.inputSourceMode = XRInputValueReader.InputSourceMode.Unused;
             turn.rightHandTurnInput.inputSourceMode = XRInputValueReader.InputSourceMode.ManualValue;
+            smoothTurn = node.AddComponent<ContinuousTurnProvider>();
+            smoothTurn.mediator = mediator;
+            smoothTurn.turnSpeed = SmoothTurnSpeed;
+            smoothTurn.enableTurnAround = false;
+            smoothTurn.leftHandTurnInput.inputSourceMode = XRInputValueReader.InputSourceMode.Unused;
+            smoothTurn.rightHandTurnInput.inputSourceMode = XRInputValueReader.InputSourceMode.ManualValue;
+            smoothTurn.enabled = false;
             node.SetActive(true);
             origin.RequestedTrackingOriginMode = XROrigin.TrackingOriginMode.Floor;
 
@@ -394,6 +406,12 @@ namespace BladeTrail
             stickPress = Read("Third skill", R + "thumbstickClicked", true);
             restart = Read("Restart", R + "secondaryButton", true);
             recall = Read("Scroll of return", L + "thumbstickClicked", true);
+            turnMode = Read("Turn mode", L + "menu", true);
+            turnMode.Disable(); // bindings are added while the action is off
+            turnMode.AddBinding(L + "{MenuButton}");
+            turnMode.AddBinding(L + "start");
+            turnMode.AddBinding("<Keyboard>/t");
+            turnMode.Enable();
             foreach (var stall in stalls) MakeWare(stall);
             stalls.Clear();
             ready = true;
@@ -603,6 +621,8 @@ namespace BladeTrail
             if (waitForNeutral && gripOwner is XRDirectInteractor hand && !hand.activateInput.ReadIsPerformed())
                 waitForNeutral=false;
             turn.rightHandTurnInput.manualValue=Vector2.zero;
+            smoothTurn.rightHandTurnInput.manualValue=Vector2.zero;
+            if (turnMode.WasPressedThisFrame()) SetSmoothTurning(!SmoothTurning);
             if (Pulling && stringHand) PullPoint = stringHand.position;
             MeasureAim();
             if (restart.IsPressed())
@@ -624,7 +644,13 @@ namespace BladeTrail
             var r = rightStick.ReadValue<Vector2>();
             var l = Vector2.ClampMagnitude(leftStick.ReadValue<Vector2>(),1f);
             if (Mathf.Abs(r.x) < NeutralThreshold) turnLatched = false;
-            if (!turnLatched && Mathf.Abs(r.x) > StickThreshold)
+            if (SmoothTurning)
+            {
+                // Sideways only, so a push up or down for a skill does not also spin the view.
+                if (Mathf.Abs(r.x) > NeutralThreshold && Mathf.Abs(r.x) > Mathf.Abs(r.y))
+                    smoothTurn.rightHandTurnInput.manualValue = new Vector2(r.x, 0);
+            }
+            else if (!turnLatched && Mathf.Abs(r.x) > StickThreshold)
             {
                 turn.rightHandTurnInput.manualValue = new Vector2(Mathf.Sign(r.x), 0);
                 turnLatched = true;
@@ -697,6 +723,20 @@ namespace BladeTrail
             }
         }
 
+        /// <summary>Switches between XRI Snap Turn (30 degrees) and Continuous Turn.</summary>
+        public void SetSmoothTurning(bool on)
+        {
+            if (!ready) return;
+            SmoothTurning = on;
+            turn.enabled = !on;
+            smoothTurn.enabled = on;
+            turnLatched = true;
+            // One pulse for snap, a longer one for smooth, so the change can be felt without looking.
+            Buzz(true, 0.5f, on ? 0.25f : 0.08f);
+            Buzz(false, 0.5f, on ? 0.25f : 0.08f);
+            Debug.Log(on ? "[TrailXR] Turn mode: Continuous Turn" : "[TrailXR] Turn mode: Snap Turn (30 degrees)");
+        }
+
         void OnDestroy()
         {
             InputDevices.deviceDisconnected-=ControllerLost;
@@ -705,6 +745,7 @@ namespace BladeTrail
             campAim?.Dispose();
             dashButton?.Dispose();
             recall?.Dispose();
+            turnMode?.Dispose();
             stickPress?.Dispose();
             rightStick?.Dispose();
             advance?.Dispose();

@@ -12,8 +12,15 @@ namespace BladeTrail
     // health there is more of each. Every one of them marks the ground before it lands.
     public sealed partial class HollowBoss
     {
-        public const float EdgeRange = 24f, EdgeHalf = 15f, EdgeSpeed = 21f;
-        public const float DiveRadius = 5.2f, FangRadius = 2.7f, WardRadius = 2.7f;
+        // How far each of them reaches. The court is 24 m from its heart to its rim, and she is as tall as
+        // a house: what she throws covers a good part of it.
+        // Her wing's edge reaches far, but it is narrow and slow enough to be walked out of: whoever
+        // keeps moving round her at a walk is clear of each stroke before it arrives.
+        public const float EdgeRange = 32f, EdgeHalf = 16f, EdgeSpeed = 22f;
+        public const float DiveRadius = 6.6f, FangRadius = 3.4f, WardRadius = 2.7f;
+        public const float ThornLength = 31f, ThornHalf = 3.3f, ThornSpread = 36f;
+        // The star's lines burn on past its points by this much, and this far to either side.
+        public const float FireBeyond = 5f, FireHalf = 1.15f;
         public const float DoomCast = 6.4f, SpentFor = 5.5f;
         readonly List<Vector3> spots = new List<Vector3>(8);
 
@@ -54,8 +61,8 @@ namespace BladeTrail
                     Vector3 aim = Flat(queen.transform.forward).normalized;
                     for (int i = 0; i < lanes; i++)
                     {
-                        Vector3 way = Quaternion.Euler(0, (i - (lanes - 1) * .5f) * 32f, 0) * aim;
-                        Lane(QueenAt + way * (1.3f * Size), way, 22f, 2.3f, .95f, Raged ? 5f : 4.4f);
+                        Vector3 way = Quaternion.Euler(0, (i - (lanes - 1) * .5f) * ThornSpread, 0) * aim;
+                        Lane(QueenAt + way * (1.3f * Size), way, ThornLength, ThornHalf, .95f, Raged ? 5f : 4.4f);
                     }
                     Hear("LaneMark", QueenAt + aim * 6, .85f, 50);
                 }
@@ -80,7 +87,11 @@ namespace BladeTrail
                 if (!lit && t >= .45f)
                 {
                     lit = true;
-                    for (int j = 0; j < 5; j++) Wall(HuntMap.StarTip(Path[j]), HuntMap.StarTip(Path[j + 1]), 1.3f + j * .13f, 5.6f - j * .13f, false);
+                    for (int j = 0; j < 5; j++)
+                    {
+                        Vector3 a = HuntMap.StarTip(Path[j]), b = HuntMap.StarTip(Path[j + 1]), along = (b - a).normalized * FireBeyond;
+                        Wall(a - along, b + along, 1.3f + j * .13f, 5.6f - j * .13f, false);
+                    }
                     Hear("LaneMark", centre, .85f, 60, .8f);
                 }
                 yield return null;
@@ -110,18 +121,18 @@ namespace BladeTrail
 
         void Shower()
         {
-            Vector3 feet = Player; int count = Raged ? 7 : 6;
+            Vector3 feet = Player; int count = Raged ? 9 : 7;
             spots.Clear(); spots.Add(feet);
             for (int tries = 0; spots.Count < count && tries < 80; tries++)
             {
-                Vector2 r = Random.insideUnitCircle * 8.5f; Vector3 p = feet + new Vector3(r.x, 0, r.y);
+                Vector2 r = Random.insideUnitCircle * 11.5f; Vector3 p = feet + new Vector3(r.x, 0, r.y);
                 float far = Flat(p - centre).magnitude;
                 if (far > HuntMap.Radius - 2.5f || far < 2.8f) continue;
                 bool close = false;
-                foreach (var s in spots) if ((s - p).sqrMagnitude < 3.3f * 3.3f) { close = true; break; }
+                foreach (var s in spots) if ((s - p).sqrMagnitude < 4.1f * 4.1f) { close = true; break; }
                 if (!close) spots.Add(p);
             }
-            for (int i = 0; i < spots.Count; i++) Fang(spots[i], FangRadius, 1.2f + i * .15f);
+            for (int i = 0; i < spots.Count; i++) Fang(spots[i], FangRadius, 1.3f + i * .15f);
             Hear("FangMark", feet + Vector3.up * 2, .75f, 50);
         }
 
@@ -132,7 +143,7 @@ namespace BladeTrail
         IEnumerator Scythes()
         {
             var body = queen.Body; float t0 = Time.time;
-            int blades = Raged ? 5 : 3; float beat = Raged ? .68f : .84f;
+            int blades = Raged ? 4 : 3; float beat = Raged ? .84f : 1f;
             Tell("날개 칼날  ·  붉은 부채꼴 밖으로 피하세요", 2.1f);
             Hear("WingSpread", QueenAt + Vector3.up * 4, .9f, 60);
             while (Time.time - t0 < .8f)
@@ -187,7 +198,7 @@ namespace BladeTrail
                 Vector3 start = QueenAt;
                 if (fx) fx.QueenLeap(start);
                 Hear("WingBeat", start + Vector3.up * 3, .95f, 70);
-                const float high = 9.5f, climb = .75f, locking = .62f, plunge = .26f;
+                const float high = 9.5f, climb = .75f, locking = .72f, plunge = .26f;
                 float hover = n == 0 ? 1.15f : .75f, total = climb + hover + locking, r0 = Time.time;
                 Vector3 mark = OnCourt(Player); var ring = RingSign(mark, DiveRadius);
                 bool told = false;

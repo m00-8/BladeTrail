@@ -16,7 +16,7 @@ namespace BladeTrail
     {
         // How many times the size of the succubus she is built from (2.5 m), and what it takes to bring her down.
         public const float Size = 1.75f;
-        public const int Health = 4500;
+        public const int Health = 2250;
         // The spell that ends everything is cast when her health first falls to each of these shares.
         static readonly float[] DoomAt = { .66f, .33f };
         const float TipReach = 1.3f, QuietFor = 45f;
@@ -280,6 +280,39 @@ namespace BladeTrail
             if (now < nextMove || queen.Striking) return;
             Begin(Pattern(Pick()));
         }
+
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+        // The developer's run: her health put where a turn of the fight begins, so that it can be seen
+        // without fighting down to it. 0 is the next spell that ends everything, 1 her rage, and 2 the
+        // fight from its start.
+        public void Rehearse(int what)
+        {
+            if (State != Stage.Fight || !queen || !queen.Alive) { Tell("여왕과 싸우는 중에만 쓸 수 있습니다", 2.2f); return; }
+            if (Dooming) { Tell("매혹의 종언이 끝난 뒤에 누르세요", 2.2f); return; }
+            int full = queen.Maximum;
+            if (what == 0)
+            {
+                // Both have been cast already: they come round again from the first.
+                if (dooms >= DoomAt.Length) { dooms = 0; Calm(); }
+                queen.Rehearse(Mathf.FloorToInt(full * DoomAt[dooms]) - 1);
+                Tell("여왕 체력 " + Mathf.RoundToInt(DoomAt[dooms] * 100) + "%  ·  " + (dooms + 1) + "번째 매혹의 종언이 곧 시작됩니다", 2.6f);
+            }
+            else if (what == 1)
+            {
+                // Her first spell would come before her anger: it is passed over, to show the anger itself.
+                Calm(); if (dooms == 0) dooms = 1;
+                queen.Rehearse(full / 2);
+                nextMove = Mathf.Min(nextMove, Time.time + 2f);
+            }
+            else
+            {
+                dooms = 0; Calm(); queen.Rehearse(full);
+                Tell("여왕 체력 100%  ·  싸움을 처음으로 되돌렸습니다", 2.6f);
+            }
+        }
+
+        void Calm() { Raged = false; ground.Volley = 1; sealWant = 1.7f; bag.Clear(); }
+#endif
 
         // Each of her moves comes round once before any comes again, and never the same one twice running.
         // Burning the star is kept for when she is angry.

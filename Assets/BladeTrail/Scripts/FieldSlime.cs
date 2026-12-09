@@ -68,6 +68,10 @@ namespace BladeTrail
         [System.NonSerialized] public float Frail = 1;
         // In the middle of a blow or a throw of her own.
         public bool Striking => State == SlimeState.Attack;
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+        // The developer's run puts a foe's health where a turn of its fight begins.
+        internal void Rehearse(int health) { if (Alive) Health = Mathf.Clamp(health, 1, Maximum); }
+#endif
 
         NavMeshAgent agent;
         CapsuleCollider body;

@@ -31,6 +31,7 @@ namespace BladeTrail
         void Developer()
         {
             if(game.Unlimited!=developer)game.Unlimited=developer;
+            if(developer)Rehearsal();
             if(!rig.DeveloperRequest)return;
             rig.DeveloperRequest=false;
             if(game.Chosen || game.Finished)return;

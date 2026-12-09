@@ -45,7 +45,21 @@ namespace BladeTrail
 
         // Whose health the bar shows: the queen for the whole of her fight, whichever way the player is looking.
         FieldSlime BarFoe=>court && court.Queen?court.Queen:targetSlime;
-        string CourtGoal=>court && game.InField && !game.Finished && (court.Fighting || HuntMap.InHollow(Feet))?court.Goal:"";
+        string CourtGoal=>court && game.InField && !game.Finished && (court.Fighting || HuntMap.InHollow(Feet))?court.Goal+RehearsalKeys:"";
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+        // The developer's run jumps the queen's fight to its turning points: 8 her next spell that ends
+        // everything, 9 her rage, 0 the fight from its start.
+        string RehearsalKeys=>game.Unlimited && court.State==HollowBoss.Stage.Fight && !court.Dooming?"\n개발자 모드  ·  8 매혹의 종언   9 분노   0 처음부터":"";
+        void Rehearsal()
+        {
+            var k=UnityEngine.InputSystem.Keyboard.current;
+            if(k==null || !Application.isFocused || !court || !game.InField || game.Finished)return;
+            int what=k.digit8Key.wasPressedThisFrame || k.numpad8Key.wasPressedThisFrame?0:k.digit9Key.wasPressedThisFrame || k.numpad9Key.wasPressedThisFrame?1:k.digit0Key.wasPressedThisFrame || k.numpad0Key.wasPressedThisFrame?2:-1;
+            if(what>=0)court.Rehearse(what);
+        }
+#else
+        const string RehearsalKeys="";
+#endif
         bool CourtMusic=>court && court.Fighting && game.InField && !game.Finished;
 
         // The ground shaking under something of hers: less the further off it was.

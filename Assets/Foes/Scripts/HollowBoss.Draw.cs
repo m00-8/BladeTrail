@@ -279,7 +279,7 @@ namespace BladeTrail
         {
             var h = New(WallKind, a, warn, hold);
             h.end = b; h.way = (b - a).normalized; h.length = (b - a).magnitude; h.silent = silent;
-            if (!silent) h.sign = LaneSign(a, h.way, h.length, .8f);
+            if (!silent) h.sign = LaneSign(a, h.way, h.length, FireHalf);
             fireHeard = false;
         }
 
@@ -340,15 +340,17 @@ namespace BladeTrail
             if (!h.landed)
             {
                 h.landed = true;
-                // The thorns come up as a wave running out along the road from her hand.
+                // The thorns come up as a wave running out along the road from her hand: a thicket to
+                // every metre and a bit of the road's width, so a wide road is as thick with them as a narrow one.
                 Vector3 side = new Vector3(h.way.z, 0, -h.way.x);
-                int row = 0;
+                int row = 0, across = Mathf.Max(2, Mathf.RoundToInt(h.half * 2 / 2.2f));
                 for (float z = .5f; z < h.length - .4f; z += 1.15f, row++)
-                    for (int s = -1; s <= 1; s += 2)
+                    for (int s = 0; s < across; s++)
                     {
                         var p = Prop(Random.Range(0, ThornKinds));
                         if (p == null) continue;
-                        float x = s * h.half * Random.Range(.22f, .86f) + (row % 2 == 0 ? .25f : -.25f);
+                        float band = h.half * 2 * .9f / across;
+                        float x = -h.half * .9f + band * (s + Random.Range(.15f, .85f)) + (row % 2 == 0 ? .2f : -.2f);
                         p.t.SetPositionAndRotation(h.at + h.way * (z + Random.Range(-.3f, .3f)) + side * x, Quaternion.Euler(Random.Range(-7f, 7f), Random.Range(0f, 360f), Random.Range(-7f, 7f)));
                         p.t.localScale = Vector3.zero;
                         float size = Random.Range(.85f, 1.45f);
@@ -380,7 +382,7 @@ namespace BladeTrail
         bool WallStep(Hazard h, float now, float age, Vector3 feet)
         {
             if (age < h.warn) { if (h.sign != null) SignLook(h.sign, Blood, age / h.warn, 1); return false; }
-            float tall = h.silent ? 1.25f : 3.3f;
+            float tall = h.silent ? 1.25f : 3.8f;
             if (!h.landed)
             {
                 h.landed = true;
@@ -402,7 +404,7 @@ namespace BladeTrail
             {
                 Vector3 d = feet - h.at; float along = Mathf.Clamp(Vector3.Dot(d, h.way), 0, h.length);
                 Vector3 near = h.at + h.way * along;
-                if (Flat(feet - near).sqrMagnitude < .95f * .95f) { h.tick = now + .5f; Hit(9, near, 0, true); }
+                if (Flat(feet - near).sqrMagnitude < (FireHalf + .1f) * (FireHalf + .1f)) { h.tick = now + .5f; Hit(9, near, 0, true); }
             }
             return age >= h.warn + h.hold;
         }
@@ -473,7 +475,7 @@ namespace BladeTrail
             if (!h.struck)
             {
                 Vector3 d = Flat(feet - h.at); float far = d.magnitude;
-                if (far >= before + lead - .7f && far <= r + .7f && Vector3.Angle(h.way, d) <= EdgeHalf + 2.5f)
+                if (far >= before + lead - .7f && far <= r + .7f && Vector3.Angle(h.way, d) <= EdgeHalf + 1f)
                 {
                     h.struck = true;
                     Hit(16, h.at, 15f, true);

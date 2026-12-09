@@ -114,14 +114,15 @@ namespace BladeTrail.Lobby.Mage
             float dt = Time.deltaTime;
             if (dt <= 0) return;
 #if UNITY_EDITOR
-            // Editor test: N drops the meteors 8 m ahead of the view, with no gesture and no cooldown.
+            // Editor test: O drops the meteors 8 m ahead of the view, with no gesture and no cooldown.
+            // (Not N: N is the barrier at the desk.)
             var keys = Keyboard.current;
-            if (keys != null && keys.nKey.wasPressedThisFrame)
+            if (keys != null && keys.oKey.wasPressedThisFrame)
             {
                 var flat = Vector3.ProjectOnPlane(eye.forward, Vector3.up);
                 if (flat.sqrMagnitude < 1e-4f) flat = Vector3.forward;
                 var spot = new Vector3(eye.position.x, body.position.y, eye.position.z) + flat.normalized * 8f;
-                Log("editor test (N) at " + spot.ToString("F1"));
+                Log("editor test (O) at " + spot.ToString("F1"));
                 MeteorShower.Spawn(spot, eye.position, count, interval, radius, blastRadius, fallTime, damage, fire, heat, staff.buzz);
             }
 #endif

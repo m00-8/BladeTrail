@@ -2,6 +2,10 @@ using UnityEngine;
 
 namespace BladeTrail
 {
+    // What the succubus queen can be told to do with her whole body (FoeBody.Perform), besides walking,
+    // throwing and swatting, which she does of her own accord.
+    public enum FoeAct { None, Point, Call, Spread, Soar, Dive, Land, Reign, Spent, Wake, Fall }
+
     // Moves a foe's body. The golem is sculpted in separate meshes with their pivots at the joints (Core,
     // Head, ArmL, ArmR). The succubus is one skinned mesh on a skeleton (FoeBuilder.Succubus.cs): hips,
     // chest, head and hair; each arm in three with the cloth that hangs from it; each wing in three
@@ -32,6 +36,38 @@ namespace BladeTrail
         public const float SwatLands = .3f, SwatReach = 3.8f;
         // Where she stands: the soles of her shoes are this far above the lowest fold of her gown.
         const float Ground = -.029f * Size;
+        // The queen is the same body built larger: lengths that are counted in metres grow with her.
+        public float Scale
+        {
+            get => scale;
+            set { scale = Mathf.Max(.1f, value); if (glamour) glamour.range = glamourReach * scale; }
+        }
+        float scale = 1, glamourReach;
+        // How far off the ground she flies, in metres.
+        public float Lift;
+        float liftWas;
+        // The pose of an act: where each arm points (upper and fore, in the chest's frame), how the wings
+        // are set and how hard they beat, how she leans, and what her legs do when they are not walking.
+        struct Shape
+        {
+            public Vector3 rh, rl, lh, ll;
+            public float sweep, lift, curl, flap, heave, rate;
+            public float lean, twist, nod, rise, glow, wrist;
+            public float legs, thigh, shin, foot;
+            public void Both(Vector3 high, Vector3 low) { rh = high; rl = low; lh = new Vector3(-high.x, high.y, high.z); ll = new Vector3(-low.x, low.y, low.z); }
+            public static Shape Blend(in Shape a, in Shape b, float t)
+            {
+                Shape s;
+                s.rh = Vector3.Slerp(a.rh, b.rh, t); s.rl = Vector3.Slerp(a.rl, b.rl, t); s.lh = Vector3.Slerp(a.lh, b.lh, t); s.ll = Vector3.Slerp(a.ll, b.ll, t);
+                s.sweep = Mathf.Lerp(a.sweep, b.sweep, t); s.lift = Mathf.Lerp(a.lift, b.lift, t); s.curl = Mathf.Lerp(a.curl, b.curl, t);
+                s.flap = Mathf.Lerp(a.flap, b.flap, t); s.heave = Mathf.Lerp(a.heave, b.heave, t); s.rate = Mathf.Lerp(a.rate, b.rate, t);
+                s.lean = Mathf.Lerp(a.lean, b.lean, t); s.twist = Mathf.Lerp(a.twist, b.twist, t); s.nod = Mathf.Lerp(a.nod, b.nod, t);
+                s.rise = Mathf.Lerp(a.rise, b.rise, t); s.glow = Mathf.Lerp(a.glow, b.glow, t); s.wrist = Mathf.Lerp(a.wrist, b.wrist, t);
+                s.legs = Mathf.Lerp(a.legs, b.legs, t); s.thigh = Mathf.Lerp(a.thigh, b.thigh, t); s.shin = Mathf.Lerp(a.shin, b.shin, t); s.foot = Mathf.Lerp(a.foot, b.foot, t);
+                return s;
+            }
+        }
+        FoeAct act; float actClock, actPower, acting; bool acted; Shape shape;
         static readonly Color Slash = new Color(1f, .16f, .14f);
         static readonly int Emission = Shader.PropertyToID("_EmissionColor"), Tint = Shader.PropertyToID("_Color");
 
@@ -73,7 +109,7 @@ namespace BladeTrail
             skin = GetComponentInChildren<SkinnedMeshRenderer>();
             if (skin) { tint = new MaterialPropertyBlock(); glowRest = skin.sharedMaterial.GetColor(Emission); }
             Transform lit = transform.Find("Glamour");
-            if (lit && lit.TryGetComponent(out glamour)) { glamourRest = lit.localPosition; glamourPower = glamour.intensity; }
+            if (lit && lit.TryGetComponent(out glamour)) { glamourRest = lit.localPosition; glamourPower = glamour.intensity; glamourReach = glamour.range; glamour.range = glamourReach * scale; }
             beat = phase * 3; whip = phase * 5;
             Swipe();
         }
@@ -155,6 +191,133 @@ namespace BladeTrail
             Succubus(time, cast, blow, 0, 0, .016f);
         }
 
+        // For whoever directs the queen: what she is doing this frame, how long she has been at it, and how
+        // far through it or how hard (what `power` means is the act's own). It has to be said again every
+        // frame; left unsaid, she eases back into her own walk.
+        public void Perform(FoeAct what, float clock, float power = 0)
+        {
+            act = what; actClock = clock; actPower = power; acted = what != FoeAct.None;
+        }
+
+        // The pose an act asks for now, and how quickly she should get to it.
+        Shape Want(float time, out float quick)
+        {
+            var s = new Shape(); quick = 9;
+            float c = actClock, p = actPower;
+            Vector3 high = new Vector3(.32f, -.93f, .12f), low = new Vector3(.18f, -.9f, .38f);
+            s.Both(high, low);
+            s.sweep = 6; s.lift = 4; s.curl = 4; s.lean = 3; s.flap = 8; s.heave = 3;
+            switch (act)
+            {
+                case FoeAct.Point:
+                {
+                    // A hand raised over her head, then brought down and levelled at the ground she means.
+                    float raise = Ease(0, .26f, c), level = Ease(.3f, .46f, c);
+                    s.rh = Vector3.Slerp(Vector3.Slerp(high, new Vector3(.34f, .86f, .3f), raise), new Vector3(.17f, -.2f, .97f), level);
+                    s.rl = Vector3.Slerp(Vector3.Slerp(low, new Vector3(.1f, .98f, .12f), raise), new Vector3(.06f, -.3f, .95f), level);
+                    s.lh = new Vector3(-.6f, -.62f, -.5f); s.ll = new Vector3(-.5f, -.8f, -.25f);
+                    s.sweep = 10 - raise * 16 + level * 10; s.lift = 8 + raise * 14 - level * 8; s.flap = 4;
+                    s.lean = 2 - raise * 6 + level * 13; s.twist = 10 * raise - 26 * level; s.nod = -6 * raise + 9 * level;
+                    s.wrist = -20 * raise + 44 * level; s.glow = 1 + raise + level; s.rise = .05f * raise; quick = 16;
+                    break;
+                }
+                case FoeAct.Call:
+                {
+                    // Both arms lifted to the sky and held there, head thrown back.
+                    float up = Ease(0, .45f, c);
+                    s.Both(Vector3.Slerp(high, new Vector3(.52f, .78f, .28f), up), Vector3.Slerp(low, new Vector3(.2f, .96f, .14f), up));
+                    s.sweep = 6 - 12 * up; s.lift = 4 + 16 * up; s.heave = 3 + 4 * up; s.curl = 4 - 8 * up;
+                    s.lean = 3 - 9 * up; s.nod = -14 * up; s.rise = .2f * up; s.glow = 1.8f * up + p; s.wrist = -24 * up; quick = 11;
+                    break;
+                }
+                case FoeAct.Spread:
+                {
+                    // Wings wide and high; drawn back (power below 0) and then thrown forward (1) to send
+                    // an edge of wind off them, her arms crossing in front of her with the stroke.
+                    float back = Mathf.Clamp01(-p), on = Mathf.Clamp01(p);
+                    s.Both(Vector3.Slerp(Vector3.Slerp(new Vector3(.88f, .18f, -.2f), new Vector3(.8f, .35f, -.5f), back), new Vector3(-.28f, .02f, .96f), on),
+                           Vector3.Slerp(Vector3.Slerp(new Vector3(.84f, .5f, -.15f), new Vector3(.7f, .6f, -.4f), back), new Vector3(-.76f, .1f, .64f), on));
+                    s.sweep = 2 + 34 * back - 56 * on; s.lift = 26 + 5 * back - 32 * on; s.curl = -4 + 16 * back - 24 * on; s.flap = 2; s.heave = 2;
+                    s.lean = -7 - 5 * back + 26 * on; s.nod = -8 + 14 * on; s.rise = .28f - .2f * on; s.glow = 1.2f + 1.8f * on; quick = 30;
+                    break;
+                }
+                case FoeAct.Soar:
+                {
+                    // In the air on long hard beats, legs trailing.
+                    s.Both(new Vector3(.5f, -.8f, .22f), new Vector3(.36f, -.84f, .4f));
+                    s.sweep = -3; s.lift = 9; s.flap = 11; s.heave = 27; s.rate = 3.2f; s.curl = 2;
+                    s.lean = 10; s.nod = -5; s.glow = .9f;
+                    s.legs = 1; s.thigh = 10; s.shin = 24; s.foot = 36; quick = 8;
+                    break;
+                }
+                case FoeAct.Dive:
+                {
+                    // Stooping: wings back and up, the right hand cocked over her shoulder, then brought down.
+                    float strike = Mathf.Clamp01(p);
+                    s.rh = Vector3.Slerp(new Vector3(.55f, .6f, -.55f), new Vector3(.2f, -.55f, .82f), strike); s.rl = Vector3.Slerp(new Vector3(.15f, .95f, -.2f), new Vector3(.05f, -.85f, .5f), strike);
+                    s.lh = new Vector3(-.7f, -.5f, -.5f); s.ll = new Vector3(-.6f, -.7f, -.4f);
+                    s.sweep = 46; s.lift = 22; s.curl = 22; s.flap = 2; s.heave = 2;
+                    s.lean = 52 - 24 * strike; s.nod = -24 + 10 * strike; s.glow = 2.2f;
+                    s.legs = 1; s.thigh = 22; s.shin = 12; s.foot = 40; quick = 20;
+                    break;
+                }
+                case FoeAct.Land:
+                {
+                    // Down on bent knees with a hand to the ground and the wings thrown open, then up again.
+                    float crouch = 1 - Ease(.4f, 1.15f, c);
+                    s.Both(Vector3.Slerp(high, new Vector3(.5f, -.78f, .38f), crouch), Vector3.Slerp(low, new Vector3(.18f, -.62f, .76f), crouch));
+                    s.sweep = 6 - 20 * crouch; s.lift = 4 + 20 * crouch; s.curl = 4 - 8 * crouch; s.flap = 4;
+                    s.lean = 3 + 22 * crouch; s.nod = -12 * crouch; s.rise = -.3f * crouch; s.glow = 1.6f * crouch;
+                    s.legs = crouch; s.thigh = -40; s.shin = 66; s.foot = -24; quick = 22;
+                    break;
+                }
+                case FoeAct.Reign:
+                {
+                    // Hung in the air over her shrine, arms rising slowly as the spell is wound (power 0 to 1).
+                    float up = Ease(.03f, .9f, p);
+                    s.Both(Vector3.Slerp(new Vector3(.72f, -.3f, .42f), new Vector3(.46f, .84f, .22f), up), Vector3.Slerp(new Vector3(.6f, -.1f, .76f), new Vector3(.2f, .97f, .1f), up));
+                    s.sweep = -4 - 4 * p; s.lift = 16 + 10 * p; s.flap = 4; s.heave = 8; s.rate = -1.9f; s.curl = -5;
+                    s.lean = -4 - 6 * p; s.nod = -8 - 13 * p; s.rise = .06f; s.glow = 1 + 4.5f * p; s.wrist = -26 * up;
+                    s.legs = 1; s.thigh = 5; s.shin = 13; s.foot = 36; quick = 7;
+                    break;
+                }
+                case FoeAct.Spent:
+                {
+                    // Emptied: bent over on loose knees, wings hanging, fighting for breath.
+                    float pant = Mathf.Sin(time * 4.6f);
+                    s.Both(new Vector3(.22f, -.9f, .36f), new Vector3(.05f, -.72f, .69f));
+                    s.sweep = 19; s.lift = -17 + pant * 2; s.curl = 16; s.flap = 2; s.heave = 1; s.rate = -2.6f;
+                    s.lean = 23 + pant * 2.2f; s.nod = 15 - pant * 2; s.rise = -.1f; s.glow = -.6f;
+                    s.legs = 1; s.thigh = -17 - pant; s.shin = 36; s.foot = -17; quick = 6;
+                    break;
+                }
+                case FoeAct.Wake:
+                {
+                    // Called up: folded in her own wings, which burst open (1.25 s in), and she glides down.
+                    float open = Ease(1.22f, 1.42f, c), glide = Ease(1.8f, 2.7f, c);
+                    Vector3 wrapHigh = new Vector3(-.42f, -.45f, .79f), wrapLow = new Vector3(-.72f, .5f, .46f);
+                    Vector3 flungHigh = Vector3.Slerp(new Vector3(.86f, -.08f, -.5f), new Vector3(.6f, -.72f, .2f), glide), flungLow = Vector3.Slerp(new Vector3(.8f, -.3f, -.52f), new Vector3(.44f, -.8f, .4f), glide);
+                    s.Both(Vector3.Slerp(wrapHigh, flungHigh, open), Vector3.Slerp(wrapLow, flungLow, open));
+                    s.sweep = Mathf.Lerp(Mathf.Lerp(-74, 12, open), -2, glide); s.lift = Mathf.Lerp(Mathf.Lerp(3, 32, open), 10, glide);
+                    s.curl = Mathf.Lerp(Mathf.Lerp(-46, 4, open), 2, glide); s.flap = 8 * glide; s.heave = 24 * glide; s.rate = 2 * glide;
+                    s.lean = Mathf.Lerp(Mathf.Lerp(9, -13, open), 7, glide); s.nod = Mathf.Lerp(Mathf.Lerp(24, -20, open), -3, glide);
+                    s.glow = 3 - 2.2f * glide; s.legs = 1; s.thigh = 8; s.shin = Mathf.Lerp(30, 20, open); s.foot = 38; quick = 24;
+                    break;
+                }
+                case FoeAct.Fall:
+                {
+                    // Struck down: thrown back rigid with her wings shaking, then everything lets go.
+                    float limp = Ease(.95f, 1.4f, c), shake = Mathf.Sin(c * 37f) * (1 - limp);
+                    s.Both(Vector3.Slerp(new Vector3(.8f, .25f, -.55f), new Vector3(.3f, -.9f, .3f), limp), Vector3.Slerp(new Vector3(.7f, .55f, -.45f), new Vector3(.1f, -.8f, .6f), limp));
+                    s.sweep = Mathf.Lerp(-6 + 11 * shake, 26, limp); s.lift = Mathf.Lerp(30 + 5 * shake, -24, limp); s.curl = Mathf.Lerp(-10, 22, limp); s.flap = 0; s.heave = 0;
+                    s.lean = Mathf.Lerp(-21, 34, limp); s.nod = Mathf.Lerp(-27, 25, limp); s.rise = Mathf.Lerp(.32f, -.34f, limp); s.glow = 2 + 6 * c;
+                    s.legs = 1; s.thigh = Mathf.Lerp(7, -32, limp); s.shin = Mathf.Lerp(15, 60, limp); s.foot = 20; quick = 18;
+                    break;
+                }
+            }
+            return s;
+        }
+
         // One turn from a to b by way of mid, so an arm comes round in front of her and not over her head.
         static Vector3 Round(Vector3 a, Vector3 mid, Vector3 b, float t) => t < .5f ? Vector3.Slerp(a, mid, t * 2) : Vector3.Slerp(mid, b, t * 2 - 1);
 
@@ -211,11 +374,13 @@ namespace BladeTrail
             // How she is drifting over the ground, in her own frame.
             Transform owner = transform.parent ? transform.parent : transform;
             Vector3 here = owner.position;
-            bool fresh = !placed || (here - before).sqrMagnitude > 9;
+            // An arrow does not rock the queen the way it rocks one her old size.
+            if (scale > 1.01f) flash *= .4f;
+            bool fresh = !placed || (here - before).sqrMagnitude > 9 * scale * scale;
             if (fresh) { before = here; drift = Vector3.zero; placed = true; }
             if (dt > 1e-4f)
             {
-                Vector3 v = owner.InverseTransformDirection((here - before) / dt); v.y = 0;
+                Vector3 v = owner.InverseTransformDirection((here - before) / dt) / scale; v.y = 0;
                 drift = Vector3.Lerp(drift, Vector3.ClampMagnitude(v, 5), 1 - Mathf.Exp(-dt * 5));
             }
             before = here;
@@ -231,6 +396,15 @@ namespace BladeTrail
             if (blow >= 0) { gather = Ease(0, .2f, blow); cut = Ease(.2f, .36f, blow); settle = Ease(.48f, .8f, blow); }
             float swatting = gather * (1 - settle), coiled = swatting * (1 - cut), struck = swatting * cut;
 
+            // What a director has her doing, eased in over her own walk and out again.
+            Shape want = Want(time, out float quick);
+            if (acting <= .001f || fresh) shape = want; else shape = Shape.Blend(shape, want, 1 - Mathf.Exp(-dt * quick));
+            acting = Mathf.MoveTowards(acting, acted ? 1 : 0, dt * (acted ? 5f : 2.6f));
+            acted = false;
+            if (acting <= 0) act = FoeAct.None;
+            float A = acting * acting * (3 - 2 * acting);
+            float climb = dt > 1e-4f && !fresh ? (Lift - liftWas) / dt / scale : 0; liftWas = Lift;
+
             // Her walk. A stride is two steps; it lengthens with her speed, and its pace stops rising at a
             // brisk walk. `step` is the left leg: forward of her at 1, behind at -1; the right is its opposite.
             afoot = Mathf.MoveTowards(afoot, moving > 0 ? 1 : 0, dt * 4);
@@ -241,11 +415,12 @@ namespace BladeTrail
             float step = Mathf.Sin(gait);
 
             // She sinks a little with her legs apart, and lifts off the ground as she winds up.
-            float hover = Ground + (Mathf.Sin(time * 1.7f) * .012f * (1 - walking) + wound * .14f - walking * .045f * step * step - struck * .05f) * Grown;
+            float hover = Ground + (Mathf.Sin(time * 1.7f) * .012f * (1 - walking) + wound * .14f - walking * .045f * step * step - struck * .05f + shape.rise * A) * Grown;
             float rising = dt > 1e-4f && !fresh ? (hover - bob) / dt : 0; bob = hover;
             // She leans into a walk forwards, and stays upright backing away.
             float lean = 3 + Mathf.Clamp(drift.z * 3.5f, -3, 9) - wound * 5 + thrown * 9 - coiled * 5 + struck * 13;
-            transform.localPosition = new Vector3(0, hover, (struck * .3f - coiled * .08f) * Grown);
+            lean = Mathf.Lerp(lean, shape.lean, A);
+            transform.localPosition = new Vector3(0, hover + Lift / scale, (struck * .3f - coiled * .08f) * Grown);
             transform.localRotation = Quaternion.Euler(lean, 0, Mathf.Sin(time * 1.3f) * 1.5f - drift.x * 4);
             float squeeze = 1 + flash * .3f;
             transform.localScale = new Vector3(squeeze, 1 - flash * .18f, squeeze);
@@ -256,8 +431,9 @@ namespace BladeTrail
             float turn = 6 * step * walking * way.z, tilt = 3.5f * Mathf.Cos(gait) * walking;
             hips.localRotation = Quaternion.Euler(0, turn - coiled * 9 + struck * 11, tilt);
             float breath = Mathf.Sin(time * 1.5f), twist = wound * 20 - thrown * 16 - coiled * 26 + struck * 30;
+            twist = Mathf.Lerp(twist, shape.twist, A);
             Turn(chest, breath * 1.2f - wound * 4 + thrown * 6, twist - turn * 1.5f, -tilt * .8f);
-            Turn(head, -lean * .5f + wound * 3 - thrown * 4, -twist * .85f + turn * .5f + Mathf.Sin(time * .8f) * 6 * (1 - casting) * (1 - swatting), Mathf.Sin(time * .53f + 1) * 2.5f - tilt * .2f);
+            Turn(head, Mathf.Lerp(-lean * .5f + wound * 3 - thrown * 4, shape.nod, A), -twist * .85f + turn * .5f + Mathf.Sin(time * .8f) * 6 * (1 - casting) * (1 - swatting) * (1 - A), Mathf.Sin(time * .53f + 1) * 2.5f - tilt * .2f);
 
             for (int s = 0; s < 2; s++)
             {
@@ -268,6 +444,16 @@ namespace BladeTrail
                 thighs[s].localRotation = Lean(way, reach * (swing + .12f)) * Quaternion.Euler(-lifted * 8 * walking - ease * .5f, 0, 0);
                 shins[s].localRotation = Quaternion.Euler(walking * (5 + 42 * lifted * lifted) + ease, 0, 0);
                 feet[s].localRotation = Quaternion.Euler(walking * (lifted * 22 - Mathf.Max(0, swing) * 10) - ease * .5f, 0, 0);
+                // In an act her legs leave the walk: trailing under her in the air, or bent to carry her low.
+                // The two are never quite alike.
+                float held = A * shape.legs;
+                if (held > 0)
+                {
+                    float odd = s == 0 ? -1 : 1, sway = Mathf.Sin(time * 1.3f + s * 2.1f) * 2.5f;
+                    thighs[s].localRotation = Quaternion.Slerp(thighs[s].localRotation, Quaternion.Euler(shape.thigh + odd * 5 + sway, 0, 0), held);
+                    shins[s].localRotation = Quaternion.Slerp(shins[s].localRotation, Quaternion.Euler(Mathf.Max(0, shape.shin - odd * 9), 0, 0), held);
+                    feet[s].localRotation = Quaternion.Slerp(feet[s].localRotation, Quaternion.Euler(shape.foot, 0, 0), held);
+                }
             }
             hair.localRotation = Lean(trail, Mathf.Min(speed * 5, 12)) * Quaternion.Euler(Mathf.Sin(time * 1.1f) * 1.5f - wound * 4, 0, Mathf.Sin(time * .9f + 1) * 1.5f);
 
@@ -312,9 +498,14 @@ namespace BladeTrail
                     upper = Quaternion.Slerp(upper, Quaternion.FromToRotation(upperRest[s], high), swatting);
                     lower = Quaternion.Slerp(lower, Quaternion.FromToRotation(lowerRest[s], low), swatting);
                 }
+                if (A > 0)
+                {
+                    upper = Quaternion.Slerp(upper, Quaternion.FromToRotation(upperRest[s], s == 1 ? shape.rh : shape.lh), A);
+                    lower = Quaternion.Slerp(lower, Quaternion.FromToRotation(lowerRest[s], s == 1 ? shape.rl : shape.ll), A);
+                }
                 arms[s].localRotation = upper;
                 fores[s].localRotation = Quaternion.Inverse(upper) * lower;
-                hands[s].localRotation = s == 1 ? Quaternion.Euler(wound * -25 + thrown * 30 - struck * 18, 0, 0) : Quaternion.identity;
+                hands[s].localRotation = Quaternion.Euler((s == 1 ? wound * -25 + thrown * 30 - struck * 18 : 0) + shape.wrist * A, 0, 0);
                 // The cloth on the arm keeps hanging straight down wherever the arm goes, a moment behind it.
                 Quaternion down = transform.rotation * Lean(trail, Mathf.Min(speed * 7, 18)) * Quaternion.Euler(Mathf.Sin(time * 1.6f + s * 1.7f) * 3, 0, Mathf.Sin(time * 1.25f + s) * 3);
                 hang[s] = fresh ? down : Quaternion.Slerp(hang[s], down, 1 - Mathf.Exp(-dt * 9));
@@ -326,23 +517,33 @@ namespace BladeTrail
                 // For a swat they fold back with the hand and snap wide open as it lands.
                 float sweep = 6 + 13 * Mathf.Sin(beat) * (1 - swatting) + drift.z * 5 - side * drift.x * 4 - wound * 18 + thrown * 30 + flash * 60 + coiled * 20 - struck * 24;
                 float lift = 3 + 5 * Mathf.Sin(beat - .6f) + wound * 12 - thrown * 4 + struck * 14;
+                float mid = 4 + 12 * Mathf.Sin(beat - 1f) * (1 - swatting) + drift.z * 4 - wound * 6 + thrown * 18 + coiled * 12 - struck * 12;
+                float end = 3 + 12 * Mathf.Sin(beat - 2f) * (1 - swatting) + drift.z * 4 - wound * 4 + thrown * 16 + coiled * 10 - struck * 10;
+                if (A > 0)
+                {
+                    // An act sets the wings itself: where they are held, and how they beat about that.
+                    sweep = Mathf.Lerp(sweep, shape.sweep + shape.flap * Mathf.Sin(beat) + flash * 40, A);
+                    lift = Mathf.Lerp(lift, shape.lift + shape.heave * Mathf.Sin(beat - .35f), A);
+                    mid = Mathf.Lerp(mid, shape.curl + (shape.flap * .7f + shape.heave * .35f) * Mathf.Sin(beat - 1f), A);
+                    end = Mathf.Lerp(end, shape.curl * .8f + (shape.flap * .7f + shape.heave * .45f) * Mathf.Sin(beat - 1.9f), A);
+                }
                 wings[w].localRotation = Quaternion.Euler(wound * -6 - struck * 5, side * sweep, side * lift);
-                wings[w + 1].localRotation = Quaternion.Euler(0, side * (4 + 12 * Mathf.Sin(beat - 1f) * (1 - swatting) + drift.z * 4 - wound * 6 + thrown * 18 + coiled * 12 - struck * 12), 0);
-                wings[w + 2].localRotation = Quaternion.Euler(0, side * (3 + 12 * Mathf.Sin(beat - 2f) * (1 - swatting) + drift.z * 4 - wound * 4 + thrown * 16 + coiled * 10 - struck * 10), 0);
+                wings[w + 1].localRotation = Quaternion.Euler(0, side * mid, side * (A * shape.heave * .3f * Mathf.Sin(beat - 1.1f)));
+                wings[w + 2].localRotation = Quaternion.Euler(0, side * end, side * (A * shape.heave * .35f * Mathf.Sin(beat - 1.9f)));
             }
-            beat += dt * (4.2f + casting * 5 + speed * .6f);
+            beat += dt * Mathf.Max(1.2f, 4.2f + casting * 5 + speed * .6f + A * shape.rate);
 
             for (int k = 0; k < tails.Length; k++)
             {
                 Quaternion wind = Quaternion.Euler(Mathf.Sin(whip * 1.7f - k * .6f) * (3 + 1.6f * k), Mathf.Sin(whip * 1.15f - k * .75f) * (5 + 2.4f * k), Mathf.Sin(whip * 1.4f + 1 - k * .5f) * (2 + k));
                 tails[k].localRotation = k == 0 ? Lean(trail, Mathf.Min(speed * 5, 14)) * wind : wind;
             }
-            whip += dt * (1 + casting * 1.6f + swatting * 3);
+            whip += dt * (1 + casting * 1.6f + swatting * 3 + A * Mathf.Max(0, shape.glow) * .9f);
 
             // The skirt: a slow swell running round the hem, a puff as she sinks or throws, the front of it
             // swinging with the leg on its own side, and the whole of it trailing behind her, most on the
             // side away from where she is going (and less of it when she backs into her own train).
-            float drag = Mathf.Min(speed * 5, 12) * (trail.z > 0 ? 1 - .5f * trail.z : 1), puff = Mathf.Clamp(-rising * 14, -5, 6) + thrown * 5 + struck * 7 + flash * 20 + walking * 2.5f * Mathf.Abs(step);
+            float drag = Mathf.Min(speed * 5, 12) * (trail.z > 0 ? 1 - .5f * trail.z : 1), puff = Mathf.Clamp(-rising * 14, -5, 6) + thrown * 5 + struck * 7 + flash * 20 + walking * 2.5f * Mathf.Abs(step) + Mathf.Clamp(-climb * 2.2f, -5, 13) + A * shape.legs * (3 + 2 * Mathf.Sin(time * 2.3f));
             for (int k = 0; k < skirts.Length; k++)
             {
                 float bearing = k * Mathf.PI * 2 / skirts.Length;
@@ -358,11 +559,11 @@ namespace BladeTrail
             {
                 Vector3 held = transform.InverseTransformPoint(hands[1].position) + new Vector3(0, .12f, .1f) * Grown;
                 glamour.transform.localPosition = Vector3.Lerp(glamourRest, held, Mathf.Max(casting, swatting));
-                glamour.intensity = glamourPower * (1 + wound * 2.2f + thrown * 1.2f + struck * 1.1f + flash * 3);
+                glamour.intensity = glamourPower * Mathf.Max(.15f, 1 + wound * 2.2f + thrown * 1.2f + struck * 1.1f + flash * 3 + A * shape.glow * .8f);
             }
             if (skin)
             {
-                tint.SetColor(Emission, glowRest * (1 + .22f * Mathf.Sin(time * 2.4f) + casting * 1.6f + swatting * 1.3f + flash * 9));
+                tint.SetColor(Emission, glowRest * Mathf.Max(.12f, 1 + .22f * Mathf.Sin(time * 2.4f) + casting * 1.6f + swatting * 1.3f + flash * 9 + A * shape.glow));
                 skin.SetPropertyBlock(tint);
             }
             // The streak lights up behind the hand as it comes round, and is gone a moment after. The
@@ -384,7 +585,7 @@ namespace BladeTrail
                     clawMesh.colors = clawTint;
                     // Level with her shoulders and tipped down a little towards her right, where the hand ends.
                     claw.SetPositionAndRotation(owner.TransformPoint(new Vector3(0, 1.27f * Size, (.12f + struck * .3f) * Grown)), owner.rotation * Quaternion.Euler(-4, 0, -9));
-                    claw.localScale = new Vector3(Grown / transform.lossyScale.x, 1, Grown / transform.lossyScale.z);
+                    claw.localScale = new Vector3(Grown * scale / transform.lossyScale.x, 1, Grown * scale / transform.lossyScale.z);
                 }
             }
             if (shock)
@@ -394,7 +595,7 @@ namespace BladeTrail
                 if (shockSkin.enabled != shown) shockSkin.enabled = shown;
                 if (shown)
                 {
-                    float wide = Mathf.Lerp(1.1f, SwatReach + .6f, 1 - (1 - run) * (1 - run));
+                    float wide = Mathf.Lerp(1.1f, SwatReach + .6f, 1 - (1 - run) * (1 - run)) * scale;
                     // Kept level and on the ground whatever her body is doing.
                     shock.SetPositionAndRotation(owner.position + Vector3.up * .07f, owner.rotation);
                     shock.localScale = new Vector3(wide / transform.lossyScale.x, 1, wide / transform.lossyScale.z);

@@ -50,11 +50,24 @@ namespace BladeTrail
         public float AttackWait => Mathf.Max(0, nextAttack - Time.time);
         public int Generation { get; private set; }
         public float HitRadius => free ? reach : agent.radius;
-        // Where an arrow or a skill should look for the body, and how big it is there.
-        public float AimHeight => Kind == SlimeKind.Golem ? 1.75f : Kind == SlimeKind.Succubus ? 1.8f : HitRadius;
-        public float AimSize => Kind == SlimeKind.Golem ? 1.35f : Kind == SlimeKind.Succubus ? .76f : HitRadius;
+        // The succubus queen is the one succubus there is, built this many times the size.
+        public float Grown => grown;
+        public bool Boss => grown > 1.01f;
+        // How far off the ground she is flying.
+        public float Lift => motion ? motion.Lift : 0;
+        public FoeBody Body => motion;
+        // Where an arrow or a skill should look for the body, and how big it is there. The queen is
+        // taken a little low and wide, so a shaft into her gown counts as well as one into her chest.
+        public float AimHeight => (Kind == SlimeKind.Golem ? 1.75f : Kind == SlimeKind.Succubus ? (Boss ? 1.62f : 1.8f) * grown : HitRadius) + Lift;
+        public float AimSize => Kind == SlimeKind.Golem ? 1.35f : Kind == SlimeKind.Succubus ? (Boss ? .95f : .76f) * grown : HitRadius;
         // How high above the feet the health bar sits.
-        public float Crown => Kind == SlimeKind.Golem ? 3.75f : Kind == SlimeKind.Succubus ? 3.35f : HitRadius * 2 + .55f;
+        public float Crown => (Kind == SlimeKind.Golem ? 3.75f : Kind == SlimeKind.Succubus ? 3.35f * grown : HitRadius * 2 + .55f) + Lift;
+        // Nothing reaches her while she is being called up.
+        public bool Warded;
+        // How much harder than usual she is hurt: over one while she is spent.
+        [System.NonSerialized] public float Frail = 1;
+        // In the middle of a blow or a throw of her own.
+        public bool Striking => State == SlimeState.Attack;
 
         NavMeshAgent agent;
         CapsuleCollider body;
@@ -65,6 +78,7 @@ namespace BladeTrail
         SlimeStats stats;
         // Sculpted foes walk without the meadow's NavMesh.
         bool free; float reach; FoeBody motion; HuntGround ground; float strafe;
+        float grown = 1; bool directed; float directedPace;
         Vector3 size;
         float nextAttack, nextPath, jump, hitFlash;
         bool impacted;
@@ -80,7 +94,8 @@ namespace BladeTrail
         // Sends it sliding: `push` is its speed at the start, and it slides about a fifth of that far.
         public void Shove(Vector3 push)
         {
-            if (!Alive) return;
+            // Nothing the player has moves the queen.
+            if (!Alive || Boss) return;
             push.y = 0;
             knock += push;
             if (State == SlimeState.Attack) { State = SlimeState.Chase; nextAttack = Time.time + stats.attackCooldown; }
@@ -117,14 +132,53 @@ namespace BladeTrail
             if (!motion) motion = visual.gameObject.AddComponent<FoeBody>();
         }
 
+        // Before she is spawned: how many times the size she is built.
+        internal void Enthrone(float scale)
+        {
+            grown = Mathf.Max(1, scale);
+            transform.localScale = Vector3.one * grown;
+            if (motion) motion.Scale = grown;
+        }
+
+        // A director takes her over for a move of its own (HollowBoss): she decides nothing for herself
+        // until she is let go, and whatever she was doing is broken off.
+        public void Direct(bool on)
+        {
+            if (!free || directed == on) return;
+            directed = on; directedPace = 0;
+            if (!Alive) return;
+            State = SlimeState.Chase; Target = field.Player; swat = false; impacted = false; jump = 0;
+            if (!on) { nextAttack = Mathf.Max(nextAttack, Time.time + 1.1f); nextSwat = Mathf.Max(nextSwat, Time.time + .9f); }
+        }
+        public void Place(Vector3 position, Vector3 look)
+        {
+            look.y = 0; position.y = Home.y;
+            transform.SetPositionAndRotation(position, look.sqrMagnitude > .001f ? Quaternion.LookRotation(look) : transform.rotation);
+        }
+        public void TurnTo(Vector3 towards, float rate) { Face(towards, rate); }
+        // A directed step: taken anywhere on her ground, even over the shrine.
+        public void Glide(Vector3 towards, float speed)
+        {
+            Vector3 d = towards - transform.position; d.y = 0;
+            float far = d.magnitude;
+            if (far < .001f) { directedPace = 0; return; }
+            transform.position += d / far * Mathf.Min(far, speed * Time.deltaTime);
+            directedPace = 1;
+        }
+        // The basic blows wait this long more: a pattern has just ended or is about to begin.
+        public void Rest(float seconds) { nextAttack = Mathf.Max(nextAttack, Time.time + seconds); nextSwat = Mathf.Max(nextSwat, Time.time + seconds * .6f); }
+
         internal void SpawnFoe(SlimeKind kind, Vector3 position, SlimeStats settings, int hp, Transform player)
         {
             Kind = kind; stats = settings; Target = player; Home = position;
             Maximum = Health = Mathf.Max(1, hp);
-            Generation++; knock = Vector3.zero;
-            reach = kind == SlimeKind.Golem ? 1.2f : .6f;
+            Generation++; knock = Vector3.zero; directed = false; Warded = false; Frail = 1;
+            if (kind != SlimeKind.Succubus) grown = 1;
+            reach = kind == SlimeKind.Golem ? 1.2f : .6f * grown;
             float tall = kind == SlimeKind.Golem ? 3.3f : 2.85f;
-            body.radius = reach; body.height = tall; body.center = Vector3.up * tall * .5f;
+            // The root is scaled with her, and the collider with it.
+            body.radius = reach / grown; body.height = tall; body.center = Vector3.up * tall * .5f;
+            if (motion) { motion.Lift = 0; motion.Scale = grown; }
             Vector3 look = player.position - position; look.y = 0;
             transform.SetPositionAndRotation(position, look.sqrMagnitude > .01f ? Quaternion.LookRotation(look) : Quaternion.identity);
             State = SlimeState.Idle;
@@ -155,6 +209,13 @@ namespace BladeTrail
         void FreeUpdate()
         {
             if (Knocked()) { if (motion) motion.Pose(Kind, -1, Mathf.Max(hitFlash, .08f), 0, Time.deltaTime); return; }
+            if (directed)
+            {
+                hitFlash = Mathf.Max(0, hitFlash - Time.deltaTime);
+                if (motion) motion.Pose(Kind, -1, hitFlash, directedPace, Time.deltaTime);
+                directedPace = 0;
+                return;
+            }
             var player = field.Player;
             Vector3 p = player.position, here = transform.position;
             float d = Distance(p, here);
@@ -186,11 +247,13 @@ namespace BladeTrail
                     // Keeps the player at throwing distance, drifting sideways while she waits.
                     Vector3 away = here - p; away.y = 0; away.Normalize();
                     Vector3 side = Vector3.Cross(Vector3.up, away) * strafe;
-                    if (d > 10.5f) { if (Step(p, stats.speed)) moving = 1; }
-                    else if (d < 6f) { if (Step(here + away * 3 + side, stats.speed)) moving = 1; else strafe = -strafe; }
+                    // The queen gives no ground: she comes on until she has them in range and then paces.
+                    float far = Boss ? 13.5f : 10.5f, near = Boss ? 0 : 6f;
+                    if (d > far) { if (Step(p, stats.speed)) moving = 1; }
+                    else if (d < near) { if (Step(here + away * 3 + side, stats.speed)) moving = 1; else strafe = -strafe; }
                     else if (Step(here + side * 3, stats.speed * .45f)) moving = .5f; else strafe = -strafe;
                     // Someone at arm's length is swatted away before anything else.
-                    if (d <= SwatRange && Time.time >= nextSwat) { State = SlimeState.Attack; swat = true; jump = 0; impacted = false; ground.Swing(this); }
+                    if (d <= SwatRange * grown && Time.time >= nextSwat) { State = SlimeState.Attack; swat = true; jump = 0; impacted = false; ground.Swing(this); }
                     else if (d <= stats.attackRange && Time.time >= nextAttack) { State = SlimeState.Attack; swat = false; jump = 0; impacted = false; }
                 }
             }
@@ -215,13 +278,13 @@ namespace BladeTrail
                     if (jump < FoeBody.SwatLands)
                     {
                         Face(p, 480);
-                        if (d > 1.9f && Step(p, 3.6f)) moving = 1;
+                        if (d > 1.9f * grown && Step(p, 3.6f * grown)) moving = 1;
                     }
                     if (!impacted && jump >= FoeBody.SwatLands)
                     {
                         impacted = true;
                         Vector3 to = p - here; to.y = 0;
-                        if (d <= FoeBody.SwatReach && Vector3.Dot(to.normalized, transform.forward) > .2f) field.Contact(this);
+                        if (d <= FoeBody.SwatReach * grown && Vector3.Dot(to.normalized, transform.forward) > .2f) field.Contact(this);
                     }
                     if (jump >= SwatTime)
                     {
@@ -288,8 +351,8 @@ namespace BladeTrail
 
         public bool TakeDamage(int amount)
         {
-            if (!Alive || amount <= 0 || !field.Running) return false;
-            Health = Mathf.Max(0, Health - amount);
+            if (!Alive || amount <= 0 || !field.Running || Warded) return false;
+            Health = Mathf.Max(0, Health - Mathf.RoundToInt(amount * Frail));
             hitFlash = .16f;
             // Whatever it was doing, a foe that is struck knows where the player is.
             if (free && State != SlimeState.Attack && Health > 0) { State = SlimeState.Chase; Target = field.Player; }
@@ -297,18 +360,19 @@ namespace BladeTrail
             {
                 var where = transform.position;
                 var kind = Kind;
-                Despawn();
+                // The queen's body is left standing for her fall; whoever directs her takes it away.
+                Despawn(Boss);
                 field.OnDeath(kind, where);
             }
             return true;
         }
 
-        internal void Despawn()
+        internal void Despawn(bool leaveBody = false)
         {
-            State = SlimeState.Dead;
+            State = SlimeState.Dead; directed = false;
             if (!free && agent && agent.isOnNavMesh) { agent.ResetPath(); agent.isStopped = true; }
             Target = null;
-            gameObject.SetActive(false);
+            if (!leaveBody) gameObject.SetActive(false);
         }
 
         static float Distance(Vector3 a, Vector3 b)

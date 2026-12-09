@@ -57,8 +57,23 @@ namespace BladeTrail
 
         // What stands in the middle of the quarry and the hollow.
         public const float MonolithRadius = 2.1f, AltarRadius = 1.7f, PillarRadius = 1.25f;
-        // Four things stand in each of those two besides the centrepiece, at these offsets from the middle.
+        // Four stones stand in the quarry besides the centrepiece, at these offsets from the middle.
         public static readonly Vector2[] Pillars = { new Vector2(10, 9), new Vector2(-11, 7), new Vector2(8, -11), new Vector2(-9, -10) };
+
+        // The hollow is the succubus queen's court. A five-pointed star is cut into its floor with one
+        // point towards the road in, and a seal stone stands beyond each gap between the points. Points
+        // and stones are counted round from the road, anticlockwise.
+        public const float StarRadius = 9.6f, StoneRing = 13.4f, StoneRadius = 1.05f;
+        public const int StarPoints = 5;
+        // Degrees round from east to the point that faces the road.
+        public static readonly float StarTurn = Mathf.Atan2(Roads[ToHollow].from.z - Hollow.z, Roads[ToHollow].from.x - Hollow.x) * Mathf.Rad2Deg;
+        public static Vector3 StarWay(float point)
+        {
+            float a = (StarTurn + point * 360f / StarPoints) * Mathf.Deg2Rad;
+            return new Vector3(Mathf.Cos(a), 0, Mathf.Sin(a));
+        }
+        public static Vector3 StarTip(int point) => Hollow + StarWay(point) * StarRadius;
+        public static Vector3 SealStone(int gap) => Hollow + StarWay(gap + .5f) * StoneRing;
 
         // Her likeness in stone stands on either side of the mouth of the hollow's road, and is solid.
         public const float WardenRadius = 1.5f;
@@ -71,6 +86,16 @@ namespace BladeTrail
 
         public static bool NearPillar(Vector3 centre, Vector3 p, float body)
         {
+            if (centre == Hollow)
+            {
+                for (int k = 0; k < StarPoints; k++)
+                {
+                    Vector3 stone = SealStone(k);
+                    float dx = p.x - stone.x, dz = p.z - stone.z, gap = StoneRadius + body;
+                    if (dx * dx + dz * dz < gap * gap) return true;
+                }
+                return false;
+            }
             foreach (var spot in Pillars)
             {
                 float dx = p.x - centre.x - spot.x, dz = p.z - centre.z - spot.y, gap = PillarRadius + body;
@@ -96,11 +121,8 @@ namespace BladeTrail
             ValleyWalk.AddCircle(Quarry.x, Quarry.z, MonolithRadius);
             ValleyWalk.AddCircle(Hollow.x, Hollow.z, AltarRadius);
             for (int side = -1; side <= 1; side += 2) { Vector3 at = Warden(side); ValleyWalk.AddCircle(at.x, at.z, WardenRadius); }
-            foreach (var spot in Pillars)
-            {
-                ValleyWalk.AddCircle(Quarry.x + spot.x, Quarry.z + spot.y, PillarRadius);
-                ValleyWalk.AddCircle(Hollow.x + spot.x, Hollow.z + spot.y, PillarRadius * .7f);
-            }
+            foreach (var spot in Pillars) ValleyWalk.AddCircle(Quarry.x + spot.x, Quarry.z + spot.y, PillarRadius);
+            for (int k = 0; k < StarPoints; k++) { Vector3 stone = SealStone(k); ValleyWalk.AddCircle(stone.x, stone.z, StoneRadius * .85f); }
         }
 
         // Which ground a point belongs to, counting the road that leads to it.

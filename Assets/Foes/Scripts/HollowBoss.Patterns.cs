@@ -1,0 +1,309 @@
+using System.Collections;
+using System.Collections.Generic;
+using UnityEngine;
+
+namespace BladeTrail
+{
+    // What the succubus queen does besides throwing charms and striking with the back of her hand.
+    // Three turn the floor of her court against the player: a road of thorns where she points, the star
+    // itself set alight, and fangs of crystal called down out of the sky. Three are her own: edges of wind
+    // thrown off her wings, a dive from the air, and the spell that ends everything, which takes six
+    // seconds to wind and spares only whoever stands in the warded point of the star. Below half her
+    // health there is more of each. Every one of them marks the ground before it lands.
+    public sealed partial class HollowBoss
+    {
+        public const float EdgeRange = 24f, EdgeHalf = 15f, EdgeSpeed = 21f;
+        public const float DiveRadius = 5.2f, FangRadius = 2.7f, WardRadius = 2.7f;
+        public const float DoomCast = 6.4f, SpentFor = 5.5f;
+        readonly List<Vector3> spots = new List<Vector3>(8);
+
+        Vector3 QueenAt => queen.transform.position;
+
+        // Somewhere she can come down and walk away from: off the shrine, inside the rim, clear of the stones.
+        Vector3 OnCourt(Vector3 p)
+        {
+            Vector3 d = Flat(p - centre); float far = d.magnitude;
+            d = far > .01f ? d / far : HuntMap.StarWay(0);
+            p = centre + d * Mathf.Clamp(far, 4.6f, HuntMap.Radius - 4.2f);
+            for (int k = 0; k < HuntMap.StarPoints; k++)
+            {
+                Vector3 stone = HuntMap.SealStone(k), off = Flat(p - stone);
+                if (off.sqrMagnitude < 3.2f * 3.2f) p = stone + (off.sqrMagnitude > .01f ? off.normalized : -d) * 3.2f;
+            }
+            return p;
+        }
+
+        // ---------------------------------------------------------------- the floor: thorns
+
+        // A hand raised and brought down at the player: a road is marked from her feet the way she
+        // points, and a moment later it is a road of thorns for as long as they stand.
+        IEnumerator Thorns()
+        {
+            float t0 = Time.time; var body = queen.Body;
+            int lanes = Raged ? 3 : 1; bool laid = false;
+            Tell("가시밭  ·  붉은 길에서 벗어나세요", 1.9f);
+            Hear("QueenCast", QueenAt + Vector3.up * 4, .9f, 60);
+            while (Time.time - t0 < 1.5f)
+            {
+                float t = Time.time - t0;
+                if (t < .36f) queen.TurnTo(Player, 320);
+                if (body) body.Perform(FoeAct.Point, t);
+                if (!laid && t >= .36f)
+                {
+                    laid = true;
+                    Vector3 aim = Flat(queen.transform.forward).normalized;
+                    for (int i = 0; i < lanes; i++)
+                    {
+                        Vector3 way = Quaternion.Euler(0, (i - (lanes - 1) * .5f) * 32f, 0) * aim;
+                        Lane(QueenAt + way * (1.3f * Size), way, 22f, 2.3f, .95f, Raged ? 5f : 4.4f);
+                    }
+                    Hear("LaneMark", QueenAt + aim * 6, .85f, 50);
+                }
+                yield return null;
+            }
+        }
+
+        // ---------------------------------------------------------------- the floor: the star burns
+
+        // Both arms to the sky: the five lines of the star are marked one after another and then stand
+        // as walls of fire. Whoever is inside the star has to get out between its arms.
+        IEnumerator StarFire()
+        {
+            float t0 = Time.time; var body = queen.Body; bool lit = false;
+            Tell("별의 불길  ·  오망성의 선에서 물러나세요", 2.1f);
+            Hear("QueenCast", QueenAt + Vector3.up * 4, .9f, 60, .88f);
+            while (Time.time - t0 < 2f)
+            {
+                float t = Time.time - t0;
+                queen.TurnTo(Player, 60);
+                if (body) body.Perform(FoeAct.Call, t, Mathf.Clamp01(t - .5f));
+                if (!lit && t >= .45f)
+                {
+                    lit = true;
+                    for (int j = 0; j < 5; j++) Wall(HuntMap.StarTip(Path[j]), HuntMap.StarTip(Path[j + 1]), 1.3f + j * .13f, 5.6f - j * .13f, false);
+                    Hear("LaneMark", centre, .85f, 60, .8f);
+                }
+                yield return null;
+            }
+        }
+
+        // ---------------------------------------------------------------- the floor: fangs of crystal
+
+        // Called down out of the sky: one where the player stands and the rest round them, each on a ring
+        // that fills before it lands.
+        IEnumerator Fangs()
+        {
+            float t0 = Time.time; var body = queen.Body;
+            int waves = Raged ? 2 : 1, thrown = 0;
+            Tell("수정 낙하  ·  붉은 원 밖으로 피하세요", 1.9f);
+            Hear("QueenCast", QueenAt + Vector3.up * 4, .9f, 60, 1.12f);
+            float length = 1f + waves * 1.05f;
+            while (Time.time - t0 < length)
+            {
+                float t = Time.time - t0;
+                queen.TurnTo(Player, 90);
+                if (body) body.Perform(FoeAct.Call, t, .5f + .5f * Mathf.Sin(t * 9));
+                if (thrown < waves && t >= .45f + thrown * 1.05f) { Shower(); thrown++; }
+                yield return null;
+            }
+        }
+
+        void Shower()
+        {
+            Vector3 feet = Player; int count = Raged ? 7 : 6;
+            spots.Clear(); spots.Add(feet);
+            for (int tries = 0; spots.Count < count && tries < 80; tries++)
+            {
+                Vector2 r = Random.insideUnitCircle * 8.5f; Vector3 p = feet + new Vector3(r.x, 0, r.y);
+                float far = Flat(p - centre).magnitude;
+                if (far > HuntMap.Radius - 2.5f || far < 2.8f) continue;
+                bool close = false;
+                foreach (var s in spots) if ((s - p).sqrMagnitude < 3.3f * 3.3f) { close = true; break; }
+                if (!close) spots.Add(p);
+            }
+            for (int i = 0; i < spots.Count; i++) Fang(spots[i], FangRadius, 1.2f + i * .15f);
+            Hear("FangMark", feet + Vector3.up * 2, .75f, 50);
+        }
+
+        // ---------------------------------------------------------------- her own: wing scythes
+
+        // Her wings go wide and high. For each stroke a fan is marked towards the player, the wings are
+        // drawn back and thrown forward, and an edge of red wind runs out along the fan.
+        IEnumerator Scythes()
+        {
+            var body = queen.Body; float t0 = Time.time;
+            int blades = Raged ? 5 : 3; float beat = Raged ? .68f : .84f;
+            Tell("날개 칼날  ·  붉은 부채꼴 밖으로 피하세요", 2.1f);
+            Hear("WingSpread", QueenAt + Vector3.up * 4, .9f, 60);
+            while (Time.time - t0 < .8f)
+            {
+                queen.TurnTo(Player, 220);
+                if (body) body.Perform(FoeAct.Spread, Time.time - t0, 0);
+                yield return null;
+            }
+            for (int i = 0; i < blades; i++)
+            {
+                float b0 = Time.time; Vector3 from = QueenAt;
+                Vector3 way = Towards(from, Flat(queen.transform.forward).normalized);
+                var fan = FanSign(from, way, EdgeRange, EdgeHalf);
+                bool sent = false;
+                while (Time.time - b0 < beat)
+                {
+                    float t = (Time.time - b0) / beat;
+                    queen.TurnTo(from + way, 420);
+                    // Drawn back over most of the beat, thrown forward in a tenth of it, and held there.
+                    float power = t < .62f ? -Mathf.SmoothStep(0, 1, t / .62f) : t < .86f ? Mathf.Lerp(-1, 1, Mathf.Clamp01((t - .62f) / .09f)) : Mathf.Lerp(1, 0, (t - .86f) / .14f);
+                    if (body) body.Perform(FoeAct.Spread, Time.time - t0, power);
+                    if (fan != null) SignLook(fan, Blood, Mathf.Clamp01(t / .64f), 1.1f);
+                    if (!sent && t >= .66f)
+                    {
+                        sent = true; Release(fan); fan = null;
+                        Edge(from, way);
+                        Vector3 chest = from + Vector3.up * (2.2f * Size) + way * 1.5f;
+                        if (fx) fx.WingEdge(chest, way);
+                        Hear("WingEdge", chest, .95f, 70, Random.Range(.94f, 1.06f));
+                        Jolt(from, .22f);
+                    }
+                    yield return null;
+                }
+                if (fan != null) Release(fan);
+            }
+            float e0 = Time.time;
+            while (Time.time - e0 < .45f) { if (body) body.Perform(FoeAct.Spread, Time.time - t0, 0); yield return null; }
+        }
+
+        // ---------------------------------------------------------------- her own: the dive
+
+        // She crouches and takes to the air. A ring on the ground follows the player while she hangs
+        // there, stops, fills, and she comes down into the middle of it.
+        IEnumerator Dive()
+        {
+            var body = queen.Body; int dives = Raged ? 2 : 1;
+            Tell("급강하  ·  붉은 원 밖으로 피하세요", 2.1f);
+            for (int n = 0; n < dives; n++)
+            {
+                float c0 = Time.time;
+                while (Time.time - c0 < .32f) { queen.TurnTo(Player, 200); if (body) body.Perform(FoeAct.Land, .1f); yield return null; }
+                Vector3 start = QueenAt;
+                if (fx) fx.QueenLeap(start);
+                Hear("WingBeat", start + Vector3.up * 3, .95f, 70);
+                const float high = 9.5f, climb = .75f, locking = .62f, plunge = .26f;
+                float hover = n == 0 ? 1.15f : .75f, total = climb + hover + locking, r0 = Time.time;
+                Vector3 mark = OnCourt(Player); var ring = RingSign(mark, DiveRadius);
+                bool told = false;
+                while (Time.time - r0 < total)
+                {
+                    float t = Time.time - r0, up = 1 - Mathf.Pow(1 - Mathf.Clamp01(t / climb), 3);
+                    bool locked = t >= climb + hover;
+                    if (body) body.Lift = high * up + Mathf.Sin(t * 5.2f) * .35f * up;
+                    if (!locked)
+                    {
+                        mark = Vector3.Lerp(mark, OnCourt(Player), 1 - Mathf.Exp(-Time.deltaTime * 7));
+                        if (body) body.Perform(FoeAct.Soar, t);
+                    }
+                    else
+                    {
+                        if (!told) { told = true; Hear("DiveLock", mark + Vector3.up, .8f, 50); }
+                        if (body) body.Perform(FoeAct.Dive, t - climb - hover, 0);
+                    }
+                    // She hangs off to one side of the mark, so the dive comes in on a slant.
+                    Vector3 side = Flat(start - mark); side = side.sqrMagnitude > .25f ? side.normalized : -Flat(queen.transform.forward).normalized;
+                    queen.Glide(mark + side * 7f, 10f); queen.TurnTo(mark, 300);
+                    ring.t.position = mark + Vector3.up * SignLift;
+                    SignLook(ring, Blood, locked ? Mathf.Lerp(.5f, 1, (t - climb - hover) / locking) : .5f * t / (climb + hover), locked ? 1.5f : 1f);
+                    yield return null;
+                }
+                float p0 = Time.time, lift0 = body ? body.Lift : high; Vector3 from = QueenAt, way = Flat(mark - from);
+                while (Time.time - p0 < plunge)
+                {
+                    float k = (Time.time - p0) / plunge, e = k * k;
+                    queen.Place(Vector3.Lerp(from, mark, e), way);
+                    if (body) { body.Lift = lift0 * (1 - e); body.Perform(FoeAct.Dive, 1, k); }
+                    yield return null;
+                }
+                queen.Place(mark, way);
+                if (body) body.Lift = 0;
+                Release(ring);
+                if (fx) fx.DiveSlam(mark, DiveRadius);
+                Hear("DiveSlam", mark, 1f, 90);
+                Jolt(mark, 1f);
+                if (Flat(Player - mark).magnitude <= DiveRadius) Hit(26, mark, 20f, true);
+                float l0 = Time.time, down = n == dives - 1 ? 1.3f : .55f;
+                while (Time.time - l0 < down) { if (body) body.Perform(FoeAct.Land, Time.time - l0); yield return null; }
+            }
+        }
+
+        // ---------------------------------------------------------------- her own: the end of all charm
+
+        // The one that kills. She takes her place in the air over the shrine and the star is drawn again
+        // line by line, a toll of the bell for each; one point of it is warded in pale light. When the
+        // star closes, everyone outside that point dies. It empties her: she comes down and can do
+        // nothing for a while, and is hurt more easily.
+        IEnumerator Doom()
+        {
+            dooms++; Dooming = true;
+            var body = queen.Body;
+            ground.DropCharms();
+            Tell("매혹의 종언  ·  하얗게 빛나는 문양 안으로 피하세요!", DoomCast);
+            Hear("DoomCall", centre + Vector3.up * 5, 1f, 100);
+            int ward = PickWard();
+            WardOn(ward);
+            float t0 = Time.time; const float high = 5.2f;
+            while (Time.time - t0 < 1.2f)
+            {
+                float k = (Time.time - t0) / 1.2f;
+                queen.Glide(centre, 15f); queen.TurnTo(Player, 200);
+                if (body) { body.Lift = high * Mathf.SmoothStep(0, 1, k); body.Perform(FoeAct.Soar, k); }
+                yield return null;
+            }
+            queen.Place(centre, Towards(centre, Flat(queen.transform.forward).normalized));
+            float c0 = Time.time; int tolled = 0; bool closed = false;
+            while (Time.time - c0 < DoomCast)
+            {
+                float c = Time.time - c0, p = c / DoomCast;
+                queen.TurnTo(Player, 50);
+                if (body) { body.Lift = high + Mathf.Sin(c * 1.7f) * .25f; body.Perform(FoeAct.Reign, c, p); }
+                while (tolled < 5 && c >= .3f + tolled * 1.02f)
+                {
+                    DoomLine(tolled);
+                    Hear("DoomToll", centre + Vector3.up * 2, 1f, 100, 1 + tolled * .07f);
+                    Jolt(centre, .2f + .06f * tolled);
+                    tolled++;
+                }
+                if (!closed && c >= DoomCast - .95f) { closed = true; doomRingAt = Time.time; Hear("DoomRise", centre + Vector3.up * 2, 1f, 100); }
+                sealWant = 2 + 3 * p;
+                yield return null;
+            }
+            Vector3 safe = HuntMap.StarTip(ward);
+            bool spared = Flat(Player - safe).magnitude <= WardRadius;
+            if (fx) fx.DoomBurst(centre, HuntMap.Radius + 3, safe, WardRadius);
+            Hear("DoomBurst", centre + Vector3.up * 2, 1f, 140);
+            Jolt(centre, 1f);
+            ClearDoom(); WardOff(); sealWant = Raged ? 2.3f : 1.7f; Dooming = false;
+            if (!spared) { Hit(99999, centre, 0, false); if (!ground.Running) yield break; }
+            else Tell("종언을 버텨냈습니다  ·  여왕이 탈진했습니다  ·  지금이 기회!", 3.6f);
+            Vector3 spot = centre + Towards(centre, HuntMap.StarWay(0)) * 6.5f; float d0 = Time.time;
+            while (Time.time - d0 < 1.2f)
+            {
+                float k = (Time.time - d0) / 1.2f;
+                queen.Glide(spot, 8f);
+                if (body) { body.Lift = high * (1 - Mathf.SmoothStep(0, 1, k)); body.Perform(FoeAct.Spent, k); }
+                yield return null;
+            }
+            if (body) body.Lift = 0;
+            queen.Frail = 1.5f;
+            float s0 = Time.time;
+            while (Time.time - s0 < SpentFor) { if (body) body.Perform(FoeAct.Spent, Time.time - s0); yield return null; }
+            queen.Frail = 1;
+        }
+
+        // The warded point is never the one the player is nearest to, nor the one furthest from them.
+        int PickWard()
+        {
+            Vector3 feet = Player;
+            var order = new List<int> { 0, 1, 2, 3, 4 };
+            order.Sort((a, b) => Flat(feet - HuntMap.StarTip(a)).sqrMagnitude.CompareTo(Flat(feet - HuntMap.StarTip(b)).sqrMagnitude));
+            return order[Random.Range(1, 4)];
+        }
+    }
+}

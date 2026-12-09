@@ -579,9 +579,10 @@ namespace BladeTrail
                 HuntMap.InMeadow(Feet)?"초보 사냥터  ·  슬라임 들판":
                 Nave>86?"별의 전당":Nave>70?"남쪽 성문":HuntMap.OnGateRoad(Feet)?"남쪽 순례길":Feet.z<17?"길잡이 캠프":
                 (Feet-new Vector3(-19,0,43)).sqrMagnitude<80?"서쪽 성소":(Feet-new Vector3(19,0,43)).sqrMagnitude<88?"동쪽 물레방아":"세 갈래 길";
-            bool live=game.InField && targetSlime && targetSlime.Alive;
-            string enemy=live?(targetSlime.Kind==SlimeKind.Golem?"바위 골렘":targetSlime.Kind==SlimeKind.Succubus?"서큐버스":
-                targetSlime.Kind==SlimeKind.Splitter?"분열 슬라임":targetSlime.Kind==SlimeKind.Fragment?"분열체":"기본 슬라임"):
+            var barFoe=BarFoe;
+            bool live=game.InField && barFoe && barFoe.Alive;
+            string enemy=live?(barFoe.Kind==SlimeKind.Golem?"바위 골렘":barFoe.Kind==SlimeKind.Succubus?(barFoe.Boss?(court.Raged?"분노한 서큐버스 여왕":"서큐버스 여왕"):"서큐버스"):
+                barFoe.Kind==SlimeKind.Splitter?"분열 슬라임":barFoe.Kind==SlimeKind.Fragment?"분열체":"기본 슬라임"):
                 game.Area==Zone.Guardian?(game.Life<=72?"분노한 수문장":"수문장"):"";
             bool archer=Archer;
             string help=archer?(vr?(rig.Held && rig.Bow && !rig.LeftHeld?"왼손을 어깨 뒤로 뻗어 화살 꺼내기   ·   손잡이를 쥐면 왼손으로 옮겨 잡기":"반대 손을 어깨 뒤로 뻗어 화살 꺼내기   ·   시위에 걸고 당겨 놓기   ·   A 도약"):"좌클릭 누른 채 당기기   ·   놓아서 발사   ·   Space 도약   ·   H 체력 / G 마력 포션"):
@@ -613,7 +614,7 @@ namespace BladeTrail
             }
             else if(game.Fighting && (archer ? (game.InField ? !targetSlime : Nave<87) : !InRange || !Looking))
             {
-                goal=game.InField?(HuntMap.InQuarry(Feet)?"골렘을 바라보세요  ·  느리지만 한 방이 큽니다":HuntMap.InHollow(Feet)?"서큐버스의 매혹 구슬을 피하세요":
+                goal=game.InField?(HuntMap.InQuarry(Feet)?"골렘을 바라보세요  ·  느리지만 한 방이 큽니다":HuntMap.InHollow(Feet)?(SealLack()!=null?"잠든 봉인  ·  정화의 활이 있어야 깨어납니다":"바닥의 오망성을 밟아 여왕을 불러내세요"):
                     HuntMap.InMeadow(Feet)?"슬라임을 모두 잡으면 남쪽 성문의 봉인이 풀립니다":
                     "초보 "+Bearing(Meadow)+"  ·  중수 "+Bearing(HuntMap.Door(HuntMap.ToQuarry,HuntMap.Quarry))+"  ·  고수 "+Bearing(HuntMap.Door(HuntMap.ToHollow,HuntMap.Hollow))):
                     Nave<87?"전당으로 복귀  ·  "+Bearing(stops[2].position):"수문장  ·  "+Bearing(idleBoss);
@@ -642,6 +643,8 @@ namespace BladeTrail
                 }
                 else goal="수문장의 다음 예고를 기다리세요";
             }
+            // The queen's court says what it wants of the player for as long as they are in it.
+            if(rig.Held && game.Next<0 && CourtGoal.Length>0)goal=CourtGoal;
             if(offerGoal!=null && !game.Finished){goal=offerGoal;help=offerHelp;}
             // Over a PC link the headset only runs the session while it is worn.
             if(vr && !XRSettings.isDeviceActive && !game.Finished)goal="헤드셋을 착용하면 VR이 시작됩니다";
@@ -660,7 +663,7 @@ namespace BladeTrail
 #endif
             hud.ShowChoice(!game.Chosen && !game.Finished && bow,bow,developerHint);
             hud.ShowOffer(offerGoal!=null && offerTitle!=null && !game.Finished,offerTitle,offerCost,offerBody,offerHow,offerCan);
-            hud.ShowPurse(game.Gold,game.Mana,!game.Finished,game.Cores,game.Gems,Archer?game.Arrows:-1);
+            hud.ShowPurse(game.Gold,game.Mana,!game.Finished,game.Cores,game.Gems,Archer?game.Arrows:-1,game.Jelly);
             hud.ShowBuffs(MightLeft,SwiftLeft,WarriorRun.ElixirSeconds);
             hud.ShowMap(mapShown && game.Chosen && !game.Finished,Feet,Facing.eulerAngles.y,game.Scrolls);
             hud.MaxHp=game.MaxHp;hud.ManaPotions=game.ManaFlasks;
@@ -668,7 +671,7 @@ namespace BladeTrail
             ShowSkills();
             hud.ShowField(field,game.Finished);
             if(field.Running && field.SpawnIssue!=null)goal=field.SpawnIssue;
-            hud.Show(chapter,goal,help,game.Hp,live?targetSlime.Health:game.Life,live?targetSlime.Maximum:game.Maximum,enemy,charge,game.Flasks,
+            hud.Show(chapter,goal,help,game.Hp,live?barFoe.Health:game.Life,live?barFoe.Maximum:game.Maximum,enemy,charge,game.Flasks,
                 Now<notifyUntil?message:"",game.Finished,game.Area==Zone.Won,(endTime>0?endTime:Now)-startedAt);
         }
     }

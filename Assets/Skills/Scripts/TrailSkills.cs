@@ -4,49 +4,76 @@ using UnityEngine.Rendering;
 
 namespace BladeTrail
 {
-    // The three skills as the world sees them: where the light goes, when it lands, and who is under it.
+    // The four skills as the world sees them: where the light goes, when it lands, and who is under it.
     // Costs and cooldowns live in WarriorRun; this only flies the effects and reports the hits.
-    public sealed class TrailSkills : MonoBehaviour
+    // The archer's skills are real arrows and live in TrailSkills.Archer.cs.
+    public sealed partial class TrailSkills : MonoBehaviour
     {
         public const float WaveSpeed = 26f, WaveRange = 20f, WaveWidth = 1.6f;
+        // The warrior's ultimate is the same blade, far bigger, and it breaks the guardian.
+        public const float GreatSpeed = 30f, GreatRange = 26f, GreatWidth = 3.4f, GreatSize = 2.4f;
         public const float NovaRadius = 6.5f;
         public const float MeteorRadius = 4.8f, MeteorFall = 1.05f;
 
         // Damage goes back to the walker: a slime and the power, or the power against the guardian.
         public System.Func<FieldSlime, int, bool> HitSlime;
         public System.Func<int, int> HitGuardian;
+        // The ultimates' blow on the guardian: whole through armour, and it breaks its stance.
+        public System.Func<int, int> Sunder;
         public System.Func<Transform> Guardian;
         public System.Action<string, Vector3> Sound;
+        // A placed sound with its own loudness, reach and pitch, so the archer's blasts carry across the field.
+        public System.Action<string, Vector3, float, float, float> Loud;
+        readonly Dictionary<string, float> heard = new Dictionary<string, float>();
+        // A blow felt through the archer's view: where it went off and how hard, 0..1.
+        public System.Action<Vector3, float> Shake;
+        void Jolt(Vector3 at, float amount) { if (Shake != null) Shake(at, amount); }
+        // The archer's sounds. The same one twice in a breath (a fan of shafts going off together) is heard
+        // once, and each is pitched a little apart so a run of them does not sound copied.
+        void Hear(string key, Vector3 at, float volume, float reach) { Hear(key, at, volume, reach, Random.Range(.94f, 1.06f)); }
+        void Hear(string key, Vector3 at, float volume, float reach, float pitch)
+        {
+            float now = Time.unscaledTime;
+            if (heard.TryGetValue(key, out float last) && now - last < .07f) return;
+            heard[key] = now;
+            if (Loud != null) Loud(key, at, volume, reach, pitch);
+            else if (Sound != null) Sound(key, at);
+        }
         IReadOnlyList<FieldSlime> actors;
 
         sealed class Piece
         {
             public Transform t; public MeshRenderer r; public Mesh mesh;
-            public float start, life, fade = 1.5f, gravity, soft = 1;
+            public float start, life, fade = 1.5f, gravity, soft = 1, puff;
+            // A shell of light bright only at its outline (glow), or a solid lump shaded face by face (dust).
+            public float rim, lit;
             public Vector3 from, to, velocity, spin; public Color colour;
             public bool busy;
+            // Turned to face the way it flies every frame, so a stretched spark streaks along its path.
+            public bool align;
+            // Drawn in to the head of the arrow on the string wherever it is now (gatherTo), or to a spot
+            // on something that moves (`spot` in the space of `onto`), so as to get there by the end of
+            // its life, `stop` short of it.
+            public bool home; public float stop; public Transform onto; public Vector3 spot;
         }
-        readonly List<Piece> pieces = new List<Piece>(160);
+        readonly List<Piece> pieces = new List<Piece>(160); int seek;
         Material glow; MaterialPropertyBlock block;
-        Mesh ring, thinRing, disc, crescent, beam, orb, shard, arrow;
-        // The archer's skills are arrows, each with its own colours: green wind, violet frost, sunset gold.
-        static readonly Color Leaf = new Color(.3f, 1f, .45f, 1), Lime = new Color(.85f, 1f, .5f, 1);
-        static readonly Color Violet = new Color(.66f, .45f, 1f, 1), Frost = new Color(.5f, .88f, 1f, 1);
-        static readonly Color Sun = new Color(1f, .8f, .28f, 1), Rose = new Color(1f, .42f, .6f, 1);
-        static readonly float[] RainTicks = { .78f, 1.12f, 1.46f };
+        Mesh ring, thinRing, disc, crescent, beam, orb, shard;
         bool waveArcher; Color novaColour = Color.cyan;
-        int rainTick = 3; float rainStart; Vector3 rainPos; int rainPower;
         Light flash; float flashStart, flashLife, flashPeak;
-        static readonly int Tint = Shader.PropertyToID("_Color"), Soft = Shader.PropertyToID("_Soft");
+        static readonly int Tint = Shader.PropertyToID("_Color"), Soft = Shader.PropertyToID("_Soft"), PuffId = Shader.PropertyToID("_Puff"),
+            RimId = Shader.PropertyToID("_Rim"), LitId = Shader.PropertyToID("_Lit");
 
         // One of each can be in the air at a time; the cooldowns are longer than the flights.
-        bool waving; Vector3 wavePos, waveDir; float waveGone, waveTrail; int wavePower; Color waveColour;
+        bool waving; Vector3 wavePos, waveDir; float waveGone, waveTrail, waveSpeed = WaveSpeed; int wavePower; Color waveColour;
+        bool waveGreat; float waveRange = WaveRange, waveWidth = WaveWidth, waveSize = 1;
         readonly HashSet<FieldSlime> waveHit = new HashSet<FieldSlime>(); bool waveHitGuardian;
         Transform waveBlade, waveCross;
         float novaAt = -1; Vector3 novaPos; int novaPower;
         float meteorAt = -1, meteorCast; Vector3 meteorPos, meteorFrom; int meteorPower; Transform meteorHead; float meteorTrail;
 
-        public void Build(IReadOnlyList<FieldSlime> pool)
+        // The arrow is the bow's own, copied for every shaft a skill looses.
+        public void Build(IReadOnlyList<FieldSlime> pool, GameObject arrowModel = null)
         {
             actors = pool;
             block = new MaterialPropertyBlock();
@@ -59,7 +86,8 @@ namespace BladeTrail
             crescent = Crescent();
             beam = Beam();
             shard = Shard();
-            arrow = Arrow();
+            PrepareArrows(arrowModel, shader);
+            PrepareBlaze(shader);
             var ball = GameObject.CreatePrimitive(PrimitiveType.Sphere);
             orb = ball.GetComponent<MeshFilter>().sharedMesh;
             Destroy(ball);
@@ -84,7 +112,7 @@ namespace BladeTrail
 
         void Paint(Transform t, Color c, float soft = 1)
         {
-            block.SetColor(Tint, c); block.SetFloat(Soft, soft);
+            block.SetColor(Tint, c); block.SetFloat(Soft, soft); block.SetFloat(RimId, 0); block.SetFloat(LitId, 0);
             t.GetComponent<MeshRenderer>().SetPropertyBlock(block);
         }
 
@@ -147,45 +175,6 @@ namespace BladeTrail
             return mesh;
         }
 
-        // An arrow of light: two crossed silhouettes, tail at the origin, tip one unit along +Z.
-        static Mesh Arrow()
-        {
-            var v = new List<Vector3>(); var uv = new List<Vector2>(); var tris = new List<int>();
-            for (int plane = 0; plane < 2; plane++)
-            {
-                Vector3 side = plane == 0 ? Vector3.right : Vector3.up, z = Vector3.forward;
-                System.Action<Vector3, Vector3, Vector3> tri = (a, b, c) =>
-                {
-                    int k = v.Count; v.Add(a); v.Add(b); v.Add(c);
-                    for (int i = 0; i < 3; i++) uv.Add(new Vector2(0, .5f));
-                    tris.Add(k); tris.Add(k + 1); tris.Add(k + 2);
-                };
-                // Shaft.
-                tri(-side * .014f, side * .014f, side * .014f + z * .8f); tri(-side * .014f, side * .014f + z * .8f, -side * .014f + z * .8f);
-                // Head, with swept-back barbs.
-                tri(-side * .075f + z * .72f, z * .8f, z); tri(side * .075f + z * .72f, z, z * .8f);
-                // Fletching.
-                for (int s = -1; s <= 1; s += 2)
-                {
-                    tri(side * (.014f * s), side * (.07f * s) - z * .04f, side * (.07f * s) + z * .12f);
-                    tri(side * (.014f * s), side * (.07f * s) + z * .12f, side * (.014f * s) + z * .2f);
-                }
-            }
-            var mesh = new Mesh { name = "Skill | arrow" };
-            mesh.SetVertices(v); mesh.SetUVs(0, uv); mesh.SetTriangles(tris, 0); mesh.RecalculateBounds();
-            return mesh;
-        }
-
-        // One arrow in flight with its streak of light behind it.
-        void Shot(Vector3 at, Vector3 dir, float speed, float size, Color colour, Color tail, float life, float delay = 0)
-        {
-            var p = Emit(arrow, at, Quaternion.LookRotation(dir), Vector3.one * size, Vector3.one * size, colour, life, delay);
-            p.velocity = dir * speed; p.fade = .3f;
-            var streak = new Vector3(size * .2f, size * 2.6f, size * .2f);
-            var t = Emit(beam, at + dir * size * .5f, Quaternion.FromToRotation(Vector3.up, -dir), streak, streak, tail, life, delay);
-            t.velocity = dir * speed; t.fade = .5f;
-        }
-
         static Mesh Shard()
         {
             var p = new[] { Vector3.up * .5f, Vector3.down * .5f, Vector3.left * .5f, Vector3.forward * .5f, Vector3.right * .5f, Vector3.back * .5f };
@@ -193,7 +182,8 @@ namespace BladeTrail
             var v = new Vector3[t.Length]; var uv = new Vector2[t.Length]; var tris = new int[t.Length];
             for (int i = 0; i < t.Length; i++) { v[i] = p[t[i]]; uv[i] = new Vector2(0, .5f); tris[i] = i; }
             var mesh = new Mesh { name = "Skill | shard", vertices = v, uv = uv, triangles = tris };
-            mesh.RecalculateBounds();
+            // Flat faces, so a rock is shaded facet by facet; nothing else reads them.
+            mesh.RecalculateNormals(); mesh.RecalculateBounds();
             return mesh;
         }
 
@@ -201,8 +191,13 @@ namespace BladeTrail
 
         Piece Emit(Mesh mesh, Vector3 at, Quaternion facing, Vector3 from, Vector3 to, Color colour, float life, float delay = 0)
         {
+            // The search for an idle piece starts past the last one taken: a volley asks for hundreds.
             Piece p = null;
-            foreach (var old in pieces) if (!old.busy) { p = old; break; }
+            for (int k = 0, n = pieces.Count; k < n; k++)
+            {
+                var old = pieces[(seek + k) % n];
+                if (!old.busy) { p = old; seek = (seek + k + 1) % n; break; }
+            }
             if (p == null)
             {
                 var go = new GameObject("Skill • light");
@@ -214,9 +209,11 @@ namespace BladeTrail
                 pieces.Add(p);
             }
             if (p.mesh != mesh) { p.t.GetComponent<MeshFilter>().sharedMesh = mesh; p.mesh = mesh; }
+            if (p.r.sharedMaterial != glow) p.r.sharedMaterial = glow;
+            p.puff = 0;
             p.busy = true; p.start = Time.time + delay; p.life = Mathf.Max(.01f, life);
-            p.from = from; p.to = to; p.colour = colour; p.velocity = Vector3.zero; p.spin = Vector3.zero;
-            p.fade = 1.5f; p.gravity = 0; p.soft = 1;
+            p.from = from; p.to = to; p.colour = colour; p.velocity = Vector3.zero; p.spin = Vector3.zero; p.align = false; p.home = false; p.onto = null;
+            p.fade = 1.5f; p.gravity = 0; p.soft = 1; p.rim = 0; p.lit = 0;
             p.t.SetPositionAndRotation(at, facing); p.t.localScale = from;
             p.t.gameObject.SetActive(delay <= 0);
             if (delay <= 0) Tone(p, 0);
@@ -226,7 +223,7 @@ namespace BladeTrail
         void Tone(Piece p, float progress)
         {
             var c = p.colour; c.a *= Mathf.Pow(1 - progress, p.fade);
-            block.SetColor(Tint, c); block.SetFloat(Soft, p.soft);
+            block.SetColor(Tint, c); block.SetFloat(Soft, p.soft); block.SetFloat(PuffId, p.puff); block.SetFloat(RimId, p.rim); block.SetFloat(LitId, p.lit);
             p.r.SetPropertyBlock(block);
         }
 
@@ -266,26 +263,10 @@ namespace BladeTrail
         {
             dir.y = 0; dir = dir.sqrMagnitude < .001f ? Vector3.forward : dir.normalized;
             waving = true; wavePos = feet + Vector3.up * 1.05f + dir * .9f; waveDir = dir; waveGone = 0; waveTrail = 0;
-            wavePower = power; waveColour = archer ? Leaf : Theme(archer); waveHit.Clear(); waveHitGuardian = false;
+            wavePower = power; waveColour = Theme(archer); waveHit.Clear(); waveHitGuardian = false;
             var facing = Quaternion.LookRotation(dir);
-            waveArcher = archer;
-            waveBlade.GetComponent<MeshFilter>().sharedMesh = archer ? arrow : crescent;
-            waveCross.GetComponent<MeshFilter>().sharedMesh = archer ? thinRing : crescent;
-            if (archer)
-            {
-                // A great arrow loosed from the bow, wrapped in wind.
-                wavePos = feet + Vector3.up * 1.35f + dir * .6f;
-                waveBlade.gameObject.SetActive(true); waveCross.gameObject.SetActive(true);
-                waveBlade.localScale = Vector3.one * 3.4f; waveCross.localScale = Vector3.one * .9f;
-                Paint(waveBlade, new Color(.95f, 1f, .8f, 1)); Paint(waveCross, Lime, .8f);
-                for (int i = 0; i < 3; i++)
-                    Emit(i == 1 ? ring : thinRing, wavePos + dir * i * .5f, facing * Quaternion.Euler(90, 0, 0), Vector3.one * .3f, Vector3.one * (2.6f - i * .6f), i == 1 ? Lime : Leaf, .4f, i * .05f);
-                for (int i = -1; i <= 1; i += 2)
-                    Shot(wavePos, (dir + Vector3.Cross(Vector3.up, dir) * i * .07f).normalized, WaveSpeed * .9f, 1.3f, Lime, Leaf, .45f, .06f);
-                Shards(wavePos, Leaf, Lime, 10, 5f, .05f, .5f);
-                Glow(wavePos, Leaf, 4.5f, 9f, .5f);
-                return;
-            }
+            waveArcher = false; waveSpeed = WaveSpeed;
+            waveGreat = false; waveRange = WaveRange; waveWidth = WaveWidth; waveSize = 1;
             waveBlade.gameObject.SetActive(true); waveCross.gameObject.SetActive(true);
             waveBlade.localScale = new Vector3(2.5f, 1, 1.9f); waveCross.localScale = new Vector3(2.1f, 1, 1.6f);
             Paint(waveBlade, Pale(archer), .7f); Paint(waveCross, waveColour, .8f);
@@ -295,10 +276,31 @@ namespace BladeTrail
             Glow(wavePos, waveColour, 4.5f, 9f, .5f);
         }
 
+        // The warrior's ultimate: a blade of white gold more than twice the size of the star blade,
+        // let go from a cross of light on the ground. It cuts through everything in a wide lane and,
+        // meeting the guardian, breaks it open.
+        public void Judgement(Vector3 feet, Vector3 dir, int power)
+        {
+            Wave(feet, dir, power, false);
+            waveGreat = true; waveSpeed = GreatSpeed; waveRange = GreatRange; waveWidth = GreatWidth; waveSize = GreatSize;
+            waveColour = new Color(1f, .86f, .5f, 1);
+            wavePos = feet + Vector3.up * 1.6f + waveDir * 1.2f;
+            var facing = Quaternion.LookRotation(waveDir);
+            waveBlade.localScale = new Vector3(2.5f, 1, 1.9f) * GreatSize; waveCross.localScale = new Vector3(2.1f, 1, 1.6f) * GreatSize;
+            Paint(waveBlade, new Color(1f, .98f, .9f, 1), .65f); Paint(waveCross, waveColour, .8f);
+            // Two swings crossed, the cross burnt into the ground under them and a pillar of light.
+            Emit(crescent, wavePos - waveDir * .5f, facing * Quaternion.Euler(0, 0, 28), new Vector3(2f, 1, 2f), new Vector3(8f, 1, 5f), waveColour, .4f);
+            Emit(crescent, wavePos - waveDir * .4f, facing * Quaternion.Euler(0, 0, -28), new Vector3(2f, 1, 2f), new Vector3(8f, 1, 5f), Color.white, .36f);
+            Emit(ring, feet + Vector3.up * .05f, Quaternion.identity, Vector3.one * .6f, Vector3.one * 8f, waveColour, .55f);
+            Emit(thinRing, feet + Vector3.up * .07f, Quaternion.identity, Vector3.one * .4f, Vector3.one * 11f, Color.white, .7f);
+            Emit(beam, feet, Quaternion.identity, new Vector3(1.6f, 9f, 1.6f), new Vector3(.2f, 14f, .2f), waveColour, .5f);
+            Shards(wavePos, waveColour, Color.white, 18, 7f, .08f, .6f);
+            Glow(wavePos, waveColour, 8f, 16f, .7f);
+        }
+
         // A ring of force around the caster.
         public void Nova(Vector3 feet, int power, bool archer)
         {
-            if (archer) { Volley(feet, power); return; }
             Color main = Theme(archer), pale = Pale(archer);
             novaAt = Time.time + .12f; novaPos = feet; novaPower = power; novaColour = main;
             Vector3 low = feet + Vector3.up * .08f, mid = feet + Vector3.up * 1.0f;
@@ -321,72 +323,6 @@ namespace BladeTrail
             Emit(orb, mid, Quaternion.identity, Vector3.one * .5f, Vector3.one * 3.2f, new Color(main.r, main.g, main.b, .4f), .26f).soft = 1.8f;
             Shards(mid, main, pale, 20, 9f, .08f, .7f);
             Glow(mid, main, 6f, 14f, .6f);
-        }
-
-        // The archer's ring: two flights of arrows loosed in every direction at once.
-        void Volley(Vector3 feet, int power)
-        {
-            novaAt = Time.time + .14f; novaPos = feet; novaPower = power; novaColour = Violet;
-            Vector3 low = feet + Vector3.up * .08f, mid = feet + Vector3.up * 1.25f;
-            float speed = NovaRadius / .3f;
-            for (int i = 0; i < 28; i++)
-            {
-                float a = i * Mathf.PI * 2 / 28; bool second = i % 2 == 1;
-                var dir = new Vector3(Mathf.Cos(a), second ? .06f : -.03f, Mathf.Sin(a)).normalized;
-                Shot(mid + dir * .5f, dir, speed, second ? 1f : 1.25f, second ? Frost : new Color(.92f, .85f, 1f, 1), second ? Frost : Violet, .3f, second ? .08f : 0);
-                // Where each one ends, a small bloom of frost.
-                var end = mid + dir * (NovaRadius + .4f);
-                Emit(thinRing, end, Quaternion.LookRotation(dir) * Quaternion.Euler(90, 0, 0), Vector3.one * .1f, Vector3.one * (second ? .7f : 1f), second ? Frost : Violet, .32f, (second ? .08f : 0) + .28f);
-            }
-            Emit(thinRing, low, Quaternion.identity, Vector3.one * .5f, Vector3.one * NovaRadius, Violet, .5f);
-            Emit(ring, low, Quaternion.identity, Vector3.one * .4f, Vector3.one * NovaRadius * 1.06f, Frost, .6f, .08f);
-            Emit(disc, low, Quaternion.identity, Vector3.one * .5f, Vector3.one * NovaRadius * .9f, new Color(Violet.r, Violet.g, Violet.b, .35f), .45f);
-            // The bow's release: rings turning round the archer.
-            for (int i = 0; i < 3; i++)
-            {
-                var p = Emit(thinRing, mid, Quaternion.Euler(60 * i + 30, 40 * i, 0), Vector3.one * .4f, Vector3.one * 1.7f, i == 1 ? Frost : Violet, .45f);
-                p.spin = new Vector3(0, 0, 500); p.fade = 1f;
-            }
-            Shards(mid, Violet, Frost, 16, 7f, .06f, .6f);
-            Glow(mid, Violet, 6f, 14f, .6f);
-        }
-
-        // Arrows sent up come down as rain on a marked place, over about a second, in three waves.
-        public void Rain(Vector3 target, Vector3 from, int power)
-        {
-            target.y = from.y;
-            float R = MeteorRadius;
-            rainPos = target; rainPower = power; rainTick = 0; rainStart = Time.time;
-            Vector3 toward = target - from; toward.y = 0;
-            toward = toward.sqrMagnitude < .01f ? Vector3.forward : toward.normalized;
-            Vector3 low = target + Vector3.up * .07f;
-            // The volley leaves the bow.
-            for (int i = 0; i < 6; i++)
-            {
-                var up = (Vector3.up + toward * .22f + Vector3.Cross(Vector3.up, toward) * (i - 2.5f) * .05f).normalized;
-                Shot(from + Vector3.up * 1.4f + toward * .4f, up, 48f, 1.2f, Sun, Rose, .4f, i * .035f);
-            }
-            Emit(thinRing, from + Vector3.up * 1.4f, Quaternion.identity, Vector3.one * .3f, Vector3.one * 1.8f, Sun, .35f);
-            // The mark on the ground.
-            Emit(thinRing, low, Quaternion.identity, Vector3.one * R, Vector3.one * R, Rose, 1.7f).fade = .3f;
-            Emit(ring, low, Quaternion.identity, Vector3.one * R * 1.5f, Vector3.one * R, Sun, .55f).fade = .3f;
-            Emit(disc, low, Quaternion.identity, Vector3.one * .3f, Vector3.one * R, new Color(Rose.r, Rose.g, Rose.b, .32f), 1.7f).fade = .4f;
-            // The rain itself, slanting in from behind the archer.
-            Vector3 dir = (Vector3.down + toward * .24f).normalized;
-            const float speed = 70f, fall = .26f;
-            for (int i = 0; i < 42; i++)
-            {
-                Vector2 c = Random.insideUnitCircle * R * .95f;
-                Vector3 ground = target + new Vector3(c.x, 0, c.y);
-                float delay = .4f + i / 42f * .9f, landed = delay + fall;
-                Color head = i % 3 == 0 ? new Color(1f, .97f, .85f, 1) : Sun, tail = i % 2 == 0 ? Rose : Sun;
-                Shot(ground - dir * speed * fall, dir, speed, 1.5f, head, tail, fall, delay);
-                Emit(ring, ground + Vector3.up * .05f, Quaternion.identity, Vector3.one * .1f, Vector3.one * 1.1f, tail, .32f, landed);
-                Emit(beam, ground, Quaternion.identity, new Vector3(.3f, .2f, .3f), new Vector3(.04f, 2.4f, .04f), new Color(1f, .95f, .8f, 1), .26f, landed);
-                // It stays standing in the ground for a moment.
-                Emit(arrow, ground - dir * 1.15f, Quaternion.LookRotation(dir), Vector3.one * 1.2f, Vector3.one * 1.2f, new Color(Sun.r, Sun.g, Sun.b, .85f), .75f, landed).fade = 1.2f;
-            }
-            if (Sound != null) Sound("Arrow", from);
         }
 
         // A star called down on a place. The ground is marked first; the blow lands MeteorFall seconds later.
@@ -433,6 +369,7 @@ namespace BladeTrail
             Area(meteorPos, MeteorRadius, meteorPower, fire);
         }
 
+        // An arrow's hit is a thud of dust and splinters; a spell's is a burst of its light.
         void Area(Vector3 centre, float radius, int power, Color colour)
         {
             if (actors != null && HitSlime != null)
@@ -450,37 +387,42 @@ namespace BladeTrail
             if (g && g.gameObject.activeInHierarchy && HitGuardian != null)
             {
                 Vector3 d = g.position - centre; d.y = 0;
-                if (d.sqrMagnitude <= (radius + 1.1f) * (radius + 1.1f) && HitGuardian(power) > 0) Bite(g.position + Vector3.up * 1.35f, colour);
+                if (d.sqrMagnitude <= (radius + 1.1f) * (radius + 1.1f) && HitGuardian(power) > 0)
+                {
+                    Bite(g.position + Vector3.up * 1.35f, colour);
+                }
             }
         }
 
-        // A column of gold round the player when a level is gained.
+        // A column of gold round the player when a level is gained. It stands round them, never on them:
+        // the rings rise only to the waist and the light stands in a circle out of arm's reach, so none of
+        // it passes over the eyes. (A beam stood up through the player once whited the whole view out.)
         public void LevelUp(Vector3 feet)
         {
             Color gold = new Color(1f, .86f, .35f, 1), pale = new Color(1f, 1f, .8f, 1);
             Vector3 low = feet + Vector3.up * .06f;
             for (int i = 0; i < 4; i++)
             {
-                var p = Emit(i % 2 == 0 ? ring : thinRing, low, Quaternion.identity, Vector3.one * 1.6f, Vector3.one * (.9f + i * .15f), i % 2 == 0 ? gold : pale, 1.1f, i * .14f);
-                p.velocity = Vector3.up * 2.6f; p.fade = 1f;
+                var p = Emit(i % 2 == 0 ? ring : thinRing, low, Quaternion.identity, Vector3.one * 2.5f, Vector3.one * (2.1f + i * .3f), Alpha(i % 2 == 0 ? gold : pale, .6f), .9f, i * .14f);
+                p.velocity = Vector3.up * 1.1f; p.fade = 1.2f;
             }
-            Emit(beam, low, Quaternion.identity, new Vector3(2.2f, .5f, 2.2f), new Vector3(.5f, 9f, .5f), gold, 1f).fade = 1f;
             Emit(ring, low, Quaternion.identity, Vector3.one * .4f, Vector3.one * 4f, pale, .7f);
             for (int i = 0; i < 10; i++)
             {
                 float a = i * Mathf.PI / 5;
-                Emit(beam, feet + new Vector3(Mathf.Cos(a), 0, Mathf.Sin(a)) * 1.3f, Quaternion.identity, new Vector3(.2f, .2f, .2f), new Vector3(.35f, 3.5f, .35f), i % 2 == 0 ? gold : pale, .8f, .1f + i * .04f).fade = 1.2f;
+                Emit(beam, feet + new Vector3(Mathf.Cos(a), 0, Mathf.Sin(a)) * 2f, Quaternion.identity, new Vector3(.2f, .2f, .2f), new Vector3(.3f, 4.5f, .3f), Alpha(i % 2 == 0 ? gold : pale, .65f), .85f, .1f + i * .04f).fade = 1.2f;
             }
-            Shards(feet + Vector3.up * 1.2f, gold, pale, 18, 6f, .06f, .9f);
-            Glow(feet + Vector3.up, gold, 5f, 10f, .9f);
+            Shards(feet + Vector3.up * .4f, gold, pale, 18, 5f, .06f, .9f);
+            Glow(feet + Vector3.up * .5f, gold, 2.4f, 7f, .8f);
         }
 
         public void Clear()
         {
-            waving = false; novaAt = meteorAt = -1; rainTick = RainTicks.Length;
+            waving = false; novaAt = meteorAt = -1;
             if (waveBlade) { waveBlade.gameObject.SetActive(false); waveCross.gameObject.SetActive(false); meteorHead.gameObject.SetActive(false); }
             foreach (var p in pieces) { p.busy = false; if (p.t) p.t.gameObject.SetActive(false); }
             if (flash) flash.enabled = false;
+            ClearArrows();
         }
 
         // ---------------------------------------------------------------- frame
@@ -488,17 +430,10 @@ namespace BladeTrail
         void Update()
         {
             float now = Time.time, dt = Time.deltaTime;
+            FindView();
             if (waving) Fly(dt);
+            Arrows(now, dt);
             if (novaAt >= 0 && now >= novaAt) { novaAt = -1; if (Sound != null) Sound("Perfect", novaPos); Area(novaPos, NovaRadius, novaPower, novaColour); }
-            if (rainTick < RainTicks.Length && now >= rainStart + RainTicks[rainTick])
-            {
-                // The last wave carries whatever the split left over.
-                int share = rainTick == RainTicks.Length - 1 ? rainPower - rainPower / RainTicks.Length * rainTick : rainPower / RainTicks.Length;
-                rainTick++;
-                if (Sound != null) { Sound("Arrow", rainPos); Sound("Trace", rainPos); }
-                Glow(rainPos + Vector3.up, rainTick % 2 == 0 ? Rose : Sun, 5f, 16f, .35f);
-                Area(rainPos, MeteorRadius, share, rainTick % 2 == 0 ? Rose : Sun);
-            }
             if (meteorAt >= 0)
             {
                 // The star falls faster as it comes: most of the way is covered at the end.
@@ -531,28 +466,37 @@ namespace BladeTrail
                 if (!p.t.gameObject.activeSelf) p.t.gameObject.SetActive(true);
                 float ease = 1 - (1 - progress) * (1 - progress) * (1 - progress);
                 p.t.localScale = Vector3.LerpUnclamped(p.from, p.to, ease);
+                if (p.home)
+                {
+                    // The archer may turn while drawing: it goes on to where the arrow's head is now.
+                    Vector3 way = (p.onto != null ? p.onto.TransformPoint(p.spot) : gatherTo) - p.t.position; float far = way.magnitude, left = Mathf.Max(dt, p.start + p.life - now);
+                    p.velocity = far > 1e-4f ? way * (Mathf.Min(Mathf.Max(0, far - p.stop) / left, HomeFastest) / far) : Vector3.zero;
+                }
                 if (p.velocity != Vector3.zero || p.gravity != 0)
                 {
                     p.velocity.y -= p.gravity * dt;
                     p.t.position += p.velocity * dt;
                 }
-                if (p.spin != Vector3.zero) p.t.Rotate(p.spin * dt, Space.Self);
+                if (p.align) { if (p.velocity.sqrMagnitude > 1e-4f) p.t.rotation = Quaternion.LookRotation(p.velocity); }
+                else if (p.spin != Vector3.zero) p.t.Rotate(p.spin * dt, Space.Self);
                 Tone(p, progress);
             }
         }
 
         void Fly(float dt)
         {
-            float step = Mathf.Min(WaveSpeed * dt, WaveRange - waveGone);
+            float step = Mathf.Min(waveSpeed * dt, waveRange - waveGone);
             Vector3 before = wavePos;
             wavePos += waveDir * step; waveGone += step;
+            // The piercing shot ends where its head runs into the ground or a wall.
+            bool stopped = false; Vector3 stopPoint = default, stopNormal = Vector3.up;
+            if (waveArcher && Stopped(before, wavePos, out float cut, out stopPoint, out stopNormal))
+            {
+                stopped = true; waveGone -= step * (1 - cut); step *= cut; wavePos = before + waveDir * step;
+            }
             var facing = Quaternion.LookRotation(waveDir);
             float wobble = Mathf.Sin(Time.time * 40) * 6;
-            if (waveArcher)
-            {
-                waveBlade.SetPositionAndRotation(wavePos, facing * Quaternion.Euler(0, 0, Time.time * 900));
-                waveCross.SetPositionAndRotation(wavePos + waveDir * 2.6f, facing * Quaternion.Euler(90, 0, 0));
-            }
+            if (waveArcher) Carry(step);
             else
             {
                 waveBlade.SetPositionAndRotation(wavePos, facing * Quaternion.Euler(0, 0, 12 + wobble));
@@ -560,41 +504,80 @@ namespace BladeTrail
             }
             flash.transform.position = wavePos;
             waveTrail -= dt;
-            if (waveTrail <= 0 && waveArcher)
-            {
-                // Rings of wind peeling off the shaft, and the light it leaves behind.
-                waveTrail = .03f;
-                bool odd = Time.frameCount % 2 == 0;
-                Emit(thinRing, wavePos + waveDir * 1.2f, facing * Quaternion.Euler(90, 0, 0), Vector3.one * .5f, Vector3.one * (odd ? 2.3f : 1.5f), odd ? Leaf : Lime, .36f).fade = 1.2f;
-                Emit(beam, wavePos + waveDir * 3f, Quaternion.FromToRotation(Vector3.up, -waveDir), new Vector3(.55f, 5f, .55f), new Vector3(.05f, 5f, .05f), odd ? Lime : Leaf, .3f);
-            }
-            else if (waveTrail <= 0)
+            if (waveTrail <= 0 && !waveArcher)
             {
                 waveTrail = .022f;
-                Emit(crescent, wavePos, facing * Quaternion.Euler(0, 0, 12), new Vector3(2.4f, 1, 1.8f), new Vector3(1.2f, 1, .5f), waveColour, .28f).fade = 1.2f;
-                Emit(disc, new Vector3(wavePos.x, wavePos.y - 1f, wavePos.z), Quaternion.identity, new Vector3(1.4f, 1, 1.4f), new Vector3(.3f, 1, .3f), new Color(waveColour.r, waveColour.g, waveColour.b, .5f), .4f);
+                Emit(crescent, wavePos, facing * Quaternion.Euler(0, 0, 12), new Vector3(2.4f, 1, 1.8f) * waveSize, new Vector3(1.2f, 1, .5f) * waveSize, waveColour, .28f).fade = 1.2f;
+                Emit(disc, new Vector3(wavePos.x, wavePos.y - 1f * waveSize, wavePos.z), Quaternion.identity, new Vector3(1.4f, 1, 1.4f) * waveSize, new Vector3(.3f, 1, .3f) * waveSize, new Color(waveColour.r, waveColour.g, waveColour.b, .5f), .4f);
+                // The great blade scores the ground it passes over.
+                if (waveGreat) Emit(beam, new Vector3(wavePos.x, wavePos.y - 1.5f, wavePos.z), facing * Quaternion.Euler(-90, 0, 0), new Vector3(.6f, 1.4f, .6f), new Vector3(.1f, 1.4f, .1f), new Color(1f, .95f, .8f, .7f), .6f);
             }
             if (actors != null && HitSlime != null)
                 for (int i = 0; i < actors.Count; i++)
                 {
                     var s = actors[i];
                     if (!s || !s.Alive || waveHit.Contains(s)) continue;
-                    if (!Crossed(before, s.transform.position, step, WaveWidth + s.HitRadius)) continue;
+                    Vector3 foot = s.transform.position;
+                    if (waveArcher ? !Pierced(before, foot, foot.y + s.Crown, step, waveWidth + s.HitRadius) : !Crossed(before, foot, step, waveWidth + s.HitRadius)) continue;
                     waveHit.Add(s);
                     Vector3 at = s.transform.position + Vector3.up * s.AimHeight;
-                    if (HitSlime(s, wavePower)) { Bite(at, waveColour); if (Sound != null) Sound("Trace", at); }
+                    if (HitSlime(s, wavePower)) { WaveBite(at, s.HitRadius); WaveHeard(at); }
+                    // The great blade flings what it cuts through on and away from its lane.
+                    if (waveGreat && s.Alive)
+                    {
+                        Vector3 side = Vector3.Cross(Vector3.up, waveDir);
+                        float sign = Vector3.Dot(foot - wavePos, side) >= 0 ? 1 : -1;
+                        s.Shove((waveDir * .75f + side * sign * .65f).normalized * GiantShove);
+                    }
                 }
             var g = Guardian != null ? Guardian() : null;
-            if (!waveHitGuardian && g && g.gameObject.activeInHierarchy && HitGuardian != null && Crossed(before, g.position, step, WaveWidth + 1f))
+            if (!waveHitGuardian && g && g.gameObject.activeInHierarchy && HitGuardian != null
+                && (waveArcher ? Pierced(before, g.position, g.position.y + 2.8f, step, waveWidth + 1f) : Crossed(before, g.position, step, waveWidth + 1f)))
             {
                 waveHitGuardian = true;
-                if (HitGuardian(wavePower) > 0) { Bite(g.position + Vector3.up * 1.35f, waveColour); if (Sound != null) Sound("Trace", g.position); }
+                int dealt = waveGreat && Sunder != null ? Sunder(wavePower) : HitGuardian(wavePower);
+                if (dealt > 0)
+                {
+                    WaveBite(g.position + Vector3.up * 1.35f, .8f); WaveHeard(g.position + Vector3.up * 1.35f);
+                    if (waveGreat) Broken(g.position);
+                }
             }
-            if (waveGone < WaveRange - .001f) return;
+            if (stopped) { waving = false; Smash(stopPoint, stopNormal); return; }
+            if (waveGone < waveRange - .001f) return;
             waving = false;
+            if (waveArcher) { LetFall(); return; }
             waveBlade.gameObject.SetActive(false); waveCross.gameObject.SetActive(false);
-            Emit(ring, wavePos, facing * Quaternion.Euler(90, 0, 0), Vector3.one * .5f, Vector3.one * 3.4f, waveColour, .4f);
-            Shards(wavePos, waveColour, Color.white, 10, 6f, .07f, .5f);
+            Emit(ring, wavePos, facing * Quaternion.Euler(90, 0, 0), Vector3.one * .5f * waveSize, Vector3.one * 3.4f * waveSize, waveColour, .4f);
+            Shards(wavePos, waveColour, Color.white, waveGreat ? 22 : 10, 6f, .07f, .5f);
+        }
+
+        // The great blade breaks the guardian: a cross of light stands on it for a moment.
+        void Broken(Vector3 at)
+        {
+            Emit(beam, at, Quaternion.identity, new Vector3(2.2f, 8f, 2.2f), new Vector3(.2f, 12f, .2f), Color.white, .55f);
+            Emit(ring, at + Vector3.up * .06f, Quaternion.identity, Vector3.one * .8f, Vector3.one * 9f, waveColour, .6f);
+            Emit(crescent, at + Vector3.up * 1.4f, Quaternion.LookRotation(waveDir) * Quaternion.Euler(0, 0, 90), new Vector3(3f, 1, 3f), new Vector3(6f, 1, 4f), Color.white, .35f);
+            Shards(at + Vector3.up * 1.4f, waveColour, Color.white, 24, 9f, .09f, .7f);
+            Glow(at + Vector3.up * 1.5f, Color.white, 9f, 14f, .6f);
+            if (Sound != null) Sound("Perfect", at);
+        }
+
+        // The sound of the wave going through a foe: the warrior's slash, or the piercing shot tearing
+        // through it.
+        void WaveHeard(Vector3 at)
+        {
+            if (waveArcher) Hear("PierceHit", at, .85f, 20f);
+            else if (Sound != null) Sound("Trace", at);
+        }
+
+        // A foe brought down by the archer bursts and slumps; several at once are heard once.
+        public void Felled(Vector3 at) { Hear("Fell", at, .8f, 18f); }
+
+        // A blow of the wave on a foe: the warrior's bite, or where the piercing shot goes through.
+        void WaveBite(Vector3 at, float reach)
+        {
+            if (waveArcher) PierceBite(at, reach);
+            else Bite(at, waveColour);
         }
 
         // True if the point lies in the strip the wave swept this frame.
@@ -609,7 +592,15 @@ namespace BladeTrail
         void OnDestroy()
         {
             if (glow) Destroy(glow);
-            foreach (var m in new[] { ring, thinRing, disc, crescent, beam, shard, arrow }) if (m) Destroy(m);
+            if (dust) Destroy(dust);
+            if (cloud) Destroy(cloud);
+            if (wakeLine) Destroy(wakeLine);
+            if (streakLine) Destroy(streakLine);
+            if (fireLine) Destroy(fireLine);
+            // The bow outlives this: its arrow goes back to its own skins before the changed ones go.
+            if (windDressed) Undress();
+            if (imbuedSkins != null) foreach (var m in imbuedSkins) if (m) Destroy(m);
+            foreach (var m in new[] { ring, thinRing, disc, crescent, beam, shard, needle, comet }) if (m) Destroy(m);
         }
     }
 }

@@ -215,7 +215,8 @@ namespace BladeTrail
 
         // The purse, under the opponent plate.
         RectTransform purse; Text purseText; int lastGold = -1, lastMana = -1, lastLoot = -1;
-        public void ShowPurse(int gold, int mana, bool visible, int cores = 0, int gems = 0)
+        // arrows: what is left in the archer's quiver, or -1 for no quiver.
+        public void ShowPurse(int gold, int mana, bool visible, int cores = 0, int gems = 0, int arrows = -1)
         {
             if (!sheet) return;
             if (!purse)
@@ -231,7 +232,24 @@ namespace BladeTrail
                 lastGold = gold; lastMana = mana; lastLoot = cores * 1000 + gems;
                 purseText.text = "마력 " + mana + " / " + WarriorRun.ManaCap + "     골드 " + gold + " G";
             }
-            // What the golems and the succubi left, shown once there is any.
+            // The quiver under the level, then what the golems and the succubi left, once there is any.
+            bool archer = visible && arrows >= 0;
+            if (archer && !quiver)
+            {
+                quiver = Panel(top, "Quiver", 441, BuffTop, 264, 28, Ink);
+                Plate(quiver, "Spine", 130, 0, 4, 28, Gold);
+                quiverText = Label(quiver, "Arrows", -6, 0, 232, 26, 18, Paper, TextAnchor.MiddleRight);
+            }
+            if (quiver)
+            {
+                Active(quiver, archer);
+                if (archer && lastArrows != arrows)
+                {
+                    lastArrows = arrows;
+                    quiverText.text = "화살 " + arrows + " / " + WarriorRun.QuiverCap;
+                    quiverText.color = arrows == 0 ? Blood : arrows <= 10 ? Gold : Paper;
+                }
+            }
             bool loot = visible && cores + gems > 0;
             if (!sack)
             {
@@ -241,9 +259,11 @@ namespace BladeTrail
                 sackText = Label(sack, "Loot", -6, 0, 232, 26, 18, Paper, TextAnchor.MiddleRight);
             }
             Active(sack, loot);
+            sack.anchoredPosition = new Vector2(441, BuffTop - (QuiverShown ? 32 : 0));
             if (loot) Set(sackText, "골렘 핵 " + cores + "     매혹의 수정 " + gems);
         }
-        RectTransform sack; Text sackText;
+        RectTransform sack, quiver; Text sackText, quiverText; int lastArrows = -1;
+        bool QuiverShown => quiver && quiver.gameObject.activeSelf;
         // The middle of the first row under the level plate.
         float BuffTop => (stereo ? 262 : 300) - (stereo ? 38 : 32) * 2 - 6;
 
@@ -254,7 +274,7 @@ namespace BladeTrail
         {
             if (!sheet) return;
             int row = 0;
-            float y = BuffTop - 1 - (sack && sack.gameObject.activeSelf ? 32 : 0);
+            float y = BuffTop - 1 - (sack && sack.gameObject.activeSelf ? 32 : 0) - (QuiverShown ? 32 : 0);
             for (int i = 0; i < 2; i++)
             {
                 float left = i == 0 ? might : swift;
@@ -330,34 +350,42 @@ namespace BladeTrail
         }
 
         // The three skills along the bottom: the key, the name, and the cost or the seconds left.
-        RectTransform skillBar; readonly Text[] skillText = new Text[WarriorRun.SkillCount];
+        RectTransform skillBar, developerTag; readonly Text[] skillText = new Text[WarriorRun.SkillCount];
         static readonly Color Spent = new Color(.62f, .66f, .68f, .9f);
-        public void ShowSkills(bool visible, string[] names, string[] keys, float[] waits, int mana)
+        // In the developer's run a tag over the bar says so, and the skills show as free.
+        public void ShowSkills(bool visible, string[] names, string[] keys, float[] waits, int mana, bool unlimited = false)
         {
             if (!sheet) return;
             if (!skillBar)
             {
                 if (!visible) return;
-                float slot = stereo ? 268 : 166, height = stereo ? 40 : 42;
-                skillBar = Panel(bottom, "Skills", stereo ? 0 : 330, stereo ? -268 : -352, slot * 3 + 12, height, Ink);
-                for (int i = 0; i < skillText.Length; i++)
-                    skillText[i] = Label(skillBar, "Skill " + (i + 1), (i - 1) * slot, 0, slot - 8, height - 4, stereo ? 20 : 18, Aqua);
+                int n = skillText.Length;
+                float slot = stereo ? 236 : 160, height = stereo ? 40 : 42, wide = slot * n + 12;
+                skillBar = Panel(bottom, "Skills", stereo ? 0 : 300, stereo ? -268 : -352, wide, height, Ink);
+                for (int i = 0; i < n; i++)
+                    skillText[i] = Label(skillBar, "Skill " + (i + 1), (i - (n - 1) * .5f) * slot, 0, slot - 8, height - 4, stereo ? 19 : 17, Aqua);
+                developerTag = Panel(skillBar, "Developer", 0, height * .5f + 19, wide, 32, Night);
+                Plate(developerTag, "Mark", -wide * .5f + 2, 0, 4, 32, Gold);
+                Label(developerTag, "Caption", 0, 0, wide - 12, 30, 18, Gold).text = "개발자 모드  ·  마력·화살 무한  ·  쿨타임 없음";
             }
             Active(skillBar, visible);
+            Active(developerTag, visible && unlimited);
             if (!visible) return;
             for (int i = 0; i < skillText.Length; i++)
             {
                 int cost = WarriorRun.SkillCost(i);
-                bool resting = waits[i] > 0, ready = !resting && mana >= cost;
-                Set(skillText[i], "[" + keys[i] + "] " + names[i] + (resting ? "  " + waits[i].ToString("0.0") + "초" : "  마력 " + cost));
-                Color tint = ready ? (i == 2 ? Gold : Aqua) : Spent;
+                bool resting = !unlimited && waits[i] > 0, ready = unlimited || !resting && mana >= cost;
+                Set(skillText[i], "[" + keys[i] + "] " + names[i] + (unlimited ? "  무한" : resting ? "  " + waits[i].ToString("0.0") + "초" : "  마력 " + cost));
+                // The ultimate stands out in the colour of a wound while it can be used.
+                Color tint = ready ? (i == WarriorRun.Ultimate ? Blood : i == 2 ? Gold : Aqua) : Spent;
                 if (skillText[i].color != tint) skillText[i].color = tint;
             }
         }
 
         // The class choice shown while the hands are still empty.
-        RectTransform choice;
-        public void ShowChoice(bool visible,bool archerAvailable)
+        // `developer` is -1 with no developer's run to offer, otherwise whether it is on.
+        RectTransform choice, developerHint; Text developerText;
+        public void ShowChoice(bool visible,bool archerAvailable,int developer=-1)
         {
             if (!sheet) return;
             if (!choice)
@@ -374,6 +402,19 @@ namespace BladeTrail
                         stereo ? "오른쪽에 뜬 활을 그립(중지 버튼)으로 잡기" : "2 키", Gold);
             }
             Active(choice, visible);
+            if (developer >= 0 && !developerHint)
+            {
+                if (!visible) return;
+                // Under the cards, outside the panel: the choice itself has no room left.
+                developerHint = Panel(sheet, "Developer choice", 0, choice.anchoredPosition.y - choice.sizeDelta.y * .5f - 24, 610, 38, Night);
+                developerText = Label(developerHint, "Caption", 0, 0, 590, 34, 20, Paper);
+            }
+            if (!developerHint) return;
+            Active(developerHint, visible && developer >= 0);
+            if (developer < 0) return;
+            Set(developerText, developer > 0 ? "개발자 모드 ON  ·  마력·화살 무한, 쿨타임 없음  ·  7 키로 끄기" : "7 키  ·  개발자 모드 (마력·화살 무한, 쿨타임 없음)");
+            Color tint = developer > 0 ? Gold : Paper;
+            if (developerText.color != tint) developerText.color = tint;
         }
         // What a ware is, what it costs and what it does, shown beside it while it is looked at or touched.
         RectTransform offer; Text offerName, offerCost, offerBody, offerHow;

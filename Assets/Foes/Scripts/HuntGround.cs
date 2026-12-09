@@ -14,6 +14,8 @@ namespace BladeTrail
         public event Action<FieldSlime> PlayerHit;
         // A charm reached the player. The walker decides whether it was dodged.
         public event Action<FieldSlime> Charmed;
+        // A succubus has begun to swat at the player.
+        public event Action<FieldSlime> Swung;
         public bool Running { get; private set; }
         public Transform Player { get; private set; }
         public IReadOnlyList<FieldSlime> Pool => pool;
@@ -84,6 +86,7 @@ namespace BladeTrail
         void OnDisable() { End(); }
 
         public void Contact(FieldSlime a) { if (Running && a.Alive) PlayerHit?.Invoke(a); }
+        public void Swing(FieldSlime a) { if (Running && a.Alive) Swung?.Invoke(a); }
         public void OnDeath(SlimeKind kind, Vector3 where) { nextBirth = Mathf.Max(nextBirth, Time.time + interval); }
 
         public void Cast(FieldSlime a)
@@ -100,7 +103,9 @@ namespace BladeTrail
                 c = new Charm { t = go.transform, glow = go.GetComponentInChildren<Light>() };
                 charms.Add(c);
             }
-            Vector3 from = a.transform.position + a.transform.forward * .5f + Vector3.up * 1.65f;
+            // Out of the hand she throws with, where she has one.
+            var body = a.GetComponentInChildren<FoeBody>();
+            if (!body || !body.Palm(out Vector3 from)) from = a.transform.position + a.transform.forward * .6f + Vector3.up * 2.05f;
             Vector3 to = Target() - from;
             c.owner = a; c.flying = true; c.born = Time.time;
             c.velocity = to.normalized * CharmSpeed;

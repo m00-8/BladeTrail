@@ -1,0 +1,862 @@
+using System.Collections.Generic;
+using UnityEditor;
+using UnityEngine;
+using static BladeTrail.Foes.Sculpt;
+
+namespace BladeTrail.Foes
+{
+    // The succubus: a demoness with great torn wings of crimson written over with burning runes, horns
+    // that sweep up and out over a spiked crown, long black hair, black armour edged in dark steel,
+    // gauntlets that end in claws, thigh-high plated boots on pointed feet, a torn red skirt open at the
+    // front, runes burning on her skin, and a long spiked tail that ends in a blade. She is sculpted in
+    // parts that FoeBody moves: Core, Head, ArmL, ArmR, WingL, WingR and Tail; Legs stays with the Core.
+    // Each part is built twice, fine for close by and at half the detail for far away.
+    public static partial class FoeBuilder
+    {
+        [MenuItem("Tools/Blade Trail/Rebuild Succubus")]
+        public static void RebuildSuccubus()
+        {
+            if (EditorApplication.isPlaying) { Debug.LogWarning("Blade Trail: leave play mode before rebuilding the succubus."); return; }
+            try { BuildSuccubus(); }
+            finally { EditorUtility.ClearProgressBar(); }
+            AssetDatabase.SaveAssets();
+            Debug.Log("Blade Trail: succubus sculpted.");
+        }
+
+        // Materials of every part, in this order.
+        const int MSkin = 0, MCloth = 1, MGlow = 2, MSteel = 3, MPlate = 4, MHair = 5, Slots = 6;
+        static Material cloth, steel, plate, hairSheen;
+
+        static readonly Color Pale = new Color(.9f, .84f, .83f), PaleShade = new Color(.66f, .56f, .59f), Smoke = new Color(.13f, .04f, .06f),
+            LipDark = new Color(.5f, .06f, .1f), Pitch = new Color(.04f, .022f, .024f), Char = new Color(.17f, .08f, .07f),
+            Gore = new Color(.3f, .02f, .035f), Scarlet = new Color(.62f, .05f, .055f), Ruby = new Color(1f, .15f, .07f),
+            Flare = new Color(1f, .6f, .38f), SteelDark = new Color(.28f, .25f, .26f), SteelLight = new Color(.68f, .64f, .62f),
+            HairBlack = new Color(.03f, .022f, .026f), HairShine = new Color(.2f, .085f, .1f), Veil = new Color(.17f, .012f, .025f);
+
+        // Shells are kept at least this thick, about one cell, so a coarse build has no holes.
+        static float shellMin;
+        // The far copies are this many times coarser.
+        const float FarCell = 2.2f;
+        static float Half(float h) => Mathf.Max(h, shellMin);
+        // A shell of half thickness h about the surface where gap is 0; slope corrects for a gap that
+        // grows faster than the distance from it.
+        static float Shell(float gap, float h, float slope) => (Mathf.Abs(gap) - Half(h)) * slope;
+        // A bead of trim of radius r along the line where a surface (gap) meets a cut (edge).
+        static float Bead(float gap, float edge, float r) => new Vector2(gap, edge).magnitude - r;
+
+        // ---------------------------------------------------------------- shapes
+
+        static Vector2 V2(float x, float y) => new Vector2(x, y);
+        static float Carve(float d, float cut, float k) => -Smin(-d, cut, k);
+
+        static float CapT(Vector3 p, Vector3 a, Vector3 b, float ra, float rb, out float t)
+        {
+            Vector3 ab = b - a;
+            t = Mathf.Clamp01(Vector3.Dot(p - a, ab) / ab.sqrMagnitude);
+            return (p - a - ab * t).magnitude - Mathf.Lerp(ra, rb, t);
+        }
+
+        // Capsules through the points, tapering through the radii; along runs 0 to 1 by length.
+        static float Chain(Vector3 p, Vector3[] at, float[] r, out float along)
+        {
+            float total = 0;
+            for (int i = 0; i + 1 < at.Length; i++) total += (at[i + 1] - at[i]).magnitude;
+            float best = float.MaxValue, run = 0; along = 0;
+            for (int i = 0; i + 1 < at.Length; i++)
+            {
+                float length = (at[i + 1] - at[i]).magnitude;
+                float d = CapT(p, at[i], at[i + 1], r[i], r[i + 1], out float t);
+                if (d < best) { best = d; along = (run + t * length) / total; }
+                run += length;
+            }
+            return best;
+        }
+
+        // A ring of radius big and thickness small about c, lying in the plane that undo takes to xz.
+        static float Ring(Vector3 p, Vector3 c, Quaternion undo, float big, float small)
+        {
+            Vector3 q = undo * (p - c);
+            return new Vector2(new Vector2(q.x, q.z).magnitude - big, q.y).magnitude - small;
+        }
+
+        // Signed distance to a simple polygon, negative inside.
+        static float Polygon(Vector2 q, Vector2[] v)
+        {
+            float d = (q - v[0]).sqrMagnitude, sign = 1;
+            for (int i = 0, j = v.Length - 1; i < v.Length; j = i, i++)
+            {
+                Vector2 e = v[j] - v[i], w = q - v[i];
+                Vector2 b = w - e * Mathf.Clamp01(Vector2.Dot(w, e) / e.sqrMagnitude);
+                d = Mathf.Min(d, b.sqrMagnitude);
+                bool c1 = q.y >= v[i].y, c2 = q.y < v[j].y, c3 = e.x * w.y > e.y * w.x;
+                if ((c1 && c2 && c3) || (!c1 && !c2 && !c3)) sign = -sign;
+            }
+            return sign * Mathf.Sqrt(d);
+        }
+
+        static float Segment(Vector2 q, Vector2 a, Vector2 b)
+        {
+            Vector2 ab = b - a; float t = Mathf.Clamp01(Vector2.Dot(q - a, ab) / ab.sqrMagnitude);
+            return (q - a - ab * t).magnitude;
+        }
+
+        // Runes: each is drawn as strokes between pairs of points, about 2 high and 1.2 wide.
+        static readonly Vector2[][] Runes =
+        {
+            new[] { V2(0, -1), V2(0, 1), V2(0, .15f), V2(-.6f, 1), V2(0, .15f), V2(.6f, 1) },
+            new[] { V2(-.5f, -1), V2(-.5f, 1), V2(.5f, -1), V2(.5f, 1), V2(-.5f, 1), V2(.5f, 0), V2(.5f, 1), V2(-.5f, 0) },
+            new[] { V2(0, -1), V2(0, 1), V2(0, .55f), V2(.55f, 0), V2(.55f, 0), V2(0, -.55f) },
+            new[] { V2(-.6f, -1), V2(.5f, .2f), V2(.6f, -1), V2(-.5f, .2f), V2(-.5f, .2f), V2(0, .95f), V2(.5f, .2f), V2(0, .95f) },
+            new[] { V2(0, -1), V2(0, 1), V2(-.55f, .45f), V2(.55f, -.15f), V2(-.55f, -.15f), V2(.55f, -.75f) },
+        };
+        // Distance to rune r drawn at c, size high (half its height), turned by degrees.
+        static float Rune(Vector2 q, int r, Vector2 c, float size, float degrees = 0)
+        {
+            Vector2 local = Turn2(q - c, -degrees) / size;
+            var strokes = Runes[r];
+            float d = float.MaxValue;
+            for (int i = 0; i + 1 < strokes.Length; i += 2) d = Mathf.Min(d, Segment(local, strokes[i], strokes[i + 1]));
+            return d * size;
+        }
+
+        static Vector2 Turn2(Vector2 q, float degrees)
+        {
+            float a = degrees * Mathf.Deg2Rad, c = Mathf.Cos(a), s = Mathf.Sin(a);
+            return V2(c * q.x - s * q.y, s * q.x + c * q.y);
+        }
+
+        // ---------------------------------------------------------------- paint helpers
+
+        // Light that runs from white-hot at k = 0 through red to nothing at k = 1.
+        static Color Fire(float k) => k < .3f ? Mix(Flare, Ruby, k / .3f) : Mix(Ruby, Gore * .35f, Mathf.Pow((k - .3f) / .7f, .8f));
+        static Color SkinTone(Vector3 p, float shade) => Mix(Pale, PaleShade, shade + (Fbm(p * 14, 2) - .5f) * .18f);
+        static Color PlateTone(Vector3 p) => Mix(Pitch, Char, Fbm(p * 14, 2) * 1.1f - .25f);
+        static Color SteelTone(Vector3 p) => Mix(SteelDark, SteelLight, Fbm(p * 30, 2) * 1.2f - .25f);
+        static Color ClothTone(Vector3 p) => Mix(Gore, Scarlet, .25f + .75f * (Fbm(V(p.x * 7, p.y * 2.5f, p.z * 7), 2) - .2f));
+        // A glowing stroke of half width w at distance d, fading at its edge.
+        static bool Stroke(float d, float w, out Color c)
+        {
+            c = Fire(Mathf.Clamp01(d / w) * .4f + .28f);
+            return d < w;
+        }
+
+        // ================================================================ core: body, breastplate, choker, belt
+
+        static float Torso(Vector3 p)
+        {
+            float t = Ell(p, V(0, 1.355f, .005f), V(.148f, .125f, .098f));
+            t = Smin(t, Ell(p, V(0, 1.16f, 0), V(.09f, .12f, .073f)), .07f);
+            t = Smin(t, Ell(p, V(0, 1.0f, -.008f), V(.142f, .1f, .1f)), .07f);
+            t = Smin(t, Ell(p, V(0, .925f, -.012f), V(.125f, .07f, .09f)), .05f);
+            for (int s = -1; s <= 1; s += 2)
+            {
+                t = Smin(t, Sphere(p, V(s * .056f, 1.335f, .064f), .048f), .045f);
+                t = Smin(t, Sphere(p, V(s * .165f, 1.445f, -.005f), .05f), .06f);
+                t = Smin(t, Sphere(p, V(s * .062f, .95f, -.055f), .075f), .05f);
+            }
+            t = Smin(t, Cap(p, V(0, 1.4f, 0), V(0, 1.63f, .012f), .04f, .035f), .04f);
+            return Carve(t, Sphere(p, V(0, 1.1f, .07f), .007f), .006f);
+        }
+
+        static float BreastLow(float x) => 1.268f + .55f * x * x;
+        static float BreastTop(float x) => 1.405f + 1.1f * x * x;
+        static float BeltY(Vector3 p) => .985f - .03f * Mathf.Max(0, Mathf.Cos(Mathf.Atan2(p.x, p.z)));
+
+        // ids: 0 skin, 3 steel, 4 plate and leather, 5 gem.
+        static float SuccubusCore(Vector3 p, out int id)
+        {
+            float torso = Torso(p), d = torso;
+            id = 0;
+
+            // The breastplate: black, edged above and below with a bead of steel, a gem between.
+            float over = torso - .007f;
+            float band = Mathf.Max(BreastLow(p.x) - p.y, p.y - BreastTop(p.x));
+            float cups = Mathf.Max(Shell(over, .0045f, 1), band);
+            if (cups < d) { d = cups; id = 4; }
+            float rims = Mathf.Min(Bead(over, p.y - BreastTop(p.x), Half(.0045f) + .003f), Bead(over, BreastLow(p.x) - p.y, Half(.0045f) + .003f));
+            if (rims < d) { d = rims; id = 3; }
+            float setting = Ell(p, V(0, 1.336f, .094f), V(.02f, .027f, .012f));
+            if (setting < d) { d = setting; id = 3; }
+            float gem = Ell(p, V(0, 1.336f, .101f), V(.013f, .019f, .009f));
+            if (gem < d) { d = gem; id = 5; }
+
+            // Straps from the breastplate over the collarbones to the choker, lying on the skin.
+            if (p.z > 0)
+                for (int s = -1; s <= 1; s += 2)
+                {
+                    float across = Segment(V2(p.x, p.y), V2(s * .075f, 1.4f), V2(s * .034f, 1.6f)) - .0065f;
+                    float strap = Mathf.Max(Shell(torso - .004f, .003f, 1), across);
+                    if (strap < d) { d = strap; id = 4; }
+                }
+
+            // The choker, with a gem hanging from it.
+            float choker = Ring(p, V(0, 1.585f, .008f), Quaternion.identity, .04f, .0075f);
+            if (choker < d) { d = choker; id = 4; }
+            float hang = Ell(p, V(0, 1.553f, .05f), V(.014f, .019f, .008f));
+            if (hang < d) { d = hang; id = 3; }
+            float drop = Ell(p, V(0, 1.551f, .056f), V(.009f, .013f, .006f));
+            if (drop < d) { d = drop; id = 5; }
+
+            // A belt slung low on the hips, dipping at the front, with a medallion.
+            float girth = torso - .01f, edge = Mathf.Abs(p.y - BeltY(p)) - .02f;
+            float belt = Mathf.Max(Shell(girth, .005f, 1), edge);
+            if (belt < d) { d = belt; id = 4; }
+            float beltRim = Bead(girth, edge, Half(.005f) + .003f);
+            if (beltRim < d) { d = beltRim; id = 3; }
+            float medal = Ell(p, V(0, .955f, .108f), V(.032f, .028f, .011f));
+            if (medal < d) { d = medal; id = 3; }
+            float stone = Ell(p, V(0, .955f, .116f), V(.015f, .016f, .008f));
+            if (stone < d) { d = stone; id = 5; }
+            return d;
+        }
+
+        // Runes burn on the skin of the belly: a stroke up from the belt through a ring round the navel,
+        // and chevrons either side.
+        static float BellyRunes(Vector3 p)
+        {
+            var q = V2(p.x, p.y);
+            float d = Mathf.Min(Segment(q, V2(0, 1.128f), V2(0, 1.25f)), Segment(q, V2(0, 1.0f), V2(0, 1.075f)));
+            d = Mathf.Min(d, Mathf.Abs((q - V2(0, 1.1f)).magnitude - .024f));
+            for (int s = -1; s <= 1; s += 2)
+            {
+                d = Mathf.Min(d, Segment(q, V2(s * .072f, 1.245f), V2(s * .03f, 1.19f)));
+                d = Mathf.Min(d, Segment(q, V2(s * .03f, 1.19f), V2(s * .064f, 1.135f)));
+                d = Mathf.Min(d, Segment(q, V2(s * .074f, 1.07f), V2(s * .028f, 1.02f)));
+            }
+            return d;
+        }
+
+        static Color CorePaint(Vector3 p, Vector3 n, out int m)
+        {
+            SuccubusCore(p, out int id);
+            switch (id)
+            {
+                case 3: m = MSteel; return SteelTone(p);
+                case 4:
+                {
+                    m = MPlate;
+                    Color c = PlateTone(p);
+                    // Steel filigree curls over each cup.
+                    if (p.y > 1.27f && p.y < 1.42f && p.z > .02f)
+                    {
+                        var q = V2(Mathf.Abs(p.x) - .056f, p.y - 1.335f);
+                        float swirl = Mathf.Sin(Mathf.Atan2(q.y, q.x) * 3 + q.magnitude * 160);
+                        if (swirl > .82f && q.magnitude > .014f) c = Mix(c, SteelTone(p), .75f);
+                    }
+                    return c;
+                }
+                case 5: m = MGlow; return Mix(Ruby, Flare, Mathf.Clamp01(n.y * .5f + .25f));
+                default:
+                {
+                    if (p.z > .03f && p.y < 1.265f && p.y > .99f && Stroke(BellyRunes(p), .0042f, out Color rune)) { m = MGlow; return rune; }
+                    m = MSkin; return SkinTone(p, (1.5f - p.y) * .9f);
+                }
+            }
+        }
+
+        // ================================================================ legs: thighs, boots, loin plate, skirt
+
+        static Vector3 HipAt(int s) => V(s * .088f, .94f, -.005f);
+        static Vector3 KneeAt(int s) => s > 0 ? V(.1f, .52f, .045f) : V(-.094f, .5f, -.01f);
+        static Vector3 AnkleAt(int s) => s > 0 ? V(.098f, .14f, .01f) : V(-.092f, .13f, -.055f);
+        static Vector3 FootAt(int s) => s > 0 ? V(0, -.72f, .69f).normalized : V(0, -.8f, .6f).normalized;
+
+        // Skin of one leg, its foot pointed down as she hovers.
+        static float Leg(Vector3 p, int s)
+        {
+            Vector3 H = HipAt(s), K = KneeAt(s), A = AnkleAt(s), f = FootAt(s);
+            float d = Smin(Cap(p, H, K, .078f, .05f), Cap(p, K, A, .046f, .028f), .03f);
+            d = Smin(d, Ell(p, Vector3.Lerp(K, A, .3f) + V(0, 0, -.018f), V(.042f, .11f, .044f)), .04f);
+            Vector3 ball = A + f * .12f, toe = ball + (f + V(0, -.15f, .2f)).normalized * .07f;
+            d = Smin(d, Cap(p, A, ball, .03f, .021f), .025f);
+            return Smin(d, Cap(p, ball, toe, .021f, .006f), .012f);
+        }
+
+        // Where the boot ends on the thigh, higher on the outside.
+        static float Cuff(Vector3 p, int s) => .655f + .045f * Mathf.Clamp((p.x - s * .095f) * s / .06f, -1, 1);
+
+        static readonly Vector2[] Loin = { V2(-.086f, .968f), V2(.086f, .968f), V2(.034f, .77f), V2(0, .725f), V2(-.034f, .77f) };
+        static float LoinZ(Vector3 p) => .118f - 1.5f * p.x * p.x - .03f * (.968f - p.y);
+
+        // Radius of the hips at the angle turn from the front.
+        static float HipRound(float turn)
+        {
+            float c = Mathf.Cos(turn), sn = Mathf.Sin(turn);
+            return 1f / Mathf.Sqrt(sn * sn / (.152f * .152f) + c * c / (.118f * .118f));
+        }
+
+        static float SkirtRadius(float turn, float y)
+        {
+            float fall = Mathf.Clamp01(Mathf.InverseLerp(.975f, .1f, y));
+            float folds = (.006f + .022f * fall) * Mathf.Sin(turn * 11 + Mathf.Sin(turn * 3) * .9f + fall * 2) * Mathf.Pow(fall, .6f);
+            return HipRound(turn) + .012f + .17f * Mathf.Pow(fall, 1.3f) + folds;
+        }
+
+        // ids: 0 skin, 3 steel, 4 plate, 5 gem, 6 skirt, 7 skirt inside, 9 spike. aux: along a spike,
+        // or height above the hem.
+        static float SuccubusLegs(Vector3 p, out int id, out float aux)
+        {
+            float d = float.MaxValue; id = 0; aux = 0;
+            for (int s = -1; s <= 1; s += 2)
+            {
+                Vector3 K = KneeAt(s), A = AnkleAt(s);
+                float leg = Leg(p, s);
+                if (leg < d) { d = leg; id = 0; }
+                // The boot: the leg itself grown a little below the cuff, which is rolled in steel.
+                float cuff = Cuff(p, s), hide = leg - .009f;
+                float boot = Mathf.Max(hide, p.y - cuff);
+                if (boot < d) { d = boot; id = 4; }
+                float roll = Bead(hide, p.y - cuff, Half(.004f) + .004f);
+                if (roll < d) { d = roll; id = 3; }
+                // A knee cop with a spike and a gem, a steel ridge down the shin, a spike for a heel.
+                float cop = Ell(p, K + V(0, .008f, .04f), V(.045f, .05f, .027f));
+                if (cop < d) { d = cop; id = 4; }
+                float copRim = Mathf.Max(Mathf.Abs(Ell(p, K + V(0, .008f, .043f), V(.049f, .054f, .027f))) - .0042f, K.z + .046f - p.z);
+                if (copRim < d) { d = copRim; id = 3; }
+                Vector3 f = FootAt(s), ball = A + f * .12f, toe = ball + (f + V(0, -.15f, .2f)).normalized * .07f;
+                float toeCap = Mathf.Max(Cap(p, ball - f * .02f, toe, .031f, .016f), -(Vector3.Dot(p - ball, f) + .015f));
+                if (toeCap < d) { d = toeCap; id = 3; }
+                float ankle = Ring(p, A + f * .01f, Quaternion.FromToRotation(f, Vector3.up), .04f, .0055f);
+                if (ankle < d) { d = ankle; id = 3; }
+                float spike = CapT(p, K + V(0, .03f, .055f), K + V(0, .105f, .105f), .011f, .0012f, out float t);
+                if (spike < d) { d = spike; id = 9; aux = t; }
+                float knee = Ell(p, K + V(0, -.002f, .066f), V(.012f, .016f, .007f));
+                if (knee < d) { d = knee; id = 5; }
+                Vector3 r1 = Vector3.Lerp(K, A, .2f) + V(0, 0, Mathf.Lerp(.046f, .028f, .2f) + .009f), r2 = Vector3.Lerp(K, A, .85f) + V(0, 0, Mathf.Lerp(.046f, .028f, .85f) + .009f);
+                float ridge = Cap(p, r1, r2, .0065f, .004f);
+                if (ridge < d) { d = ridge; id = 3; }
+                float heel = Cap(p, A + V(0, 0, -.03f), A + V(0, -.14f, -.055f), .013f, .0015f);
+                if (heel < d) { d = heel; id = 4; }
+                // Two spikes stand out from the outside of the cuff.
+                float out1 = CapT(p, V(s * .158f, .7f, -.01f), V(s * .215f, .78f, -.035f), .011f, .001f, out float t1);
+                if (out1 < d) { d = out1; id = 9; aux = t1; }
+                float out2 = CapT(p, V(s * .152f, .665f, .03f), V(s * .2f, .725f, .05f), .009f, .001f, out float t2);
+                if (out2 < d) { d = out2; id = 9; aux = t2; }
+            }
+
+            // The loin plate hangs from the belt in a point, edged in steel, a gem near its point.
+            {
+                float flat = Polygon(V2(p.x, p.y), Loin), z = p.z - LoinZ(p);
+                float loin = Mathf.Max(flat, Mathf.Abs(z) - Half(.005f));
+                if (loin < d) { d = loin; id = 4; }
+                float rim = Bead(z, flat, Half(.005f) + .0025f);
+                if (rim < d) { d = rim; id = 3; }
+                float gem = Ell(p, V(0, .79f, LoinZ(V(0, .79f, 0)) + .006f), V(.011f, .015f, .007f));
+                if (gem < d) { d = gem; id = 5; }
+            }
+
+            // The skirt: torn red cloth in folds from the belt to the shins all round the back, open
+            // wide at the front, cut into strips with ragged ends.
+            {
+                float rr = new Vector2(p.x, p.z + .008f).magnitude, turn = Mathf.Atan2(p.x, p.z + .008f);
+                float fall = Mathf.Clamp01(Mathf.InverseLerp(.975f, .1f, p.y));
+                float R = SkirtRadius(turn, p.y);
+                float dTurn = (SkirtRadius(turn + .01f, p.y) - SkirtRadius(turn - .01f, p.y)) / (.02f * Mathf.Max(rr, .05f));
+                float dY = (SkirtRadius(turn, p.y + .005f) - SkirtRadius(turn, p.y - .005f)) / .01f;
+                float gap = (rr - R) / Mathf.Sqrt(1 + dTurn * dTurn + dY * dY);
+                float tooth = Mathf.Abs(Mathf.Repeat(turn * 26 / (2 * Mathf.PI), 1) - .5f) * 2;
+                float hem = .14f + .2f * (Fbm(V(turn * 2.2f, 0, 3.1f), 2) - .5f) + .07f * tooth * tooth;
+                float open = .62f + .25f * fall;
+                float skirt = Mathf.Max(Shell(gap, .005f, 1), Mathf.Max(Mathf.Max(hem - p.y, p.y - .985f), (open - Mathf.Abs(turn)) * rr));
+                // Slits between the strips, each torn up to its own height.
+                float strip = turn * 7 / (2 * Mathf.PI) + .3f;
+                float which = Mathf.Floor(strip + .5f);
+                float slit = Mathf.Max(Mathf.Abs(strip - which) * (2 * Mathf.PI / 7) * rr - .004f, p.y - (.3f + .32f * Hash((int)which + 40, 3, 7)));
+                skirt = Mathf.Max(skirt, -slit);
+                if (skirt < d) { d = skirt; id = rr < R ? 7 : 6; aux = p.y - hem; }
+            }
+            return d;
+        }
+
+        static Color LegsPaint(Vector3 p, Vector3 n, out int m)
+        {
+            SuccubusLegs(p, out int id, out float aux);
+            switch (id)
+            {
+                case 3: m = MSteel; return SteelTone(p);
+                case 4:
+                {
+                    m = MPlate;
+                    // A rune burns down the loin plate.
+                    if (p.y > .74f && p.y < .97f && Mathf.Abs(p.x) < .09f && p.z > .09f && Stroke(Rune(V2(p.x, p.y), 0, V2(0, .87f), .045f), .0045f, out Color rune)) { m = MGlow; return rune; }
+                    return PlateTone(p);
+                }
+                case 5: m = MGlow; return Mix(Ruby, Flare, Mathf.Clamp01(n.y * .5f + .25f));
+                case 9:
+                    if (aux > .75f) { m = MGlow; return Fire(1 - (aux - .75f) / .25f); }
+                    m = MPlate; return PlateTone(p);
+                case 6:
+                case 7:
+                {
+                    m = MCloth;
+                    Color c = id == 7 ? Mix(ClothTone(p), Gore * .5f, .5f) : ClothTone(p);
+                    // Darker toward the torn ends.
+                    return Mix(c, Gore * .45f, Mathf.Clamp01(1 - aux / .12f) * .7f);
+                }
+                default:
+                {
+                    // A rune burns on the front of each thigh.
+                    int s = p.x > 0 ? 1 : -1;
+                    if (p.y > .69f && p.y < .9f && p.z > KneeAt(s).z && Stroke(Rune(V2(p.x, p.y), s > 0 ? 2 : 4, V2(s * .1f, .79f), .045f), .004f, out Color rune)) { m = MGlow; return rune; }
+                    m = MSkin; return SkinTone(p, .35f);
+                }
+            }
+        }
+
+        // ================================================================ head: face, hair, horns, crown
+
+        static readonly Vector3[] HornPath = { V(.052f, 1.79f, .03f), V(.085f, 1.855f, .0f), V(.125f, 1.915f, -.04f), V(.175f, 1.96f, -.05f), V(.228f, 1.985f, -.025f), V(.268f, 1.98f, .02f), V(.288f, 1.955f, .06f), V(.29f, 1.92f, .088f) };
+        static readonly float[] HornRadius = { .033f, .03f, .026f, .021f, .016f, .011f, .0065f, .0015f };
+        static readonly Vector3[] HornL = Mirror(HornPath);
+
+        static Vector3[] Mirror(Vector3[] at)
+        {
+            var m = new Vector3[at.Length];
+            for (int i = 0; i < at.Length; i++) m[i] = V(-at[i].x, at[i].y, at[i].z);
+            return m;
+        }
+
+        static readonly Vector3 HairCentre = V(0, 1.728f, -.026f), HairSize = V(.104f, .116f, .12f);
+        const float CrownY = 1.784f;
+
+        // ids: 0 skin, 1 eye, 2 hair, 3 horn, 4 steel, 5 gem, 6 iris. aux: along the horn or spike.
+        static float SuccubusHead(Vector3 p, out int id, out float aux)
+        {
+            aux = 0;
+            float face = Ell(p, V(0, 1.712f, -.012f), V(.09f, .102f, .106f));
+            face = Smin(face, Ell(p, V(0, 1.652f, .028f), V(.068f, .078f, .082f)), .05f);
+            face = Smin(face, Ell(p, V(0, 1.596f, .062f), V(.025f, .02f, .022f)), .035f);
+            for (int s = -1; s <= 1; s += 2)
+            {
+                face = Smin(face, Sphere(p, V(s * .052f, 1.682f, .07f), .023f), .03f);
+                face = Carve(face, Ell(p, V(s * .034f, 1.703f, .104f), V(.024f, .014f, .016f)), .02f);
+                // Long pointed ears.
+                face = Smin(face, Cap(p, V(s * .084f, 1.69f, -.005f), V(s * .15f, 1.75f, -.055f), .014f, .0015f), .012f);
+            }
+            face = Smin(face, Cap(p, V(0, 1.712f, .1f), V(0, 1.668f, .12f), .006f, .0095f), .012f);
+            face = Smin(face, Sphere(p, V(0, 1.664f, .116f), .011f), .01f);
+            face = Smin(face, Ell(p, V(0, 1.728f, .092f), V(.066f, .012f, .019f)), .02f);
+            face = Smin(face, Ell(p, V(0, 1.632f, .1f), V(.02f, .0065f, .011f)), .008f);
+            face = Smin(face, Ell(p, V(0, 1.618f, .098f), V(.018f, .0075f, .011f)), .008f);
+            face = Carve(face, Ell(p, V(0, 1.6255f, .108f), V(.015f, .0014f, .009f)), .003f);
+            float d = face; id = 0;
+
+            // Almond eyes, tilted up at the outer corner, black, with irises that burn.
+            for (int s = -1; s <= 1; s += 2)
+            {
+                Vector2 q = Turn2(V2(p.x - s * .034f, p.y - 1.703f), s * 13);
+                float eye = Ell(V(q.x, q.y, p.z), V(0, 0, .088f), V(.017f, .0062f, .008f));
+                if (eye < d) { d = eye; id = 1; }
+                float iris = Sphere(p, V(s * .034f, 1.703f, .0948f), .0055f);
+                if (iris < d) { d = iris; id = 6; }
+            }
+
+            // Hair: a cap open at the face, parted at the centre, falling behind the ears long down the
+            // back, with a lock down over each shoulder onto the breast; grooved into strands.
+            float hair = Ell(p, HairCentre, HairSize);
+            hair = Carve(hair, Ell(p, V(0, 1.655f, .1f), V(.083f, .1f, .09f)), .02f);
+            hair = Smin(hair, Ell(p, V(0, 1.6f, -.1f), V(.118f, .15f, .075f)), .05f);
+            hair = Smin(hair, Ell(p, V(0, 1.42f, -.13f), V(.116f, .21f, .06f)), .06f);
+            hair = Smin(hair, Ell(p, V(0, 1.22f, -.15f), V(.095f, .12f, .045f)), .06f);
+            for (int s = -1; s <= 1; s += 2)
+            {
+                hair = Smin(hair, Ell(p, V(s * .092f, 1.6f, -.055f), V(.036f, .13f, .05f)), .045f);
+                float lock1 = Cap(p, V(s * .086f, 1.68f, .0f), V(s * .118f, 1.47f, .055f), .027f, .021f);
+                float lock2 = Cap(p, V(s * .118f, 1.47f, .055f), V(s * .114f, 1.32f, .097f), .021f, .009f);
+                hair = Smin(hair, Smin(lock1, lock2, .02f), .03f);
+            }
+            hair += .0045f * Mathf.Exp(-p.x * p.x / (.007f * .007f)) * Mathf.Clamp01((p.y - 1.74f) * 20) * Mathf.Clamp01((p.z + .06f) * 12);
+            float around = Mathf.Atan2(p.x, -(p.z + .02f));
+            hair += .003f * Mathf.Sin(around * 34 + p.y * 9) * Mathf.Clamp01((1.8f - p.y) * 6);
+            if (hair < d) { d = hair; id = 2; }
+
+            // Horns, ringed, sweeping up and out and hooking forward at the tips.
+            for (int s = -1; s <= 1; s += 2)
+            {
+                float horn = Chain(p, s > 0 ? HornPath : HornL, HornRadius, out float along);
+                horn -= .0009f * Mathf.Sin(along * 64) * (1 - along);
+                if (horn < d) { d = horn; id = 3; aux = along; }
+            }
+
+            // A crown of dark steel over the hairline: a band with five spikes, the middle one tallest,
+            // and a gem at the brow.
+            {
+                float rim = Mathf.Abs(Ell(p, HairCentre, HairSize + V(.006f, .006f, .006f))) - .0045f;
+                float crown = Mathf.Max(rim, Mathf.Max(Mathf.Abs(p.y - (1.756f + .35f * p.z)) - .007f, -.06f - p.z));
+                if (crown < d) { d = crown; id = 4; }
+                float k = Mathf.Sqrt(1 - Mathf.Pow((CrownY - HairCentre.y) / HairSize.y, 2));
+                for (int i = -2; i <= 2; i++)
+                {
+                    float a = i * .34f, length = i == 0 ? .12f : Mathf.Abs(i) == 1 ? .085f : .055f;
+                    Vector3 at = V(Mathf.Sin(a) * (HairSize.x * k + .006f), CrownY - .006f + Mathf.Abs(i) * .004f, HairCentre.z + Mathf.Cos(a) * (HairSize.z * k + .006f));
+                    Vector3 tip = at + (V(Mathf.Sin(a) * .3f, 1, -.18f).normalized) * length;
+                    float spike = CapT(p, at, tip, .013f, .0012f, out float t);
+                    if (spike < d) { d = spike; id = 4; aux = t; }
+                }
+                float bezel = Ell(p, V(0, 1.79f, .086f), V(.016f, .021f, .009f));
+                if (bezel < d) { d = bezel; id = 4; }
+                float gem = Ell(p, V(0, 1.79f, .092f), V(.011f, .016f, .0075f));
+                if (gem < d) { d = gem; id = 5; }
+            }
+            return d;
+        }
+
+        static Color HeadPaint(Vector3 p, Vector3 n, out int m)
+        {
+            SuccubusHead(p, out int id, out float aux);
+            switch (id)
+            {
+                case 1: m = MPlate; return new Color(.05f, .012f, .014f);
+                case 6: m = MGlow; return Mix(Flare, Ruby, (p - V(Mathf.Sign(p.x) * .034f, 1.703f, .1f)).magnitude / .0055f);
+                case 2:
+                {
+                    m = MHair;
+                    float strand = Fbm(V(p.x * 46, p.y * 5, p.z * 46), 2);
+                    return Mix(HairBlack, HairShine, strand * 1.4f - .5f);
+                }
+                case 3: m = MPlate; return Mix(Pitch, Char, .2f + .8f * aux) * (1 + .25f * Mathf.Sin(aux * 64));
+                case 4: m = MSteel; return Mix(SteelTone(p), SteelDark * .5f, .45f);
+                case 5: m = MGlow; return Ruby;
+                default:
+                {
+                    m = MSkin;
+                    Color c = SkinTone(p, (1.72f - p.y) * 1.4f);
+                    for (int s = -1; s <= 1; s += 2)
+                    {
+                        // Smoky shadow over the eyes, swept out to the temples, and a dark brow above.
+                        float lid = V((p.x - s * .04f) * .8f, (p.y - 1.71f) * 1.7f, 0).magnitude;
+                        c = Mix(c, Smoke, Mathf.Clamp01(1 - lid / .03f) * .85f * Mathf.Clamp01(p.z * 20 - 1.4f));
+                        float brow = Segment(V2(p.x, p.y), V2(s * .016f, 1.72f), V2(s * .06f, 1.737f));
+                        if (brow < .0032f && p.z > .07f) c = Mix(c, Smoke, .9f);
+                    }
+                    float lips = new Vector2(p.x / .022f, (p.y - 1.625f) / .013f).magnitude;
+                    return Mix(c, LipDark, Mathf.Clamp01((1 - lips) * 3) * .8f * Mathf.Clamp01((p.z - .088f) * 60));
+                }
+            }
+        }
+
+        // ================================================================ arms: armlets, gauntlets, claws
+
+        static Vector3 Shoulder(int s) => V(s * .19f, 1.45f, 0);
+        static Vector3 ElbowAt(int s) => V(s * .27f, 1.21f, -.035f);
+        static Vector3 WristAt(int s) => V(s * .345f, 1.0f, .06f);
+
+        // ids: 0 skin, 3 steel, 4 plate, 9 claw or spike. aux: along it.
+        static float SuccubusArm(Vector3 p, int s, out int id, out float aux)
+        {
+            aux = 0;
+            Vector3 S = Shoulder(s), E = ElbowAt(s), W = WristAt(s), f = (W - E).normalized, down = (E - S).normalized;
+            float upper = CapT(p, S, E, .037f, .03f, out float tu);
+            float d = Smin(upper, Cap(p, E, W, .03f, .022f), .02f);
+            id = 0;
+
+            // An armlet round the upper arm with a spike standing out and up.
+            float length = (E - S).magnitude, girth = upper - .006f, edge = Mathf.Abs(tu - .5f) * length - .016f;
+            float armlet = Mathf.Max(Shell(girth, .004f, 1), edge);
+            if (armlet < d) { d = armlet; id = 4; }
+            float armletRim = Bead(girth, edge, Half(.004f) + .0028f);
+            if (armletRim < d) { d = armletRim; id = 3; }
+            Vector3 outward = Vector3.ProjectOnPlane(V(s, 0, -.2f), down).normalized;
+            Vector3 mid = Vector3.Lerp(S, E, .5f) + outward * .036f;
+            float spike = CapT(p, mid, mid + (outward * .8f - down * .6f).normalized * .055f, .01f, .001f, out float ts);
+            if (spike < d) { d = spike; id = 9; aux = ts; }
+
+            // The gauntlet from the elbow, flared at the cuff, a spike at the elbow and two blades
+            // along the outside of the forearm.
+            float gauntlet = Smin(Cap(p, E + f * .01f, W + f * .012f, .037f, .029f), Cap(p, E + f * .005f, E + f * .06f, .046f, .037f), .01f);
+            if (gauntlet < d) { d = gauntlet; id = 4; }
+            float cuffRim = Ring(p, E + f * .062f, Quaternion.FromToRotation(f, Vector3.up), .039f, .0042f);
+            if (cuffRim < d) { d = cuffRim; id = 3; }
+            float elbow = CapT(p, E + V(s * .01f, .005f, -.03f), E + V(s * .04f, .035f, -.115f), .013f, .0012f, out float te);
+            if (elbow < d) { d = elbow; id = 9; aux = te; }
+            Vector3 side = Vector3.ProjectOnPlane(V(s, 0, -.6f), f).normalized;
+            for (int k = 0; k < 2; k++)
+            {
+                Vector3 b = Vector3.Lerp(E, W, .32f + .3f * k) + side * .028f;
+                float blade = CapT(p, b, b + (side * .6f - f * .8f).normalized * .05f, .0095f, .001f, out float tb);
+                if (blade < d) { d = blade; id = 9; aux = tb; }
+            }
+
+            // The hand, plated, open and curled like a claw, each finger ending in a long nail.
+            Vector3 P = W + f * .046f;
+            Vector3 across = Vector3.ProjectOnPlane(Vector3.forward, f).normalized, inward = Vector3.ProjectOnPlane(V(-s, 0, 0), f).normalized;
+            Vector3 l = p - P;
+            float hand = Ell(V(Vector3.Dot(l, across), Vector3.Dot(l, f), Vector3.Dot(l, inward)), Vector3.zero, V(.029f, .036f, .013f));
+            hand = Smin(hand, Cap(p, W - f * .01f, W + f * .02f, .022f, .02f), .012f);
+            float claws = float.MaxValue, clawAlong = 0;
+            for (int i = 0; i < 4; i++)
+            {
+                float off = -.021f + i * .014f;
+                Vector3 knuckle = P + f * .03f + across * off;
+                Vector3 d0 = (f + across * off * 4f + inward * .15f).normalized;
+                Vector3 m1 = knuckle + d0 * (i == 0 || i == 3 ? .026f : .031f);
+                Vector3 d1 = (d0 + inward * .5f).normalized;
+                Vector3 m2 = m1 + d1 * .024f;
+                Vector3 d2 = (d1 + inward * .6f).normalized;
+                hand = Smin(hand, Cap(p, knuckle, m1, .0085f, .0072f), .008f);
+                hand = Smin(hand, Cap(p, m1, m2, .0072f, .006f), .005f);
+                float claw = CapT(p, m2, m2 + d2 * .046f, .0062f, .0006f, out float tc);
+                if (claw < claws) { claws = claw; clawAlong = tc; }
+            }
+            Vector3 t0 = P + across * .026f - f * .012f + inward * .006f, td = (f * .5f + across * .6f + inward * .5f).normalized, t1 = t0 + td * .032f;
+            hand = Smin(hand, Cap(p, t0, t1, .009f, .0068f), .008f);
+            float thumb = CapT(p, t1, t1 + (td + inward * .6f).normalized * .036f, .0062f, .0006f, out float tt);
+            if (thumb < claws) { claws = thumb; clawAlong = tt; }
+            if (hand < d) { d = hand; id = 4; }
+            if (claws < d) { d = claws; id = 9; aux = clawAlong; }
+            return d;
+        }
+
+        static Color ArmPaint(Vector3 p, Vector3 n, int s, out int m)
+        {
+            SuccubusArm(p, s, out int id, out float aux);
+            switch (id)
+            {
+                case 3: m = MSteel; return SteelTone(p);
+                case 4: m = MPlate; return PlateTone(p);
+                case 9:
+                    if (aux > .7f) { m = MGlow; return Fire(1 - (aux - .7f) / .3f); }
+                    m = MPlate; return Mix(PlateTone(p), Gore, aux * .6f);
+                default: m = MSkin; return SkinTone(p, .3f + (1.45f - p.y) * .5f);
+            }
+        }
+
+        // ================================================================ wings
+
+        // u runs out along the wing, v up from the root on her back; the wing curves back from that
+        // plane. The arm of the wing rises to a wrist above her head with a great hooked claw, and the
+        // fingers fall from it out and down to her shins.
+        static readonly Vector2 WRoot = V2(0, 0), WElbow = V2(.2f, .3f), WWrist = V2(.33f, .52f);
+        static readonly Vector2[] WTips = { V2(.8f, .3f), V2(1.04f, -.36f), V2(.94f, -1f), V2(.6f, -1.22f), V2(.3f, -.96f), V2(.06f, -.44f) };
+        static readonly Vector2[] WOutline = { WRoot, WElbow, WWrist, WTips[0], WTips[1], WTips[2], WTips[3], WTips[4], WTips[5] };
+        static readonly Vector2[] WClaw = { V2(.33f, .52f), V2(.35f, .62f), V2(.32f, .71f), V2(.25f, .75f), V2(.19f, .72f), V2(.17f, .67f) };
+        static readonly float[] WClawRadius = { .03f, .025f, .019f, .013f, .007f, .0015f };
+        // Tears through the membrane: where, and how big.
+        static readonly Vector3[] WTears = { V(.64f, -.45f, .045f), V(.82f, -.8f, .036f), V(.42f, -.88f, .03f), V(.86f, -.06f, .026f) };
+
+        // How far each free edge sags between two fingers, for its length.
+        const float Sag = .15f;
+        static float Billow(Vector2 q) => -.05f * Mathf.Sin(Mathf.PI * Mathf.Clamp01(q.x / 1.05f)) - .07f * Mathf.Pow(Mathf.Clamp01(-q.y / 1.25f), 1.4f) + .015f * Mathf.Sin(Mathf.PI * Mathf.Clamp01((q.y + 1.2f) / 1.75f));
+        static Vector3 OnWing(Vector2 q) => V(q.x, q.y, Billow(q));
+
+        // Distance in the wing's plane to the membrane's outline: the bones' polygon with the free edges
+        // between the fingers bitten into curves, ragged, and torn through. Negative inside.
+        static float Membrane(Vector2 q)
+        {
+            float d = Polygon(q, WOutline);
+            d += .014f * (Fbm(V(q.x * 11, q.y * 11, 2.3f), 2) - .5f);
+            for (int i = 0; i + 1 < WTips.Length; i++)
+            {
+                // Each free edge sags inward between two fingers and meets them in a point, with a
+                // notch torn into it either side of its middle.
+                Vector2 a = WTips[i], b = WTips[i + 1], ab = b - a;
+                float span = ab.magnitude;
+                Vector2 inward = V2(-ab.y, ab.x) / span;
+                if (Vector2.Dot(WWrist - a, inward) < 0) inward = -inward;
+                float t = Mathf.Clamp01(Vector2.Dot(q - a, ab) / (span * span));
+                d = Mathf.Max(d, span * Sag * Mathf.Sin(Mathf.PI * t) - Vector2.Dot(q - a, inward));
+                for (int k = -1; k <= 1; k += 2)
+                {
+                    float u = .5f + k * (.12f + .14f * Hash(i, k + 3, 1));
+                    Vector2 at = a + ab * u + inward * span * Sag * Mathf.Sin(Mathf.PI * u);
+                    float r = span * (.04f + .03f * Hash(i, k + 5, 2));
+                    Vector2 off = q - at;
+                    d = Mathf.Max(d, r * (1 + .5f * (Fbm(V(off.x * 50, off.y * 50, i * 3 + k), 2) - .5f)) - off.magnitude);
+                }
+            }
+            foreach (var tear in WTears)
+            {
+                Vector2 off = q - V2(tear.x, tear.y);
+                float ragged = tear.z * (1 + .45f * (Fbm(V(off.x * 60, off.y * 60, tear.x * 9), 2) - .5f));
+                d = Mathf.Max(d, ragged - off.magnitude * (1 + .3f * Mathf.Abs(Mathf.Sin(Mathf.Atan2(off.y, off.x) * 3))));
+            }
+            return d;
+        }
+
+        static float Bone(Vector3 at, Vector2 a, Vector2 b, float bow, float ra, float rb)
+        {
+            Vector2 mid = (a + b) * .5f, side = V2(-(b - a).y, (b - a).x).normalized;
+            Vector3 m = OnWing(mid + side * bow);
+            return Mathf.Min(Cap(at, OnWing(a), m, ra, (ra + rb) * .5f), Cap(at, m, OnWing(b), (ra + rb) * .5f, rb));
+        }
+
+        // ids: 1 membrane, 4 bone, 9 claw or spike. aux: depth inside the membrane's outline, or along
+        // the claw.
+        static float SuccubusWing(Vector3 p, Vector3 pivot, int s, out int id, out float aux)
+        {
+            var q = V2((p.x - pivot.x) * s, p.y - pivot.y);
+            var at = V(q.x, q.y, p.z - pivot.z);
+            float outline = Membrane(q);
+            aux = -outline;
+            float d = Mathf.Max(outline, Mathf.Abs(at.z - Billow(q)) - Half(.011f));
+            id = 1;
+            float bones = Cap(at, OnWing(WRoot), OnWing(WElbow), .046f, .036f);
+            bones = Smin(bones, Cap(at, OnWing(WElbow), OnWing(WWrist), .036f, .028f), .02f);
+            bones = Smin(bones, Sphere(at, OnWing(WElbow), .043f), .02f);
+            bones = Smin(bones, Sphere(at, OnWing(WWrist), .034f), .015f);
+            float[] bows = { .03f, .03f, .025f, .02f, .015f };
+            for (int i = 0; i < 5; i++) bones = Mathf.Min(bones, Bone(at, WWrist, WTips[i], bows[i], i == 0 ? .026f : .021f, .012f));
+            if (bones < d) { d = bones; id = 4; }
+
+            // The great hooked claw at the wrist.
+            var hook = new Vector3[WClaw.Length];
+            for (int i = 0; i < hook.Length; i++) hook[i] = OnWing(WClaw[i]);
+            float claw = Chain(at, hook, WClawRadius, out float along);
+            if (claw < d) { d = claw; id = 9; aux = along; }
+            // Each finger ends in a claw that runs on past the membrane, hooking a little.
+            for (int i = 0; i < 4; i++)
+            {
+                Vector2 tip = WTips[i], dir = (tip - WWrist).normalized, bend = V2(-dir.y, dir.x);
+                float nail = CapT(at, OnWing(tip - dir * .01f), OnWing(tip + dir * .04f + bend * .014f), .013f, .0015f, out float tn);
+                if (nail < d) { d = nail; id = 9; aux = tn; }
+            }
+            // Spikes along the leading edge, raking out toward the tip.
+            {
+                Vector2 a = WWrist, b = WTips[0], side = V2(-(b - a).y, (b - a).x).normalized, run = (b - a).normalized;
+                for (int k = 0; k < 3; k++)
+                {
+                    Vector2 root = Vector2.Lerp(a, b, .3f + .25f * k) + side * .012f;
+                    float length = .075f - .012f * k;
+                    float spike = CapT(at, OnWing(root), OnWing(root + (side * .8f + run * .55f).normalized * length), .014f, .0015f, out float tk);
+                    if (spike < d) { d = spike; id = 9; aux = tk; }
+                }
+            }
+            return d;
+        }
+
+        static Color WingPaint(Vector3 p, Vector3 n, Vector3 pivot, int s, out int m)
+        {
+            SuccubusWing(p, pivot, s, out int id, out float inside);
+            if (id == 4) { m = MPlate; return PlateTone(p); }
+            if (id == 9)
+            {
+                if (inside > .82f) { m = MGlow; return Fire(1 - (inside - .82f) / .18f); }
+                m = MPlate; return Mix(PlateTone(p), Gore, inside * .5f);
+            }
+            var q = V2((p.x - pivot.x) * s, p.y - pivot.y);
+            m = MCloth;
+            // Runes burn in the membrane between the fingers.
+            float runes = Mathf.Min(Mathf.Min(Rune(q, 0, V2(.6f, -.27f), .07f, -8), Rune(q, 1, V2(.5f, -.7f), .06f, 6)),
+                Mathf.Min(Rune(q, 3, V2(.79f, -.6f), .055f, -14), Rune(q, 2, V2(.66f, -1.0f), .045f, 10)));
+            runes = Mathf.Min(runes, Rune(q, 4, V2(.38f, -.4f), .045f, 4));
+            if (inside > .03f && Stroke(runes, .0068f, out Color rune)) { m = MGlow; return rune; }
+            // Deep red, darker toward the bones, the torn edges and the veins that run out from the wrist.
+            float vein = float.MaxValue;
+            for (int i = 0; i + 1 < WTips.Length; i++) vein = Mathf.Min(vein, Segment(q, WWrist, (WTips[i] + WTips[i + 1]) * .5f));
+            Color c = Mix(Veil, Scarlet, .35f + .55f * Mathf.Clamp01(inside / .14f) + (Fbm(p * 7, 2) - .5f) * .35f);
+            c = Mix(c, Veil * .6f, Mathf.Clamp01(1 - vein / .014f) * .6f);
+            return Mix(Pitch, c, Mathf.SmoothStep(0, 1, inside / .035f));
+        }
+
+        // ================================================================ tail
+
+        static readonly Vector3[] TailPath = { V(0, 1.0f, -.095f), V(.015f, .87f, -.21f), V(.07f, .7f, -.29f), V(.16f, .52f, -.31f), V(.25f, .37f, -.26f), V(.31f, .25f, -.18f), V(.34f, .16f, -.11f) };
+        static readonly float[] TailRadius = { .036f, .031f, .026f, .021f, .017f, .013f, .01f };
+        static readonly Vector2[] TailBlade = { V2(-.006f, .015f), V2(.038f, .05f), V2(0, .094f), V2(.075f, .069f), V2(.19f, 0), V2(.075f, -.069f), V2(0, -.094f), V2(.038f, -.05f), V2(-.006f, -.015f) };
+
+        // ids: 3 steel band, 4 tail, 5 blade, 9 spike. aux: along the tail or spike, or depth inside
+        // the blade.
+        static float SuccubusTail(Vector3 p, out int id, out float aux)
+        {
+            float d = Chain(p, TailPath, TailRadius, out aux) + .0012f * Mathf.Sin(aux * 90);
+            id = 4;
+            // Spikes down its back.
+            for (int i = 1; i < TailPath.Length - 1; i++)
+            {
+                Vector3 tangent = (TailPath[i + 1] - TailPath[i - 1]).normalized, away = Vector3.ProjectOnPlane(V(.35f, .2f, -1f), tangent).normalized;
+                Vector3 root = TailPath[i] + away * TailRadius[i] * .5f;
+                float spike = CapT(p, root, root + away * (TailRadius[i] + .03f) + tangent * .015f, TailRadius[i] * .55f, .001f, out float t);
+                if (spike < d) { d = spike; id = 9; aux = t; }
+            }
+            Vector3 end = TailPath[TailPath.Length - 1], dir = (end - TailPath[TailPath.Length - 2]).normalized;
+            float band = Cap(p, end - dir * .016f, end + dir * .006f, .015f);
+            if (band < d) { d = band; id = 3; }
+            Vector3 side = Vector3.Cross(dir, Vector3.forward).normalized, face = Vector3.Cross(side, dir);
+            Vector3 q = p - end;
+            float flat = Polygon(V2(Vector3.Dot(q, dir), Vector3.Dot(q, side)), TailBlade);
+            float blade = Mathf.Max(flat, Mathf.Abs(Vector3.Dot(q, face)) - Half(.0025f + .007f * Mathf.Clamp01(-flat / .035f)));
+            if (blade < d) { d = blade; id = 5; aux = -flat; }
+            return d;
+        }
+
+        static Color TailPaint(Vector3 p, Vector3 n, out int m)
+        {
+            SuccubusTail(p, out int id, out float aux);
+            switch (id)
+            {
+                case 3: m = MSteel; return SteelTone(p);
+                case 5:
+                    if (aux < .009f) { m = MGlow; return Fire(aux / .009f * .7f); }
+                    m = MPlate; return PlateTone(p);
+                case 9:
+                    if (aux > .75f) { m = MGlow; return Fire(1 - (aux - .75f) / .25f); }
+                    m = MPlate; return PlateTone(p);
+                default: m = MPlate; return Mix(Pitch, Char, .3f + .5f * aux);
+            }
+        }
+
+        // ================================================================ assembly
+
+        static void BuildSuccubus()
+        {
+            Materials();
+            cloth = Finish("FoeSatin", "Cloth", .5f, .02f);
+            steel = Finish("FoeGold", "Gold", .7f, .03f);
+            plate = Finish("FoeObsidian", "Marble", .82f, 0, 2f);
+            hairSheen = Finish("FoeHair", "Cloth", .62f, .02f, .35f);
+            var set = new[] { skin, cloth, glow, steel, plate, hairSheen };
+
+            string library = Art + "Succubus.asset";
+            AssetDatabase.DeleteAsset(library);
+            var root = new GameObject("Succubus");
+            root.AddComponent<FoeBody>();
+            var near = new List<Renderer>(); var far = new List<Renderer>();
+            int step = 0;
+            void Sculpted(string part, Vector3 min, Vector3 max, float cell, Vector3 pivot, Field field, Paint paint, float occlusion)
+            {
+                EditorUtility.DisplayProgressBar("Blade Trail", "Sculpting the succubus: " + part, step++ / 8f);
+                shellMin = cell * 1.05f;
+                var fine = Build("Succubus" + part, min, max, cell, pivot, field, paint, Slots, occlusion);
+                shellMin = cell * FarCell * 1.05f;
+                var rough = Build("Succubus" + part + "Far", min, max, cell * FarCell, pivot, field, paint, Slots, occlusion);
+                if (!AssetDatabase.LoadMainAssetAtPath(library)) AssetDatabase.CreateAsset(fine, library);
+                else AssetDatabase.AddObjectToAsset(fine, library);
+                AssetDatabase.AddObjectToAsset(rough, library);
+                var high = Part(part, root.transform, pivot, fine, set);
+                var low = Part("Far", high, Vector3.zero, rough, set);
+                near.Add(high.GetComponent<Renderer>()); far.Add(low.GetComponent<Renderer>());
+            }
+
+            Sculpted("Core", V(-.3f, .84f, -.2f), V(.3f, 1.68f, .18f), .006f, Vector3.zero,
+                p => SuccubusCore(p, out _), CorePaint, .04f);
+            Sculpted("Legs", V(-.4f, -.06f, -.38f), V(.4f, 1.0f, .36f), .0072f, Vector3.zero,
+                p => SuccubusLegs(p, out _, out _), LegsPaint, .05f);
+            Sculpted("Head", V(-.36f, 1.07f, -.25f), V(.36f, 2.12f, .17f), .005f, V(0, 1.56f, 0),
+                p => SuccubusHead(p, out _, out _), HeadPaint, .025f);
+            for (int s = -1; s <= 1; s += 2)
+            {
+                int side = s;
+                Sculpted(s < 0 ? "ArmL" : "ArmR", V(s < 0 ? -.44f : .1f, .74f, -.2f), V(s < 0 ? -.1f : .44f, 1.53f, .2f), .0045f, Shoulder(s),
+                    p => SuccubusArm(p, side, out _, out _), (Vector3 p, Vector3 n, out int m) => ArmPaint(p, n, side, out m), .02f);
+                Vector3 back = V(s * .07f, 1.42f, -.13f);
+                Sculpted(s < 0 ? "WingL" : "WingR",
+                    V(s < 0 ? back.x - 1.12f : back.x - .07f, back.y - 1.3f, back.z - .2f), V(s < 0 ? back.x + .07f : back.x + 1.12f, back.y + .82f, back.z + .08f), .0105f, back,
+                    p => SuccubusWing(p, back, side, out _, out _), (Vector3 p, Vector3 n, out int m) => WingPaint(p, n, back, side, out m), .03f);
+            }
+            Sculpted("Tail", V(-.06f, -.01f, -.4f), V(.5f, 1.07f, .08f), .005f, TailPath[0],
+                p => SuccubusTail(p, out _, out _), TailPaint, .02f);
+
+            // Close by every part is fine; past a few metres the half-detail copies stand in.
+            var lods = root.AddComponent<LODGroup>();
+            lods.SetLODs(new[] { new LOD(.12f, near.ToArray()), new LOD(0, far.ToArray()) });
+            lods.RecalculateBounds();
+
+            var light = new GameObject("Glamour").AddComponent<Light>();
+            light.transform.SetParent(root.transform, false);
+            light.transform.localPosition = V(0, 1.3f, .6f);
+            light.type = LightType.Point; light.color = new Color(1f, .22f, .14f); light.intensity = 1.1f; light.range = 3.5f; light.shadows = LightShadows.None;
+            PrefabUtility.SaveAsPrefabAsset(root, Loaded + "Succubus.prefab");
+            Object.DestroyImmediate(root);
+        }
+    }
+}

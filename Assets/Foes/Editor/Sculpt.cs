@@ -114,8 +114,31 @@ namespace BladeTrail.Foes
         {
             int nx = Mathf.CeilToInt((max.x - min.x) / cell) + 1, ny = Mathf.CeilToInt((max.y - min.y) / cell) + 1, nz = Mathf.CeilToInt((max.z - min.z) / cell) + 1;
             var value = new float[nx * ny * nz];
-            for (int z = 0; z < nz; z++) for (int y = 0; y < ny; y++) for (int x = 0; x < nx; x++)
-                value[(z * ny + y) * nx + x] = field(min + new Vector3(x, y, z) * cell);
+            // Away from the surface only the sign matters. The field is read first on a lattice Coarse
+            // cells apart, and exactly only where the surface may pass; elsewhere the lattice is blended.
+            const int Coarse = 4;
+            int mx = (nx - 1) / Coarse + 2, my = (ny - 1) / Coarse + 2, mz = (nz - 1) / Coarse + 2;
+            var rough = new float[mx * my * mz];
+            for (int z = 0; z < mz; z++) for (int y = 0; y < my; y++) for (int x = 0; x < mx; x++)
+                rough[(z * my + y) * mx + x] = field(min + new Vector3(x, y, z) * (cell * Coarse));
+            float band = cell * Coarse * 2.5f;
+            for (int z = 0; z < nz; z++)
+            {
+                int iz = z / Coarse; float tz = (z - iz * Coarse) / (float)Coarse;
+                for (int y = 0; y < ny; y++)
+                {
+                    int iy = y / Coarse; float ty = (y - iy * Coarse) / (float)Coarse;
+                    for (int x = 0; x < nx; x++)
+                    {
+                        int ix = x / Coarse; float tx = (x - ix * Coarse) / (float)Coarse;
+                        int o = (iz * my + iy) * mx + ix, sy = mx, sz = mx * my;
+                        float a = Mathf.Lerp(Mathf.Lerp(rough[o], rough[o + 1], tx), Mathf.Lerp(rough[o + sy], rough[o + sy + 1], tx), ty);
+                        float b = Mathf.Lerp(Mathf.Lerp(rough[o + sz], rough[o + sz + 1], tx), Mathf.Lerp(rough[o + sz + sy], rough[o + sz + sy + 1], tx), ty);
+                        float blend = Mathf.Lerp(a, b, tz);
+                        value[(z * ny + y) * nx + x] = Mathf.Abs(blend) > band ? blend : field(min + new Vector3(x, y, z) * cell);
+                    }
+                }
+            }
             int cx = nx - 1, cy = ny - 1, cz = nz - 1;
             var vertexOf = new int[cx * cy * cz];
             var points = new List<Vector3>(60000);

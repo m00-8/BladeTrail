@@ -84,6 +84,9 @@ namespace BladeTrail
         int destination = -1, directPhysicsMask;
         bool turnLatched, aiming, ready;
         Vector3 previousView;
+        // The stick walks; held at its rim, in any direction, it builds up to a run.
+        const float WalkSpeed = 2.65f, RunSpeed = 7.2f;
+        float run;
         bool observedView;
         float allowedWarpUntil;
         Vector3 warpTarget;
@@ -94,6 +97,9 @@ namespace BladeTrail
         readonly List<Stall> stalls = new List<Stall>();
         int wareLayer;
         InputAction recall;
+        // When the right stick was pressed in, -1 when it is out; and whether this press is used up.
+        const float UltimateHold = .55f;
+        float stickDown = -1; bool stickSpent;
         public override void Offer(object key, Transform node, float length, float lift)
         {
             var stall = new Stall { key = key, node = node, length = length, lift = lift };
@@ -552,11 +558,15 @@ namespace BladeTrail
                 if (!hand) continue;
                 bool holds = Held && ReferenceEquals(gripOwner, hand);
                 bool free = !Held && !hand.hasSelection;
-                bool near = !Choosing && (holds || free) && OverShoulder(hand.transform);
+                // With the bow in the other hand, the quiver is there instead.
+                bool quiver = Reaching(hand, i);
+                bool near = !Choosing && (holds || free || quiver) && OverShoulder(hand.transform);
                 // A tick as the hand comes where the weapon can be taken or put away.
                 if (near && !behind[i]) Buzz(i == 0, 0.12f, 0.03f);
                 behind[i] = near;
-                if (!near || !hand.selectInput.ReadWasPerformedThisFrame() || Time.unscaledTime - releasedAt < ReleaseGuard) continue;
+                if (!near || !hand.selectInput.ReadWasPerformedThisFrame()) continue;
+                if (quiver) { DrawArrow(i); return; }
+                if (Time.unscaledTime - releasedAt < ReleaseGuard) continue;
                 if (holds) ReturnRelic();
                 else
                 {
@@ -620,6 +630,7 @@ namespace BladeTrail
             }
             ConstrainRoomWalk();
             Sling();
+            NockStep();
             CastStep();
             var r = rightStick.ReadValue<Vector2>();
             var l = Vector2.ClampMagnitude(leftStick.ReadValue<Vector2>(),1f);
@@ -636,7 +647,17 @@ namespace BladeTrail
                 skillLatched = true;
                 SkillRequest = r.y > 0 ? 0 : 1;
             }
-            if (!Rooted && stickPress.WasPressedThisFrame()) SkillRequest = 2;
+            // Pressed in and let go it is the third skill; held in, the ultimate.
+            if (stickPress.WasPressedThisFrame()) { stickDown = Time.time; stickSpent = false; }
+            if (stickDown >= 0)
+            {
+                if (!stickPress.IsPressed()) { if (!stickSpent && !Rooted) SkillRequest = 2; stickDown = -1; }
+                else if (!stickSpent && Time.time - stickDown >= UltimateHold)
+                {
+                    stickSpent = true;
+                    if (!Rooted) SkillRequest = 3;
+                }
+            }
             if (!Rooted && recall.WasPressedThisFrame()) RecallRequest = true;
             bool inCamp = head.position.z < 17f;
             if (pointer.gameObject.activeSelf != inCamp)
@@ -658,7 +679,7 @@ namespace BladeTrail
                 anchors[destination].RequestTeleport();
                 Buzz(true, 0.21f, 0.045f);
             }
-            else if(Rooted){}
+            else if(Rooted){run=0;}
             else if(!aim && dashButton.WasPressedThisFrame())
             {
                 Dash(l);
@@ -669,10 +690,15 @@ namespace BladeTrail
                 f=f.sqrMagnitude>.001f?f.normalized:transform.forward;
                 Vector3 side=Vector3.Cross(Vector3.up,f);
                 float dt=Mathf.Min(Time.unscaledDeltaTime,.08f);
-                Vector3 delta=(side*l.x+f*l.y)*2.65f*Pace*dt;
+                float tilt=Mathf.Min(l.magnitude,1f);
+                bool rim=tilt>.9f;
+                run=Mathf.MoveTowards(run,rim?1f:0f,dt*(rim?3f:6f));
+                float speed=Mathf.Lerp(WalkSpeed,RunSpeed,run)*Pace*Mathf.Min(tilt/.9f,1f);
+                Vector3 delta=(side*l.x+f*l.y)/tilt*speed*dt;
                 Vector3 start=head.position;
                 transform.position+=ValleyWalk.Move(start,delta)-start;
             }
+            else run=0;
             previousView=head.position;
             UpdateHip();
         }

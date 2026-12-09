@@ -8,12 +8,13 @@ using static BladeTrail.Foes.Sculpt;
 namespace BladeTrail.Foes
 {
     // The three hunting grounds, their roads and the road to the gate: the mountains are cut back, floors are laid, and each ground is dressed in its own theme.
+    // The meadow and the quarry are dressed here, on one plan. The charmed hollow has a builder of its own (FoeBuilder.Hollow.cs).
     public static partial class FoeBuilder
     {
         const string GroundsName = "Hunting grounds";
         static readonly Color QuarryDust = new Color(.6f, .52f, .4f), QuarryStone = new Color(.42f, .4f, .38f), QuarryPath = new Color(.7f, .6f, .44f);
-        static readonly Color HollowSoil = new Color(.22f, .15f, .25f), HollowAsh = new Color(.36f, .26f, .38f), HollowPath = new Color(.42f, .25f, .36f);
-        static readonly Color HollowRock = new Color(.2f, .14f, .25f), HollowRockLight = new Color(.4f, .3f, .46f);
+        // The hollow's own colours are with its builder (FoeBuilder.Hollow.cs); these two only keep the roads' lists in step.
+        static readonly Color HollowSoil = new Color(.22f, .15f, .25f), HollowPath = new Color(.42f, .25f, .36f);
 
         // ---------------------------------------------------------------- props
 
@@ -25,12 +26,6 @@ namespace BladeTrail.Foes
                 (Vector3 p, Vector3 n, out int m) => { shape(p, out m); return m == 1 ? light : stone(p, n); }, 2, cell * 4);
             AssetDatabase.AddObjectToAsset(mesh, library);
             return mesh;
-        }
-
-        static Color HollowColour(Vector3 p, Vector3 n)
-        {
-            Cells(p * 1.6f, out _, out _, out float id);
-            return Mix(HollowRock, HollowRockLight, Fbm(p * 1.8f, 3) * .7f + id * .4f);
         }
 
         static float Boulder(Vector3 p, bool tall, out int id)
@@ -65,38 +60,6 @@ namespace BladeTrail.Foes
             d += Rock(p, 1.5f, .13f, out float groove);
             id = groove > .82f && p.y > .9f ? 1 : 0;
             return d;
-        }
-
-        static float Spire(Vector3 p, out int id)
-        {
-            float d = Cap(p, V(0, -.2f, 0), V(.3f, 2.2f, .2f), .6f, .32f);
-            d = Smin(d, Cap(p, V(.3f, 2.2f, .2f), V(-.1f, 4.3f, .1f), .32f, .04f), .2f);
-            for (int i = 0; i < 9; i++)
-            {
-                float a = i * 2.4f, h = .5f + i * .38f;
-                Vector3 foot = V(.07f * h, h, .05f * h), dir = V(Mathf.Cos(a), .5f, Mathf.Sin(a)).normalized;
-                d = Smin(d, Cap(p, foot, foot + dir * (.95f - i * .05f), .12f, .012f), .08f);
-            }
-            d += (Fbm(p * 2.3f, 3) - .5f) * .14f;
-            id = p.y > 3.95f ? 1 : 0;
-            return d;
-        }
-
-        // The altar in the middle of the hollow: a ringed dais and a tall rose crystal.
-        static float Altar(Vector3 p, out int id)
-        {
-            float ring = new Vector2(p.x, p.z).magnitude;
-            float dais = Mathf.Max(ring - 1.65f, Mathf.Abs(p.y - .2f) - .22f) - .06f;
-            dais = Mathf.Min(dais, Mathf.Max(ring - 1.15f, Mathf.Abs(p.y - .5f) - .14f) - .05f);
-            dais += Rock(p, 1.8f, .07f, out float groove);
-            float crystal = Cap(p, V(0, .5f, 0), V(0, 3.4f, 0), .5f, .04f);
-            for (int i = 0; i < 4; i++)
-            {
-                float a = i * 1.57f + .5f;
-                crystal = Mathf.Min(crystal, Cap(p, V(Mathf.Cos(a) * .3f, .5f, Mathf.Sin(a) * .3f), V(Mathf.Cos(a) * .85f, 1.7f + i * .22f, Mathf.Sin(a) * .85f), .22f, .02f));
-            }
-            id = crystal < dais || groove > .85f ? 1 : 0;
-            return Mathf.Min(dais, crystal);
         }
 
         // ---------------------------------------------------------------- floor
@@ -454,19 +417,13 @@ namespace BladeTrail.Foes
             AssetDatabase.CreateAsset(meadowFloor, library);
             var quarryFloor = Floor("QuarryFloor", HuntMap.Quarry, HuntMap.Roads[HuntMap.ToQuarry], QuarryDust, QuarryStone, QuarryPath);
             AssetDatabase.AddObjectToAsset(quarryFloor, library);
-            var hollowFloor = Floor("HollowFloor", HuntMap.Hollow, HuntMap.Roads[HuntMap.ToHollow], HollowSoil, HollowAsh, HollowPath);
-            AssetDatabase.AddObjectToAsset(hollowFloor, library);
             var ground = Finish("FoeGround", "Stone", .1f, 0, 3.2f);
 
-            System.Func<Vector3, Vector3, Color> warm = RockColour, cold = HollowColour;
+            System.Func<Vector3, Vector3, Color> warm = RockColour;
             var boulderA = Prop("BoulderA", V(-2.6f, -.5f, -2.3f), V(3f, 3f, 2.3f), .085f, (Vector3 p, out int id) => Boulder(p, false, out id), warm, Amber, library);
             var boulderB = Prop("BoulderB", V(-2.6f, -.5f, -1.9f), V(1.9f, 4.6f, 1.9f), .085f, (Vector3 p, out int id) => Boulder(p, true, out id), warm, Amber, library);
             var amber = Prop("AmberCrystals", V(-2f, -.4f, -2f), V(2f, 3.3f, 2f), .05f, Crystals, warm, Amber, library);
             var monolith = Prop("Monolith", V(-2.4f, -.5f, -2.2f), V(2.4f, 6.4f, 2.2f), .07f, Monolith, warm, Amber, library);
-            var darkA = Prop("DarkBoulderA", V(-2.6f, -.5f, -2.3f), V(3f, 3f, 2.3f), .085f, (Vector3 p, out int id) => Boulder(p, false, out id), cold, Pink, library);
-            var spire = Prop("ThornSpire", V(-1.4f, -.4f, -1.4f), V(1.6f, 4.7f, 1.5f), .045f, Spire, cold, Pink, library);
-            var rose = Prop("RoseCrystals", V(-2f, -.4f, -2f), V(2f, 3.3f, 2f), .05f, Crystals, cold, Pink, library);
-            var altar = Prop("Altar", V(-2f, -.3f, -2f), V(2f, 3.7f, 2f), .05f, Altar, cold, Pink, library);
 
             var root = new GameObject(GroundsName).transform;
             root.SetParent(scenery.transform, false);
@@ -479,6 +436,8 @@ namespace BladeTrail.Foes
             Color[] roadSoil = { MeadowSoil, QuarryDust, HollowSoil, RoadSoil }, roadPath = { MeadowPath, QuarryPath, HollowPath, RoadPath };
             for (int i = 0; i < HuntMap.Roads.Length; i++)
             {
+                // The road to the hollow is paved and dressed with the hollow itself (FoeBuilder.Hollow.cs).
+                if (i == HuntMap.ToHollow) continue;
                 var mesh = RoadFloor(roadNames[i], HuntMap.Roads[i], 4f, i == HuntMap.ToGate ? 1.5f : 2f, roadSoil[i], roadPath[i]);
                 AssetDatabase.AddObjectToAsset(mesh, library);
                 Part(roadNames[i], roads, Vector3.zero, mesh, ground);
@@ -520,27 +479,7 @@ namespace BladeTrail.Foes
                 Lamp("Crystal light", quarry, at + V(0, 2f, 0), Amber, 1.4f, 10);
             }
 
-            // The charmed hollow: dark stone, thorn and rose light.
-            var hollow = new GameObject("Charmed hollow").transform; hollow.SetParent(root, false);
-            Part("Floor", hollow, Vector3.zero, hollowFloor, ground);
-            Put("Altar", hollow, altar, HuntMap.Hollow, 0, 1, rock, glow);
-            Lamp("Altar light", hollow, HuntMap.Hollow + V(0, 3.2f, 0), Pink, 2.4f, 26);
-            open = Opening(HuntMap.ToHollow, HuntMap.Hollow);
-            for (int i = 0; i < 24; i++)
-            {
-                float a = i * 360f / 24 + between(-4, 4);
-                if (Mathf.Abs(Mathf.DeltaAngle(a, open)) < 17) continue;
-                Vector3 at = HuntMap.Hollow + Quaternion.Euler(0, -a, 0) * Vector3.right * (HuntMap.Radius + between(2f, 4.6f));
-                var mesh = i % 3 == 0 ? rose : i % 3 == 1 ? spire : darkA;
-                Put(mesh.name, hollow, mesh, at, between(0, 360), mesh == spire ? between(1.8f, 3f) : between(1.5f, 2.3f), rock, glow);
-                if (mesh == rose) Lamp("Rose light", hollow, at + V(0, 2f, 0), Pink, 1.3f, 9);
-            }
-            foreach (var spot in HuntMap.Pillars)
-            {
-                Vector3 at = HuntMap.Hollow + V(spot.x, 0, spot.y);
-                Put("Thorn spire", hollow, spire, at, between(0, 360), 1.25f, rock, glow);
-                Lamp("Thorn light", hollow, at + V(0, 3.4f, 0), Pink, 1.2f, 9);
-            }
+            // The charmed hollow and its road are raised last, by their own builder.
 
             // Where the roads part.
             var wood = AssetDatabase.LoadAssetAtPath<Material>(Valley + "Oak.mat");
@@ -575,6 +514,7 @@ namespace BladeTrail.Foes
             var dressing = new GameObject("Road dressing").transform; dressing.SetParent(root, false);
             for (int i = 0; i < HuntMap.Roads.Length; i++)
             {
+                if (i == HuntMap.ToHollow) continue;
                 var road = HuntMap.Roads[i];
                 var lantern = Tinted("Lantern" + i, (Color32)Color.Lerp(roadLight[i], Color.white, .25f), library);
                 Vector3 along = (road.to - road.from).normalized, across = new Vector3(along.z, 0, -along.x);
@@ -591,13 +531,14 @@ namespace BladeTrail.Foes
             Color32[] cloth = { new Color32(66, 132, 62, 235), new Color32(196, 120, 34, 235), new Color32(150, 44, 110, 235) };
             var trimMesh = Tinted("BannerTrim", new Color32(226, 190, 104, 235), library);
             var clothLook = AssetDatabase.LoadAssetAtPath<Material>(Valley + "Cloth.mat");
-            System.Func<Vector3, Vector3, Color>[] stone = { warm, warm, cold };
-            for (int i = 0; i < Grounds.Length; i++)
+            System.Func<Vector3, Vector3, Color>[] stone = { warm, warm };
+            for (int i = 0; i < stone.Length; i++)
             {
                 var arch = Prop("Gateway" + i, V(-6.2f, -.5f, -1.7f), V(6.2f, 7f, 1.7f), .085f, Arch, stone[i], roadLight[i], library);
                 Gateway(dressing, arch, Tinted("Banner" + i, cloth[i], library), trimMesh, clothLook, i, Grounds[i], roadLight[i]);
             }
 
+            DressHollow(scenery.transform, root);
             MoveSlimes(library);
 
             EditorSceneManager.MarkSceneDirty(scenery.scene);

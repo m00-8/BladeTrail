@@ -60,6 +60,15 @@ namespace BladeTrail
         // Four things stand in each of those two besides the centrepiece, at these offsets from the middle.
         public static readonly Vector2[] Pillars = { new Vector2(10, 9), new Vector2(-11, 7), new Vector2(8, -11), new Vector2(-9, -10) };
 
+        // Her likeness in stone stands on either side of the mouth of the hollow's road, and is solid.
+        public const float WardenRadius = 1.5f;
+        public static Vector3 Warden(int side)
+        {
+            var road = Roads[ToHollow];
+            Vector3 along = (road.to - road.from).normalized, across = new Vector3(along.z, 0, -along.x);
+            return road.from - along * .5f + across * (side * (road.half + 2.1f));
+        }
+
         public static bool NearPillar(Vector3 centre, Vector3 p, float body)
         {
             foreach (var spot in Pillars)
@@ -86,6 +95,7 @@ namespace BladeTrail
             foreach (var road in Roads) ValleyWalk.AddRoad(road.from.x, road.from.z, road.to.x, road.to.z, road.half);
             ValleyWalk.AddCircle(Quarry.x, Quarry.z, MonolithRadius);
             ValleyWalk.AddCircle(Hollow.x, Hollow.z, AltarRadius);
+            for (int side = -1; side <= 1; side += 2) { Vector3 at = Warden(side); ValleyWalk.AddCircle(at.x, at.z, WardenRadius); }
             foreach (var spot in Pillars)
             {
                 ValleyWalk.AddCircle(Quarry.x + spot.x, Quarry.z + spot.y, PillarRadius);

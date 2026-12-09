@@ -221,6 +221,8 @@ namespace BladeTrail
                     float tint=Mathf.Clamp01(Mathf.PerlinNoise(x*.11f+12,z*.12f+38)*1.46f-.26f+R(-.15f,.15f));
                     var leaf=Color.Lerp(new Color(.245f,.436f,.188f),new Color(.735f,.72f,.352f),tint);
                     var origin=new Vector3(x,0,z);
+                    // The road to the charmed hollow is paved; nothing grows on it. The draws below are still made, so the rest of the grass is where it always was.
+                    bool paved=HuntMap.FromRoad(HuntMap.Roads[HuntMap.ToHollow],x,z)<3.3f;
                     for(int k=0;k<6;k++)
                     {
                         float a=k*2.39996f+R(-.39f,.39f);
@@ -229,7 +231,8 @@ namespace BladeTrail
                         var stem=origin+new Vector3(R(-.12f,.12f),-.005f,R(-.12f,.12f));
                         var w=new Vector3(-si,0,co)*R(.009f,.024f);
                         var tip=stem+new Vector3(reach*co,R(.61f,1.2f)*height,reach*si);
-                        strip.Blade(stem,w,tip,leaf*R(.8f,1.16f));
+                        Color blade=leaf*R(.8f,1.16f);
+                        if(!paved)strip.Blade(stem,w,tip,blade);
                     }
                 }
                 if(strip.Count==0)continue;

@@ -10,6 +10,9 @@ namespace BladeTrail
         HuntGround quarry,hollow;
         float charmUntil=-9;Vector3 charmSource;
         public const float CharmTime=.5f,CharmPull=5.5f;
+        // A swat sends the player sliding back: this fast at first, slowing, about a fifth of it in metres.
+        Vector3 shove;
+        public const float SwatPush=27f,SwatDrag=5f;
 
         void PrepareHunt()
         {
@@ -24,8 +27,11 @@ namespace BladeTrail
             hollow=stage.gameObject.AddComponent<HuntGround>();
             hollow.Build(SlimeKind.Succubus,HuntMap.Hollow,HuntMap.Radius,5,7f,HuntMap.AltarRadius+1.2f,
                 new SlimeStats{health=260,detection=17,abandon=34,leash=60,speed=3.1f,attackRange=14f,attackCooldown=2.7f});
-            quarry.PlayerHit+=OnSlimeHit;hollow.PlayerHit+=OnSlimeHit;
+            quarry.PlayerHit+=OnSlimeHit;hollow.PlayerHit+=OnSwat;
             hollow.Charmed+=OnCharm;
+            hollow.Swung+=a=>fx.At("Swat",a.transform.position+Vector3.up*1.7f,.95f,18);
+            // The hollow darkens the day for whoever walks into it.
+            stage.gameObject.AddComponent<HollowMood>().Begin(head);
         }
 
         // The golems and the succubi are out for as long as the hunt goes on, whatever the meadow is doing.
@@ -50,13 +56,22 @@ namespace BladeTrail
                     transform.position+=next-here;
                 }
             }
+            if(shove.sqrMagnitude>.09f && !game.Finished)
+            {
+                // Struck away: the slide covers the same ground at any frame rate, and stops at whatever the feet cannot cross.
+                float dt=Mathf.Min(Time.deltaTime,.05f),keep=Mathf.Exp(-SwatDrag*dt);
+                Vector3 here=head.position,next=ValleyWalk.Move(here,shove*((1-keep)/SwatDrag));
+                transform.position+=next-here;
+                shove*=keep;
+            }
+            else shove=Vector3.zero;
         }
 
         void EndHunt()
         {
             if(quarry && quarry.Running)quarry.End();
             if(hollow && hollow.Running)hollow.End();
-            charmUntil=-9;
+            charmUntil=-9;shove=Vector3.zero;
         }
 
         // A charm that lands hurts a little and pulls for half a second. One already at work is not renewed.
@@ -72,6 +87,24 @@ namespace BladeTrail
             charmUntil=Now+CharmTime;charmSource=caster.transform.position;
             rig.CancelInput();
             Note("매혹!  ·  서큐버스 쪽으로 끌려갑니다",.8f);
+        }
+
+        // The back of her hand: it hurts a little, breaks whatever the hands were doing and throws the player back from her.
+        void OnSwat(FieldSlime foe)
+        {
+            if(!game.InField || game.Finished || !foe.Alive)return;
+            if(Now-recentDash<.54f){Note("쳐내기 회피",.6f);return;}
+            var result=game.ReceiveSlimeHit(8);
+            fx.Sound(result==WarriorRun.Outcome.Death?"Lose":"Hurt");fx.Sound("Shove",.85f);hud.Flash(true);
+            rig.Buzz(true,.7f,.24f);rig.Buzz(false,.7f,.24f);rig.Shake(.5f);
+            if(result==WarriorRun.Outcome.Death){field.End();EndHunt();return;}
+            Vector3 away=Feet-foe.transform.position;away.y=0;
+            if(away.sqrMagnitude<.01f)away=foe.transform.forward;
+            shove=away.normalized*SwatPush;
+            // Knocked out of her reach, and out of her charm with it.
+            charmUntil=-9;
+            rig.CancelInput();
+            Note("서큐버스가 쳐냈습니다  ·  가까이 가면 밀려납니다",.9f);
         }
 
         // Flat distance from the feet to a foe's skin.

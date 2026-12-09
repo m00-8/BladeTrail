@@ -51,10 +51,10 @@ namespace BladeTrail
         public int Generation { get; private set; }
         public float HitRadius => free ? reach : agent.radius;
         // Where an arrow or a skill should look for the body, and how big it is there.
-        public float AimHeight => Kind == SlimeKind.Golem ? 1.75f : Kind == SlimeKind.Succubus ? 1.45f : HitRadius;
-        public float AimSize => Kind == SlimeKind.Golem ? 1.35f : Kind == SlimeKind.Succubus ? .62f : HitRadius;
+        public float AimHeight => Kind == SlimeKind.Golem ? 1.75f : Kind == SlimeKind.Succubus ? 1.8f : HitRadius;
+        public float AimSize => Kind == SlimeKind.Golem ? 1.35f : Kind == SlimeKind.Succubus ? .76f : HitRadius;
         // How high above the feet the health bar sits.
-        public float Crown => Kind == SlimeKind.Golem ? 3.75f : Kind == SlimeKind.Succubus ? 2.75f : HitRadius * 2 + .55f;
+        public float Crown => Kind == SlimeKind.Golem ? 3.75f : Kind == SlimeKind.Succubus ? 3.35f : HitRadius * 2 + .55f;
 
         NavMeshAgent agent;
         CapsuleCollider body;
@@ -68,6 +68,41 @@ namespace BladeTrail
         Vector3 size;
         float nextAttack, nextPath, jump, hitFlash;
         bool impacted;
+        // The succubus keeps her distance, but whoever walks up to her is struck away with the back of
+        // her hand: she steps in, it lands, and she is not ready to do it again for a while.
+        bool swat; float nextSwat;
+        const float SwatRange = 3.1f, SwatTime = .8f, SwatCooldown = 3.2f;
+        // Thrown by a blow (an ultimate): it slides off along the ground, slowing, and does nothing else
+        // until it has stopped. A strike in progress is broken off.
+        Vector3 knock;
+        const float KnockDrag = 5f;
+
+        // Sends it sliding: `push` is its speed at the start, and it slides about a fifth of that far.
+        public void Shove(Vector3 push)
+        {
+            if (!Alive) return;
+            push.y = 0;
+            knock += push;
+            if (State == SlimeState.Attack) { State = SlimeState.Chase; nextAttack = Time.time + stats.attackCooldown; }
+        }
+
+        // One frame of the slide. True while it is still sliding.
+        bool Knocked()
+        {
+            if (knock.sqrMagnitude < .09f) { knock = Vector3.zero; return false; }
+            // The exact share of the slide this frame covers, so it goes the same way at any frame rate.
+            float dt = Time.deltaTime, keep = Mathf.Exp(-KnockDrag * dt);
+            Vector3 step = knock * ((1 - keep) / KnockDrag);
+            knock *= keep;
+            if (free)
+            {
+                Vector3 next = transform.position + step;
+                if (ground.CanStand(next, reach)) transform.position = next; else knock = Vector3.zero;
+            }
+            else if (agent.isOnNavMesh) agent.Move(step);
+            hitFlash = Mathf.Max(0, hitFlash - dt);
+            return true;
+        }
 
         internal void ConfigureFoe(HuntGround owner, GameObject art)
         {
@@ -86,14 +121,15 @@ namespace BladeTrail
         {
             Kind = kind; stats = settings; Target = player; Home = position;
             Maximum = Health = Mathf.Max(1, hp);
-            Generation++;
-            reach = kind == SlimeKind.Golem ? 1.2f : .5f;
-            float tall = kind == SlimeKind.Golem ? 3.3f : 2.3f;
+            Generation++; knock = Vector3.zero;
+            reach = kind == SlimeKind.Golem ? 1.2f : .6f;
+            float tall = kind == SlimeKind.Golem ? 3.3f : 2.85f;
             body.radius = reach; body.height = tall; body.center = Vector3.up * tall * .5f;
             Vector3 look = player.position - position; look.y = 0;
             transform.SetPositionAndRotation(position, look.sqrMagnitude > .01f ? Quaternion.LookRotation(look) : Quaternion.identity);
             State = SlimeState.Idle;
             nextAttack = Time.time + 1.2f; jump = hitFlash = 0; impacted = false;
+            swat = false; nextSwat = Time.time + 1f;
             strafe = (GetInstanceID() & 1) == 0 ? 1 : -1;
             gameObject.SetActive(true);
         }
@@ -118,6 +154,7 @@ namespace BladeTrail
 
         void FreeUpdate()
         {
+            if (Knocked()) { if (motion) motion.Pose(Kind, -1, Mathf.Max(hitFlash, .08f), 0, Time.deltaTime); return; }
             var player = field.Player;
             Vector3 p = player.position, here = transform.position;
             float d = Distance(p, here);
@@ -152,7 +189,9 @@ namespace BladeTrail
                     if (d > 10.5f) { if (Step(p, stats.speed)) moving = 1; }
                     else if (d < 6f) { if (Step(here + away * 3 + side, stats.speed)) moving = 1; else strafe = -strafe; }
                     else if (Step(here + side * 3, stats.speed * .45f)) moving = .5f; else strafe = -strafe;
-                    if (d <= stats.attackRange && Time.time >= nextAttack) { State = SlimeState.Attack; jump = 0; impacted = false; }
+                    // Someone at arm's length is swatted away before anything else.
+                    if (d <= SwatRange && Time.time >= nextSwat) { State = SlimeState.Attack; swat = true; jump = 0; impacted = false; ground.Swing(this); }
+                    else if (d <= stats.attackRange && Time.time >= nextAttack) { State = SlimeState.Attack; swat = false; jump = 0; impacted = false; }
                 }
             }
             else if (State == SlimeState.Attack)
@@ -170,6 +209,26 @@ namespace BladeTrail
                     }
                     if (jump >= 1.9f) { State = SlimeState.Chase; nextAttack = Time.time + stats.attackCooldown; }
                 }
+                else if (swat)
+                {
+                    // She turns on them and steps in until the hand lands.
+                    if (jump < FoeBody.SwatLands)
+                    {
+                        Face(p, 480);
+                        if (d > 1.9f && Step(p, 3.6f)) moving = 1;
+                    }
+                    if (!impacted && jump >= FoeBody.SwatLands)
+                    {
+                        impacted = true;
+                        Vector3 to = p - here; to.y = 0;
+                        if (d <= FoeBody.SwatReach && Vector3.Dot(to.normalized, transform.forward) > .2f) field.Contact(this);
+                    }
+                    if (jump >= SwatTime)
+                    {
+                        State = SlimeState.Chase; nextSwat = Time.time + SwatCooldown;
+                        nextAttack = Mathf.Max(nextAttack, Time.time + .7f);
+                    }
+                }
                 else
                 {
                     Face(p, 300);
@@ -178,7 +237,7 @@ namespace BladeTrail
                 }
             }
             hitFlash = Mathf.Max(0, hitFlash - Time.deltaTime);
-            if (motion) motion.Pose(Kind, State == SlimeState.Attack ? jump : -1, hitFlash, moving, Time.deltaTime);
+            if (motion) motion.Pose(Kind, State == SlimeState.Attack ? jump : -1, hitFlash, moving, Time.deltaTime, swat);
         }
 
         internal void Configure(SlimeField owner, MeshFilter template)
@@ -202,7 +261,7 @@ namespace BladeTrail
             Target = player;
             Home = position;
             Maximum = Health = Mathf.Max(1, hp);
-            Generation++;
+            Generation++; knock = Vector3.zero;
             float scale = kind == SlimeKind.Splitter ? 1.8f : kind == SlimeKind.Fragment ? .92f : 1.15f;
             size = Vector3.one * scale;
             agent.agentTypeID = agentType;
@@ -280,6 +339,16 @@ namespace BladeTrail
             if (!Alive || !field.Running) return;
             if (free) { FreeUpdate(); return; }
             if (!agent.isOnNavMesh) return;
+            if (Knocked())
+            {
+                // Squashed flat by the blow while it slides.
+                if (agent.hasPath) agent.ResetPath();
+                nextPath = 0;
+                float flat = .12f + hitFlash;
+                visual.localPosition = Vector3.zero;
+                visual.localScale = Vector3.Scale(size, new Vector3(1 + flat, 1 - flat, 1 + flat));
+                return;
+            }
             var player = field.Player;
             var p = player.position;
             float d = Distance(p, transform.position);

@@ -44,7 +44,9 @@ namespace BladeTrail
         // A little mana turns one strong hit or one full draw into a charged one at once.
         public bool SpendMana()
         {
-            if(Finished || Mana<ChargeCost) return false;
+            if(Finished) return false;
+            if(Unlimited) return true;
+            if(Mana<ChargeCost) return false;
             Mana-=ChargeCost;
             return true;
         }

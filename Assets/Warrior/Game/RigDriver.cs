@@ -36,6 +36,16 @@ namespace BladeTrail
         // The free hand holds the bowstring at PullPoint, in world space.
         public bool Pulling { get; protected set; }
         public Vector3 PullPoint { get; protected set; }
+        // The archer's arrow, taken from the quiver on the back before every draw: the hand that holds
+        // one (0 left, 1 right) or -1. A draw only starts with an arrow, so Pulling means one is on the
+        // string. The walker says whether the quiver has any left. A hand that reaches into an empty
+        // quiver, or takes the string without an arrow, raises a flag that the walker answers and clears.
+        [System.NonSerialized] public int ArrowHand = -1;
+        [System.NonSerialized] public bool ArrowsLeft = true, QuiverEmpty, NoArrow;
+        // Where the mouth of the quiver on the back is and which way it opens, in world space, while the
+        // walker can see the quiver. A rig that moves the hand by itself takes the arrow from there.
+        [System.NonSerialized] public bool QuiverSeen;
+        [System.NonSerialized] public Vector3 QuiverMouth, QuiverOut;
         // Walking speed multiplier of the chosen class.
         public float Pace = 1f;
         // Both stay open until a class is chosen. After that only its own weapon can be taken.
@@ -45,9 +55,16 @@ namespace BladeTrail
         public bool Rooted;
         // The skill asked for this frame, 0 to 2, or -1. The walker takes it and clears it.
         [System.NonSerialized] public int SkillRequest = -1;
+        // Key 7 on the class choice asks to turn the developer's run on or off. The walker takes it and clears it.
+        [System.NonSerialized] public bool DeveloperRequest;
         // A skill has been cast. A rig that acts it out returns how long until the moment of release,
         // and the skill is let go then; 0 lets it go at once.
         public virtual float SkillCast(int skill) { return 0; }
+        // A blow felt through the view, 0..1. Only the desktop archer's view trembles; a headset is never shaken.
+        public virtual void Shake(float amount) {}
+        // The turn the rig adds to the view while it acts a cast out (the draw, the kick). Where the
+        // player aims leaves it out, or the kick of the release would lift the shot it belongs to.
+        public virtual Quaternion ViewTurn => Quaternion.identity;
         // How the bow is turned in the palm of the hand that holds it, for a rig whose hands carry the
         // bow. The desktop sets the hand from the bow instead.
         public virtual Quaternion BowInPalm(bool left) { return Quaternion.identity; }
@@ -82,7 +99,7 @@ namespace BladeTrail
 
         public virtual void CancelInput()
         {
-            Charging=false; Pulling=false; waitForNeutral=true;
+            Charging=false; Pulling=false; waitForNeutral=true; ArrowHand=-1;
             InputCancelled?.Invoke();
         }
         public abstract void Setup(Camera eye, Transform left, Transform right, GameObject relic, GameObject bow,

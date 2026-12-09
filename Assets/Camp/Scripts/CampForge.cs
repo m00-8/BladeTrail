@@ -19,6 +19,8 @@ namespace BladeTrail
             // Sits at the middle of the hanging weapon, +Y along its length.
             public Transform node;
             [Min(.1f)] public float length = 1.1f;
+            // A bundle of arrows instead of a weapon: how many it holds. It never sells out.
+            [Min(0)] public int arrows;
             [System.NonSerialized] public bool sold;
             [System.NonSerialized] public float lift;
         }

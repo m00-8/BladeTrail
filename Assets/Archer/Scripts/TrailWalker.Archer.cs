@@ -50,6 +50,15 @@ namespace BladeTrail
             Vector3 origin=transform.position+next-here;origin.y=hopBase+hopLift;
             transform.position=origin;
         }
+        // The archer's air: on a desktop the view glows once the bow is chosen, and the guardian's hall
+        // has music of its own that comes up as the guardian takes the nave and dies away when the
+        // fight is won, lost or left.
+        void ArcherMood()
+        {
+            if(desk)desk.Bloom(Archer && game.Chosen);
+            bool on=Archer && game.Chosen && !game.Finished && game.Area==Zone.Guardian && boss && boss.activeSelf;
+            fx.Music("Hall",on?.42f:0,on?2.5f:1.6f);
+        }
         // Lets the string down without a shot.
         void Slacken()
         {
@@ -65,12 +74,15 @@ namespace BladeTrail
             if(!pull)
             {
                 if(!wasPulling)return;
+                // A draw too short to shoot lets the arrow back down; a shot spends it.
                 int power=WarriorRun.ShotPower(draw,focused);
-                if(power>0)
+                if(power>0 && game.SpendArrow())
                 {
                     archery.Loose(draw,power,focused);
                     fx.Sound("Loose",.5f+.3f*draw);
+                    if(focused)fx.Sound("Focus",.75f);
                     rig.Buzz(rig.LeftHeld,.25f+.55f*draw,.07f);rig.Buzz(!rig.LeftHeld,.3f,.03f);
+                    Spent();
                 }
                 Slacken();charge=0;
                 return;
@@ -120,8 +132,18 @@ namespace BladeTrail
                 text=!open?"갑옷에 막혔습니다  ·  빈틈을 노리세요":hit.Focused?"집중 사격  ·  별빛 화살":hit.Power>=14?"빈틈 명중  ·  강한 화살":"빈틈 명중";
                 if(game.Area==Zone.Won){boss.SetActive(false);fx.Sound("Win");endTime=Now;}
             }
-            else {fx.At("Arrow",hit.Point);return;}
-            fx.Spark(where);fx.At("Trace",where);hud.Flash(false);
+            else
+            {
+                if(skills)skills.ArrowStruck(hit.Shaft,hit.Point,hit.Way,false,hit.Focused);
+                else fx.At("Arrow",hit.Point);
+                return;
+            }
+            // The arrow goes in with splinters and a puff off the hide; a focused one goes off hot, the
+            // view trembles with it and time catches for a breath.
+            if(skills)skills.ArrowStruck(hit.Shaft,hit.Point,hit.Way,true,hit.Focused);
+            else {fx.Spark(where);fx.At("Trace",where);}
+            if(hit.Focused){rig.Shake(.32f);if(slowEnd<=0){Time.timeScale=.3f;slowEnd=Now+.06f;}}
+            hud.Flash(false);
             Note(text,.72f);
         }
     }

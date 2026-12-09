@@ -9,45 +9,123 @@ namespace BladeTrail
         CampBow bow;
         float pull;
 
-        // Hold to draw, let go to loose. Right click lets the string down.
+        // Hold to draw, let go to loose. Right click lets the string down. Every shot starts with an
+        // arrow from the quiver: the right hand goes back over the shoulder for it and brings it to the
+        // string, and only then does the draw begin. With the quiver empty nothing is drawn.
+        // The hand reaches the quiver at Grasp, and the arrow's point is out of it at Clear.
+        const float FetchTime=.4f, Grasp=.36f, Clear=.6f;
+        float fetchAt=-1; bool asked;
+        // 0 to 1 while the hand fetches an arrow, 1 once it is on the string, -1 with none.
+        float Fetch=>fetchAt<0?-1:Mathf.Clamp01((Time.time-fetchAt)/FetchTime);
         void DrawBow(Keyboard k,Mouse m,bool armed,float dt)
         {
             Guarding=Charging=Quick=false;trace=-1;
             bool hold=armed && drink<0 && ((m!=null && m.leftButton.isPressed)||k.kKey.isPressed);
             if(Pulling && m!=null && m.rightButton.wasPressedThisFrame){CancelInput();hold=false;}
-            pull=hold?Mathf.Min(1,pull+Mathf.Min(dt,.07f)/.62f):0;
-            Pulling=hold;
+            if(!hold){fetchAt=-1;asked=false;}
+            else if(fetchAt<0 && !asked)
+            {
+                asked=true;
+                if(ArrowsLeft)fetchAt=Time.time;else QuiverEmpty=true;
+            }
+            bool nocked=Fetch>=1;
+            pull=hold&&nocked?Mathf.Min(1,pull+Mathf.Min(dt,.07f)/.62f):0;
+            Pulling=hold&&nocked;
+            // The arrow is in the hand from the moment the hand reaches the quiver.
+            ArrowHand=Fetch>=Grasp?1:-1;
         }
 
         // A skill is shot with a draw of its own: the bow comes up, the string is snatched back and let
-        // go, and the view moves with it. The piercing shot is loosed level and kicks; the storm is
-        // loosed with the bow canted flat; the rain is loosed up into the sky, and the eyes follow it.
-        const float CastDraw=.2f, CastEnd=.72f;
-        int cast=-1; float castAt; bool castLoosed;
+        // go, and the view moves with it. The piercing shot is drawn back, held a breath on the aim and
+        // loosed level, and kicks; the storm is loosed with the bow canted flat; the rain is loosed along
+        // the aim wherever the player holds it, the bow canted only a little, and the view stays on the
+        // aim: the arrow arches up only if it was aimed up (TrailSkills.Archer.cs).
+        // The ultimate is drawn slowly and held, the view sinking a little into the stance, and kicks
+        // hardest of all. The storm and the rain are snatched back and held while the arrow on the string
+        // is filled with the skill (TrailSkills.Windup.cs): the stance is taken as fast as the string comes
+        // back, and the hold tightens a little up to the loose.
+        // Every skill takes its time on the string: 1 is drawn in .55 s and held on the aim for .3 s more,
+        // 2, 3 and 4 are held while the arrow fills, each longer than the last.
+        const float CastDraw=.85f, CastPull=.55f, CastEnd=1.37f, StormDraw=1.6f, RainDraw=2f, Snatch=.22f, UltimateDraw=2.6f, UltimateEnd=3.25f;
+        int cast=-1; float castAt, castDraw=CastDraw, castEnd=CastEnd, castPull=CastDraw, castRise=CastDraw; bool castLoosed;
+        Quaternion viewTurn=Quaternion.identity;
+        public override Quaternion ViewTurn=>viewTurn;
         public override float SkillCast(int skill)
         {
             if(!Held || !Bow || !bow)return 0;
             cast=skill;castAt=Time.time;castLoosed=false;
-            return CastDraw;
+            castDraw=skill==3?UltimateDraw:skill==1?StormDraw:skill==2?RainDraw:CastDraw;
+            castEnd=skill==3?UltimateEnd:castDraw+CastEnd-CastDraw;
+            bool held=skill==1||skill==2;
+            castPull=held?Mathf.Min(castDraw,Snatch):skill==0?CastPull:castDraw;castRise=held?Mathf.Min(castDraw,Snatch+.08f):skill==0?CastPull:castDraw;
+            return castDraw;
         }
         // Seconds into the skill's shot, or -1.
         float Casting()
         {
             if(cast<0)return -1;
             float since=Time.time-castAt;
-            if(since>CastEnd || !Held || !Bow){cast=-1;return -1;}
+            if(since>castEnd || !Held || !Bow){cast=-1;return -1;}
             return since;
         }
+        // Where the drawing hand sits from the nock, in its own space: back and down from the string so
+        // that the hooked fingers of TrailGrasp.Draw close round it at the nock.
+        static readonly Vector3 StringHand=new Vector3(.0168f,.0198f,-.0366f);
+        // Whether the right hand is on the string: drawn by the player, or held back for a skill up to
+        // its release.
+        public bool OnString{get{if(Pulling)return true;float since=Casting();return since>=0 && since<castDraw;}}
         // 1 with the string back, easing away after the release.
-        static float CastHold(float since){ return Mathf.SmoothStep(0,1,since/CastDraw)*(1-Mathf.SmoothStep(0,1,(since-CastDraw)/(CastEnd-CastDraw))); }
-        Quaternion CastView()
+        float CastHold(float since){ return Mathf.SmoothStep(0,1,since/castRise)*(1-Mathf.SmoothStep(0,1,(since-castDraw)/(castEnd-castDraw))); }
+        // The desktop archer's view glows (TrailBloom); anyone else's is left as it is.
+        TrailBloom bloom;
+        public void Bloom(bool on)
+        {
+            if(!eye)return;
+            if(!bloom)
+            {
+                if(!on)return;
+                bloom=eye.gameObject.AddComponent<TrailBloom>();
+                bloom.Hud=eye.transform.Find("Trail • journey");
+            }
+            if(bloom.enabled!=on)bloom.enabled=on;
+        }
+        // The view a cast leaves on the eyes, with any blow trembling through it. Both stay out of the aim.
+        Quaternion CastView(){return CastPose()*Tremble();}
+        // A blow felt through the view: a short, sharp tremble that dies away, strongest for a blow close
+        // by. Blows that come together do not add up past the hardest of them.
+        float shake,shakeSeed;
+        const float ShakePitch=3f,ShakeYaw=2f,ShakeRoll=1.6f,ShakeSettle=1.8f;
+        public override void Shake(float amount)
+        {
+            amount=Mathf.Clamp01(amount);
+            if(amount<=shake)return;
+            shake=amount;shakeSeed=Random.value*100f;
+        }
+        Quaternion Tremble()
+        {
+            if(shake<=0)return Quaternion.identity;
+            shake=Mathf.Max(0,shake-Time.unscaledDeltaTime*ShakeSettle);
+            // Felt as the square, so a small blow is a twitch and a great one rocks the view.
+            float t=Time.unscaledTime*22f,felt=shake*shake;
+            float x=Mathf.PerlinNoise(shakeSeed,t)*2-1,y=Mathf.PerlinNoise(shakeSeed+13.7f,t)*2-1,z=Mathf.PerlinNoise(shakeSeed+29.1f,t)*2-1;
+            return Quaternion.Euler(x*ShakePitch*felt,y*ShakeYaw*felt,z*ShakeRoll*felt);
+        }
+        Quaternion CastPose()
         {
             float since=Casting();
             if(since<0)return Quaternion.identity;
-            float held=CastHold(since), kick=since<CastDraw?0:Mathf.Exp(-(since-CastDraw)*13f);
-            if(cast==0)return Quaternion.Euler(1.8f*held-5.5f*kick,.8f*held,-2.6f*kick);
-            if(cast==1)return Quaternion.Euler(3.2f*held-6.5f*kick,-2.6f*kick,8f*held-2f*kick);
-            return Quaternion.Euler(-19f*held-3.2f*kick,0,1.5f*kick);
+            float held=CastHold(since), kick=since<castDraw?0:Mathf.Exp(-(since-castDraw)*(cast==3?8f:13f));
+            // Held on the string, a small tremble that tightens up to the loose.
+            float hold=since<castDraw?Mathf.InverseLerp(castPull,castDraw,since):0, tremor=.22f*hold*hold*Mathf.Sin(since*57f);
+            if(cast==0)return Quaternion.Euler(1.8f*held-5.5f*kick+.6f*tremor,.8f*held,-2.6f*kick);
+            if(cast==3)
+            {
+                // A tremble in the held draw that grows until the release.
+                float strain=since<castDraw?Mathf.SmoothStep(0,1,since/castDraw):0;
+                return Quaternion.Euler(2.4f*held-12f*kick+.35f*strain*Mathf.Sin(since*61f),.25f*strain*Mathf.Sin(since*47f),-4f*kick);
+            }
+            if(cast==1)return Quaternion.Euler(3.2f*held-6.5f*kick+tremor,-2.6f*kick,8f*held-2f*kick);
+            return Quaternion.Euler(1.2f*held-4.5f*kick+tremor,0,1.5f*kick);
         }
 
         // 0 with the bow carried low at the side, 1 with it up in front of the eyes.
@@ -63,13 +141,13 @@ namespace BladeTrail
         {
             // The player's own draw comes before a skill's.
             float since=Pulling?-1:Casting();
-            bool casting=since>=0, taut=Pulling||(casting && since<CastDraw);
-            float held=casting?CastHold(since):0, drawn01=casting?(taut?Mathf.SmoothStep(0,1,since/CastDraw):0):pull;
+            bool casting=since>=0, taut=Pulling||(casting && since<castDraw);
+            float held=casting?CastHold(since):0, drawn01=casting?(taut?Mathf.SmoothStep(0,1,since/castPull):0):pull;
             if(Pulling||casting)follow=Time.time+.35f;
             if(raised!=Time.frameCount)
             {
                 raised=Time.frameCount;
-                bool up=Pulling||casting||Time.time<follow;
+                bool up=Pulling||casting||fetchAt>=0||Time.time<follow;
                 raise=Mathf.MoveTowards(raise,up?1:0,Time.deltaTime/(casting?.11f:up?.16f:.3f));
                 // The arrow goes where the bow points, so with a hand on the string the bow is brought
                 // onto the centre of the view at once, ahead of the rest of the lift.
@@ -81,13 +159,12 @@ namespace BladeTrail
             float t=Time.time;
             Vector3 breath=new Vector3(.004f*Mathf.Sin(t*.83f)+.0015f*Mathf.Sin(t*2.9f),.007f*Mathf.Sin(t*1.55f)+.002f*Mathf.Sin(t*3.7f),0);
             Vector3 grip=v.position+look*(Vector3.Lerp(new Vector3(-.27f,-.27f,.42f),new Vector3(.09f,-.17f,.52f),lift)+breath+
-                held*(cast==1?new Vector3(-.1f,-.04f,.05f):cast==2?new Vector3(-.03f,.1f,0):new Vector3(-.02f,.02f,.08f)));
+                held*(cast==1?new Vector3(-.1f,-.04f,.05f):cast==2?new Vector3(-.04f,.02f,.02f):new Vector3(-.02f,.02f,0)));
             Vector3 aim=Vector3.Slerp(look*new Vector3(-.3f,.12f,1).normalized,(v.position+v.forward*42f-grip).normalized,level);
             // Taken from the back, the bow swings in over the left shoulder.
             float o=Out();
             grip=Vector3.Lerp(v.position+f*new Vector3(-.26f,.16f,-.32f),grip,o);
-            if(casting && cast==2)aim=Quaternion.AngleAxis(-30f*held,look*Vector3.right)*aim;
-            Quaternion hold=Quaternion.LookRotation(aim,look*Vector3.up)*Quaternion.Euler(Mathf.Lerp(25,0,level),0,0)*Quaternion.Euler(0,0,Mathf.Lerp(8,0,lift)-(casting && cast==1?78f*held:0))*Quaternion.Euler(-95*(1-o),0,-40*(1-o));
+            Quaternion hold=Quaternion.LookRotation(aim,look*Vector3.up)*Quaternion.Euler(Mathf.Lerp(25,0,level),0,0)*Quaternion.Euler(0,0,Mathf.Lerp(8,0,lift)-(casting?(cast==1?78f:cast==2?12f:0)*held:0))*Quaternion.Euler(-95*(1-o),0,-40*(1-o));
             bow.transform.SetPositionAndRotation(grip,hold);
             // The bow hand closes round the grip with its knuckles up the bow and the back of the hand
             // outward. The hand is set from the bow itself, so that the palm lies on the leather and the
@@ -116,8 +193,49 @@ namespace BladeTrail
             Vector3 low=v.position+f*new Vector3(.36f,-.66f,0)+look*(breath*.6f);
             // Let go, the hand opens by the cheek and falls away to the hip.
             // On the string the palm sits behind it, so that the fingers hook round it at the nock.
-            Vector3 to=taut?PullPoint-drawn*new Vector3(0,-.035f,-.01f):v.position+look*new Vector3(.16f,-.22f,.05f);
-            right.SetPositionAndRotation(Vector3.Lerp(low,to,lift),Quaternion.Slerp(f*Quaternion.Euler(80,0,0)*Quaternion.Euler(0,0,-90),drawn,lift));
+            Vector3 to=taut?PullPoint+drawn*StringHand:v.position+look*new Vector3(.16f,-.22f,.05f);
+            Vector3 hand=Vector3.Lerp(low,to,lift);
+            Quaternion turn=Quaternion.Slerp(f*Quaternion.Euler(80,0,0)*Quaternion.Euler(0,0,-90),drawn,lift);
+            // Fetching an arrow, the hand swings up past the right ear, the elbow high, and comes down on
+            // the nocks standing in the quiver's mouth. It draws the arrow straight up out of the quiver
+            // until the point is clear, then brings it forward over the shoulder and down to the string,
+            // slowing as it gets there; the arrow swings round on the fingers to lie along the bow.
+            float fetch=Pulling?-1:Fetch;
+            if(fetch>=0)
+            {
+                Vector3 mouth=QuiverSeen?QuiverMouth:v.position+f*new Vector3(.14f,-.17f,-.31f);
+                Vector3 outward=QuiverSeen?QuiverOut:f*new Vector3(.17f,.98f,-.03f).normalized;
+                Vector3 nocks=mouth+outward*.17f, clear=mouth+outward*.68f+f*new Vector3(.04f,0,.12f);
+                Quaternion reach=f*Quaternion.LookRotation(new Vector3(.1f,1f,-.5f),Vector3.back);
+                Quaternion rise=f*Quaternion.LookRotation(new Vector3(.15f,1f,.3f),Vector3.back);
+                Vector3 nock=Vector3.Lerp(low,PullPoint+drawn*StringHand,lift);
+                if(fetch<Grasp)
+                {
+                    // Quick off the mark, slowing onto the arrows.
+                    float k=1-Mathf.Pow(1-fetch/Grasp,2.2f);
+                    hand=Arc(hand,v.position+f*new Vector3(.34f,.12f,-.04f),nocks,k);
+                    turn=Quaternion.Slerp(turn,reach,Mathf.SmoothStep(0,1,k));
+                }
+                else if(fetch<Clear)
+                {
+                    float k=Mathf.SmoothStep(0,1,(fetch-Grasp)/(Clear-Grasp));
+                    hand=Vector3.Lerp(nocks,clear,k);
+                    turn=Quaternion.Slerp(reach,rise,k);
+                }
+                else
+                {
+                    float s=(fetch-Clear)/(1-Clear), k=s*s*(3-2*s)*(1-.25f*s*(1-s));
+                    hand=Arc(clear,clear+f*new Vector3(-.06f,.02f,.42f),nock,k);
+                    turn=Quaternion.Slerp(rise,drawn,Mathf.SmoothStep(0,1,Mathf.Min(1,s*1.25f)));
+                }
+            }
+            right.SetPositionAndRotation(hand,turn);
+        }
+
+        static Vector3 Arc(Vector3 from,Vector3 bend,Vector3 to,float t)
+        {
+            float u=1-t;
+            return u*u*from+2*u*t*bend+t*t*to;
         }
     }
 }

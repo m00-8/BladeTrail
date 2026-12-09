@@ -73,7 +73,8 @@ namespace BladeTrail
             }
             if(k.tabKey.wasPressedThisFrame){yaw=pitch=0;}
             transform.rotation=Quaternion.Euler(0,yaw,0);
-            eye.transform.localRotation=Quaternion.Euler(pitch,0,0)*CastView();
+            viewTurn=CastView();
+            eye.transform.localRotation=Quaternion.Euler(pitch,0,0)*viewTurn;
             if(Application.isFocused)
             {
                 Vector3 dir=transform.forward*((k.wKey.isPressed?1:0)-(k.sKey.isPressed?1:0))+
@@ -91,6 +92,7 @@ namespace BladeTrail
                 if(k.digit1Key.wasPressedThisFrame || k.numpad1Key.wasPressedThisFrame)SkillRequest=0;
                 else if(k.digit2Key.wasPressedThisFrame || k.numpad2Key.wasPressedThisFrame)SkillRequest=1;
                 else if(k.digit3Key.wasPressedThisFrame || k.numpad3Key.wasPressedThisFrame)SkillRequest=2;
+                else if(k.digit4Key.wasPressedThisFrame || k.numpad4Key.wasPressedThisFrame)SkillRequest=3;
                 // A skill takes the weapon off the back by itself.
                 if(SkillRequest>=0 && !Held)Take();
             }
@@ -98,6 +100,9 @@ namespace BladeTrail
             {
                 if(k.digit1Key.wasPressedThisFrame || k.numpad1Key.wasPressedThisFrame)Attach(this,false);
                 else if(bowRest && (k.digit2Key.wasPressedThisFrame || k.numpad2Key.wasPressedThisFrame))Attach(this,true,true);
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+                else if(Choosing && (k.digit7Key.wasPressedThisFrame || k.numpad7Key.wasPressedThisFrame))DeveloperRequest=true;
+#endif
             }
             if(Application.isFocused && k.fKey.wasPressedThisFrame)
             {

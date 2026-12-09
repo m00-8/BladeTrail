@@ -16,10 +16,29 @@ namespace BladeTrail
         public bool Held;
         // Set while the hand is closed round the grip of the bow.
         public bool Tight;
+        // Set while the open hand draws a bowstring: the first three fingers hooked round the string at
+        // the nock, the index above the arrow and the other two under it, the little finger curled in
+        // and the thumb tucked down out of the way, never a fist on the string.
+        public bool Hook;
 
-        sealed class Joint { public Transform bone; public Quaternion hold, grasp, wrote, under; }
+        sealed class Joint { public Transform bone; public Quaternion hold, grasp, wrote, under; public int finger, joint; public float side; }
         readonly List<Joint> joints = new List<Joint>();
-        float held, tight;
+        float held, tight, hooked;
+
+        // Degrees away from the open hand, per joint from the knuckle outwards: the curl about X, then
+        // the turn about Y and the spread about Z (on the right hand a negative Z spreads a finger up);
+        // the thumb's three joints after them. Measured on the desktop string with the hand where
+        // TrailDesktop.StringHand puts it: the string lies in the last joint of the first three
+        // fingers, the index finger about 2 cm over the nock, the middle and ring under it, their
+        // knuckles curled further so that all three tips come round the string together.
+        public static readonly Vector3[,] Draw =
+        {
+            { new Vector3(2f, 0, -5f), new Vector3(-72f, 0, 0), new Vector3(-38f, 0, 0) },
+            { new Vector3(-34f, 0, 6f), new Vector3(-78f, 0, 0), new Vector3(-40f, 0, 0) },
+            { new Vector3(-38f, 0, 9f), new Vector3(-90f, 0, 0), new Vector3(-42f, 0, 0) },
+            { new Vector3(-55f, 0, 10f), new Vector3(-85f, 0, 0), new Vector3(-55f, 0, 0) }
+        };
+        public static readonly Vector3[] ThumbDraw = { new Vector3(-10f, 18f, 12f), new Vector3(-30f, 0f, 0f), new Vector3(-25f, 0f, 0f) };
 
         // Degrees away from the clip, per joint from the knuckle outwards. A negative X curls further.
         // Measured against the grip of the bow as TrailDesktop holds it; they go with its numbers.
@@ -62,7 +81,7 @@ namespace BladeTrail
                 else continue;
                 joints.Add(new Joint
                 {
-                    bone = bone, wrote = bone.localRotation, under = bone.localRotation,
+                    bone = bone, wrote = bone.localRotation, under = bone.localRotation, finger = finger, joint = joint, side = side,
                     hold = Quaternion.Euler(hold.x, hold.y * side, hold.z * side),
                     grasp = Quaternion.Euler(grasp.x, grasp.y * side, grasp.z * side)
                 });
@@ -73,6 +92,7 @@ namespace BladeTrail
         {
             held = Mathf.MoveTowards(held, Held ? 1 : 0, Time.deltaTime * 8f);
             tight = Mathf.MoveTowards(tight, Tight ? 1 : 0, Time.deltaTime * 8f);
+            hooked = Mathf.MoveTowards(hooked, Hook ? 1 : 0, Time.deltaTime * 10f);
             foreach (var joint in joints)
             {
                 // A clip that has stopped no longer writes the bone: what is there is then our own pose
@@ -80,6 +100,11 @@ namespace BladeTrail
                 Quaternion now = joint.bone.localRotation;
                 if (now != joint.wrote) joint.under = now;
                 Quaternion more = Quaternion.Slerp(Quaternion.Slerp(Quaternion.identity, joint.hold, held), joint.grasp, tight);
+                if (hooked > 0)
+                {
+                    Vector3 e = joint.finger >= 0 ? Draw[joint.finger, joint.joint] : ThumbDraw[joint.joint];
+                    more = Quaternion.Slerp(more, Quaternion.Euler(e.x, e.y * joint.side, e.z * joint.side), hooked);
+                }
                 joint.wrote = joint.under * more;
                 joint.bone.localRotation = joint.wrote;
             }

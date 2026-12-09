@@ -44,6 +44,13 @@ namespace BladeTrail.Lobby.Mage
             axis = space.InverseTransformDirection(indexBase.position - pinkyBase.position).normalized;
         }
 
+        // The middle of the knuckles and the line across them (little finger → index), in world space.
+        public void Knuckles(out Vector3 middle, out Vector3 across)
+        {
+            middle = (indexBase.position + pinkyBase.position) * .5f;
+            across = indexBase.position - pinkyBase.position;
+        }
+
         // Puts staff (a child of palm, long axis +Y) through the fist: the point holdFraction up the shaft at the
         // tube's centre, the head out of the index side, tilted by tiltEuler about the fist, then nudged by offset.
         public void Hold(Transform staff, Transform palm, float bottom, float top, float holdFraction, Vector3 tiltEuler, Vector3 offset)

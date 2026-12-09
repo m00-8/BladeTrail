@@ -12,6 +12,8 @@ namespace BladeTrail.Lobby.Mage
     // every frame, holds the staff in the Grip pose and G casts.
     // Holster: bring the right hand over the shoulder behind the head and press the grip (the controller's side
     // button) to put the staff on the back; with the hand empty, the same move draws it again. Desk: B.
+    // Blink (StaffBlink): hold the right trigger, point the staff (a straight beam, a magic circle), release. Desk: V.
+    // Barrier (MageShield): hold the left grip, draw a star in the air, release. Desk: N.
     // Meteor (MeteorCall): raise the staff over the head ~1 s, point at the ground, strike down. Desk: hold M.
     // Bolts damage the field slimes through their public TakeDamage. No team script or scene is changed.
     public sealed class MageArms : MonoBehaviour
@@ -46,6 +48,9 @@ namespace BladeTrail.Lobby.Mage
         float giveUp = 8f;
         StaffHolster holster;
         MeteorCall meteor;
+        StaffBlink blink;
+        MageShield shield;
+        Grimoire book;
         AudioSource voice;
         readonly Dictionary<string, AudioClip> bank = new Dictionary<string, AudioClip>();
 
@@ -53,6 +58,9 @@ namespace BladeTrail.Lobby.Mage
         public Transform Palm => palm;
         public bool Headset => vr;
         public bool Holstered => holster && holster.Holstered;
+        // The rig holds another class's weapon (the sword, the bow). The staff from the camp rack (MageRackLink)
+        // is held by the rig too, but it is this staff, so it does not block the spells.
+        bool TeamWeapon => rig.Held && !(rig.HeldItem && rig.HeldItem.job == JobId.Mage);
 
         void Update()
         {
@@ -61,7 +69,7 @@ namespace BladeTrail.Lobby.Mage
             {
                 var k = Keyboard.current;
                 if (k != null && k.bKey.wasPressedThisFrame) holster.Toggle();
-                if (k != null && k.gKey.wasPressedThisFrame && eye && !Holstered && !(meteor && meteor.Busy))
+                if (k != null && k.gKey.wasPressedThisFrame && eye && !Holstered && !(meteor && meteor.Busy) && !(blink && blink.Aiming))
                     staff.Fire(eye.transform.forward);
             }
             if (!Holstered) KeepGrip();
@@ -146,9 +154,35 @@ namespace BladeTrail.Lobby.Mage
             // Desk: M. Not while either hand holds the team sword (its trigger is the sword's then).
             meteor = gameObject.AddComponent<MeteorCall>();
             meteor.Setup(staff, rig.transform, eye.transform, vr,
-                () => Holstered || rig.Held || rig.PotionHeld || ValleyWalk.Finished,
+                () => Holstered || TeamWeapon || rig.PotionHeld || ValleyWalk.Finished || (blink && blink.Aiming) || (shield && shield.Drawing),
                 key => { if (bank.TryGetValue(key, out var clip)) voice.PlayOneShot(clip, .7f); },
                 LeftPalm());   // the free left hand picks the spot
+            // Blink: hold the right trigger and point the staff: a straight beam and a magic circle on the ground;
+            // release to jump there. Desk: V. The rig's transform carries the player (TrailXR is on the XR origin,
+            // TrailDesktop on the desk body); ground moves go through the team's walk check, run twice so TrailXR's
+            // own check of the jump lands on the same spot.
+            blink = gameObject.AddComponent<StaffBlink>();
+            blink.Setup(staff, rig.transform, eye.transform, vr, false,
+                (start, delta) => { var end = ValleyWalk.Move(start, delta); return ValleyWalk.Move(start, end - start); },
+                () => Holstered || (TeamWeapon && !rig.LeftHeld) || rig.PotionHeld || ValleyWalk.Finished || (meteor && meteor.Busy),
+                key => { if (bank.TryGetValue(key, out var clip)) voice.PlayOneShot(clip, .6f); });
+            // Barrier: hold the left grip and draw a star in the air; release to raise it. Desk: N. It works with
+            // the staff on the back too (it is the free hand's spell), but not while the left hand holds something
+            // or the meteor is being aimed with it.
+            // Grimoire: in the right breast of the robe, drawn with the left hand (hold the grip at the chest).
+            // Desk: X. Made before the barrier: the left grip at the chest takes the book, elsewhere draws a star.
+            book = gameObject.AddComponent<Grimoire>();
+            book.Setup(rig.transform, eye.transform, LeftPalm(), vr,
+                () => (rig.Held && rig.LeftHeld) || rig.PotionHeld || ValleyWalk.Finished || (shield && shield.Drawing),
+                key => { if (bank.TryGetValue(key, out var clip)) voice.PlayOneShot(clip, .6f); },
+                (gain, seconds) => { if (rig) rig.Buzz(true, gain, seconds); });
+            shield = gameObject.AddComponent<MageShield>();
+            shield.Setup(rig.transform, eye.transform, LeftPalm(), vr,
+                () => (rig.Held && rig.LeftHeld) || rig.PotionHeld || ValleyWalk.Finished || (meteor && meteor.Busy)
+                      || (book && (book.Held || book.HandAtChest)),
+                key => { if (bank.TryGetValue(key, out var clip)) voice.PlayOneShot(clip, .7f); },
+                (gain, seconds) => { if (rig) rig.Buzz(true, gain, seconds); },
+                (gain, seconds) => { if (rig) rig.Buzz(false, gain, seconds); }, staff);
             Debug.Log("[Mage] Staff given: " + (vr ? "right controller (" + (palm.parent ? palm.parent.name + "/" : "") + palm.name + ")" : "desk hand (TrailDesktop right palm)") +
                       ", team rig " + rig.GetType().Name + ", XR running " + XrRunning());
         }

@@ -65,14 +65,18 @@ namespace BladeTrail.Healer.Dev
             cam.enabled = false;
             cam.nearClipPlane = 0.03f;
             cam.fieldOfView = fov;
+            crossMode = System.Array.IndexOf(args, "-healerCrossDemo") >= 0;   // 12/10: 궁 대신 성호 → 기도
+            HealerAudio.Played += OnSound;
             try
             {
-                yield return Flow(ult, cfg);
+                if (crossMode) yield return CrossFlow(cfg);
+                else yield return Flow(ult, cfg);
             }
             finally
             {
                 recording = false;
                 cfg.ultTimeout = keepTimeout;
+                HealerAudio.Played -= OnSound;
             }
             yield return null;
             Debug.Log($"[UltDemo] 끝: 프레임 {frame}개 ({frame / (float)fps:0.0}초), 마지막 단계 {stage}, 궁 {ult.Phase}");
@@ -147,6 +151,49 @@ namespace BladeTrail.Healer.Dev
                 yield return new WaitForSeconds(0.5f);
         }
 
+        bool crossMode;
+
+        void OnSound(string name, float volume)
+        {
+            if (recording) Debug.Log($"[UltDemo] 소리 {name} {volume:0.00} 프레임 {frame}");
+        }
+
+        // 12/10 성호 → 기도 (1인칭, 조금 내려다봄). 손은 빛 점 자리(판정 점보다 앞)를 차례로 지난다
+        IEnumerator CrossFlow(HealerConfig cfg)
+        {
+            var hc = rig.healer;
+            var cross = hc.GetComponent<SignOfCross>();
+            var h = rig.R;
+            rig.ResetAll();
+            rig.SetPitch(0f);
+            yield return new WaitForSeconds(0.3f);
+            look = Quaternion.LookRotation(Target(20) - CamPos(), Vector3.up);
+            recording = true;
+            StartCoroutine(Record());
+            SetStage(20);
+            yield return new WaitForSeconds(0.6f);
+            yield return rig.Move(h, new Vector3(0.22f, -0.2f, 0.38f), 0.4f);
+            h.gripToggle = true;
+            yield return new WaitForSeconds(cfg.stage1 + 1.2f);
+            SetStage(21);
+            Vector3 ahead = Vector3.ProjectOnPlane(rig.head.transform.forward, Vector3.up).normalized * cfg.crossHintAhead;
+            for (int i = 0; i < cfg.crossPoints.Length; i++)
+            {
+                yield return rig.Move(h, rig.ToBody(cross.PointWorld(i) + ahead), 0.7f);
+                yield return new WaitForSeconds(0.3f);
+            }
+            SetStage(22);
+            yield return new WaitForSeconds(0.4f);
+            h.gripToggle = false;
+            yield return rig.Move(h, h.rest, 0.5f);
+            Debug.Log($"[UltDemo] 성호 {(hc.Pendant.PrayerCharged ? "완료" : "실패")}");
+            yield return new WaitForSeconds(0.4f);
+            SetStage(23);
+            yield return rig.Prayer();
+            yield return new WaitForSeconds(1.5f);
+            recording = false;
+        }
+
         void SetStage(int s)
         {
             stage = s;
@@ -162,6 +209,12 @@ namespace BladeTrail.Healer.Dev
             var g = ult ? ult.Gate : null;
             var p = hc.Pendant;
             Vector3 eye = CamPos();   // 방향은 카메라 자리에서 잰다
+            if (crossMode)
+            {
+                var hd = rig.head.transform;
+                Vector3 f = Vector3.ProjectOnPlane(hd.forward, Vector3.up).normalized;
+                return hd.position + f * 0.7f + Vector3.down * 0.34f;   // 가슴 앞을 조금 내려다본다 (이마~어깨 점이 다 보이게)
+            }
             Vector3 pend = p ? (p.visual ? p.visual.transform.position : p.transform.position) : eye + rig.head.transform.forward;
             if (g) { lastDoor = g.BottomCenter + Vector3.up * (cfg.ultGateHeight * 0.5f); haveDoor = true; }
             Vector3 door = haveDoor ? lastDoor : eye + rig.head.transform.forward * 10f;   // 문이 사라진 뒤에도 그 자리를 본다

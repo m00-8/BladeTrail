@@ -26,7 +26,12 @@ namespace BladeTrail.Healer
         public static void Play(string name, Vector3 position, float volume = 1f)
         {
             var c = Get(name);
-            if (c) AudioSource.PlayClipAtPoint(c, position, volume);
+            if (!c) return;
+            AudioSource.PlayClipAtPoint(c, position, volume);
+            Played?.Invoke(name, volume);
         }
+
+        // 소리가 날 때마다 (이름, 크기). 시연 영상 촬영이 소리를 영상에 맞춰 넣는 데 쓴다
+        public static event System.Action<string, float> Played;
     }
 }

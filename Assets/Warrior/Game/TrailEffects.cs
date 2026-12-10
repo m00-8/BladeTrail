@@ -133,6 +133,6 @@ namespace BladeTrail
                 flakes[i].localScale=new Vector3(.029f,.14f,.032f)*(1-p);
             }
         }
-        void OnDestroy(){foreach(var m in owned)if(m)Destroy(m);if(gem)Destroy(gem);if(redVial)Destroy(redVial);}
+        void OnDestroy(){foreach(var m in owned)if(m)Destroy(m);if(gem)Destroy(gem);}
     }
 }

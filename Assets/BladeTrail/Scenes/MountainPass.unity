@@ -75928,13 +75928,14 @@ MonoBehaviour:
   damage: 12
   attackInterval: 0.3
   reach: 3.4
-  hitsRequired: 3
+  hitsRequired: 5
   poisonDuration: 5
   poisonInterval: 1
   poisonDamage: 4
-  stealthDuration: 4
-  cooldown: 10
+  stealthDuration: 6
   speedBonus: 0.4
+  cloneDuration: 6
+  clonePower: 0.5
 --- !u!1 &37688343
 GameObject:
   m_ObjectHideFlags: 0

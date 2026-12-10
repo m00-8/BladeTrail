@@ -30,19 +30,23 @@ namespace BladeTrail
         { Owner=owner; Source=source; EquipmentId=item; GripGeneration=grip; Id=id; Scope=scope; }
         public void Dispose() { Closed=true; Hits.Clear(); }
     }
+    public enum DamageOrigin { Default, Rogue, Shadow }
     public readonly struct HitRequest
     {
         public readonly CombatAction Action;
         public readonly ICombatTarget Target;
         public readonly int Generation, Damage;
-        public HitRequest(CombatAction action,ICombatTarget target,int damage)
-        { Action=action; Target=target; Generation=target?.Generation ?? -1; Damage=damage; }
+        public readonly bool IsSkill;
+        public readonly DamageOrigin Origin;
+        public HitRequest(CombatAction action,ICombatTarget target,int damage,bool isSkill=false,DamageOrigin origin=DamageOrigin.Default)
+        { Action=action; Target=target; Generation=target?.Generation ?? -1; Damage=damage; IsSkill=isSkill; Origin=origin; }
     }
     public readonly struct CombatResult
     {
         public readonly bool Applied, Killed;
         public readonly int Damage, Remaining;
-        public CombatResult(int damage,int remaining) { Applied=true; Killed=remaining==0; Damage=damage; Remaining=remaining; }
+        public readonly DamageOrigin Origin;
+        public CombatResult(int damage,int remaining,DamageOrigin origin=DamageOrigin.Default) { Origin=origin; Applied=true; Killed=remaining==0; Damage=damage; Remaining=remaining; }
     }
     // A living receiver can only be bound while its originating hit is still open.
     // Each due time is consumed once, including when several fall in one frame.
@@ -50,17 +54,34 @@ namespace BladeTrail
     {
         internal readonly CombatAction Origin;
         internal readonly ICombatTarget Target;
-        internal readonly int Generation, Amount;
+        internal readonly int Generation;
+        internal readonly DamageOrigin NumberOrigin;
+        readonly int baseAmount;
+        public int Stacks {get; private set;} = 1;
+        internal int Amount => baseAmount*Stacks;
         internal readonly double Interval;
         internal double Next;
         public double End {get; private set;}
         internal PeriodicDamage(HitRequest hit,int amount,double now,double duration,double interval)
         {
-            Origin=hit.Action; Target=hit.Target; Generation=hit.Generation; Amount=amount;
+            Origin=hit.Action; NumberOrigin=hit.Origin; Target=hit.Target; Generation=hit.Generation; baseAmount=amount;
             Interval=interval; Next=now+interval; End=now+duration;
         }
         public void Renew(double now,double duration){End=now+duration;}
-        public bool Due(double now)=>Next<=now+1e-8 && Next<=End+1e-8;
+        public void AddStack(double now,double duration,int limit)
+        {
+            Stacks=Math.Min(Stacks+1,limit);
+            Renew(now,duration);
+        }
+        // Consume all ticks up to and including this boundary before dropping one stack.
+        // Advance from the scheduled boundary so slow frames never extend the effect.
+        public bool Decay(double now,double duration)
+        {
+            if(Stacks<=0 || now<End || Due(now))return false;
+            if(--Stacks>0)End+=duration;
+            return true;
+        }
+        public bool Due(double now)=>Stacks>0 && Next<=now+1e-8 && Next<=End+1e-8;
     }
     public interface IPeriodicCombatSink
     {
@@ -107,7 +128,7 @@ namespace BladeTrail
             bool applied=t is GuardianTarget guardian ? guardian.TakePeriodicDamage(effect.Amount) :
                 t.Vulnerable && t is ICombatReceiver receiver && receiver.TakeDamage(effect.Amount);
             if(!applied)return default;
-            var result=new CombatResult(before-t.Health,t.Health);
+            var result=new CombatResult(before-t.Health,t.Health,effect.NumberOrigin);
             effect.Origin.Source.OnCombatResult(result);
             DamageApplied?.Invoke(t,result);
             return result;
@@ -116,15 +137,19 @@ namespace BladeTrail
         public CombatResult Hit(HitRequest request)
         {
             var a=request.Action; var t=request.Target;
-            if(!Valid(a,t,request.Generation) || a.Closed || !t.Vulnerable || request.Damage<=0 ||
+            var skillTarget=request.IsSkill?t as GuardianTarget:null;
+            if(!Valid(a,t,request.Generation) || a.Closed || (!skillTarget && !t.Vulnerable) || request.Damage<=0 ||
                 !a.Hits.Add((t,request.Generation))) return default;
             int before=t.Health;
-            if(!(t is ICombatReceiver receiver) || !receiver.TakeDamage(ScaleDirect?.Invoke(request.Damage) ?? request.Damage))
+            int damage=ScaleDirect?.Invoke(request.Damage) ?? request.Damage;
+            bool applied=skillTarget ? skillTarget.TakeSkillDamage(damage) :
+                t is ICombatReceiver receiver && receiver.TakeDamage(damage);
+            if(!applied)
             {
                 a.Hits.Remove((t,request.Generation));
                 return default;
             }
-            var result=new CombatResult(before-t.Health,t.Health);
+            var result=new CombatResult(before-t.Health,t.Health,request.Origin);
             a.Source.OnCombatResult(result);
             DamageApplied?.Invoke(t,result);
             return result;

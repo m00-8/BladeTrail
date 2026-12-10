@@ -18,9 +18,11 @@ namespace BladeTrail
         public static float SkillRest(int skill) => rests[skill];
         public static int SkillPower(int skill) => powers[skill];
         public float SkillWait(int skill) => waits[skill];
-        public bool SkillsAvailable => Class==Role.Swordsman || Class==Role.Archer;
+        public bool SkillsAvailable => Class==Role.Swordsman || Class==Role.Archer || Class==Role.Rogue;
         public static string SkillName(Role role,int skill)
         {
+            if(skill<0 || skill>=SkillCount)return "";
+            if(role==Role.Rogue)return skill==0?"X자 검기":skill==1?"은신":"그림자 분신";
             if(role!=Role.Swordsman && role!=Role.Archer)return "";
             if(skill==0)return role==Role.Archer?"관통 사격":"별빛 검기";
             if(skill==1)return role==Role.Archer?"화살 폭풍":"회오리 베기";

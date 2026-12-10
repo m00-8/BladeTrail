@@ -44,6 +44,29 @@ namespace BladeTrail
             return new Vector3(0, 0, .0075f) - turn * new Vector3(-side * .0215f, -.0327f, -.0044f);
         }
 
+        float bowBlend;
+        static readonly Vector3 WristOffset=new Vector3(0,0,-.075f);
+
+        // Adjust the rendered glove only. Tracking, ray and direct-interactor transforms
+        // stay in the controller's native grip frame.
+        public void TrackedPose(XRHandCalibration calibration,bool left,Quaternion bowInPalm)
+        {
+            int side=left?-1:1;
+            Quaternion neutral=calibration.Glove(left);
+            bowBlend=Mathf.MoveTowards(bowBlend,Tight?1f:0f,Time.unscaledDeltaTime/.12f);
+            if(bowBlend==0)
+            {
+                transform.SetLocalPositionAndRotation(neutral*WristOffset,neutral);
+                return;
+            }
+            Quaternion trim=neutral*Quaternion.Inverse(Quaternion.Euler(0,0,-side*90f));
+            Quaternion round=trim*BowTurn(22,side);
+            var at=bowInPalm*(BowPalm(round,side)+round*WristOffset);
+            float k=Mathf.SmoothStep(0,1,bowBlend);
+            transform.SetLocalPositionAndRotation(Vector3.Lerp(neutral*WristOffset,at,k),
+                Quaternion.Slerp(neutral,bowInPalm*round,k));
+        }
+
         void Start()
         {
             foreach (var bone in GetComponentsInChildren<Transform>(true))

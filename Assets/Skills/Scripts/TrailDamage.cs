@@ -12,6 +12,10 @@ namespace BladeTrail
         {
             public Transform t; public TextMesh face, shade;
             public float start, life, size; public Vector3 from, drift; public Color colour; public bool busy;
+            public float lateral,vertical,halfHeight;
+            public Renderer glyph;
+            public Transform subject;
+            public DamageOrigin origin;
         }
         sealed class Gauge
         {
@@ -45,7 +49,7 @@ namespace BladeTrail
         }
 
         // amount is what the enemy lost. heavy hits are written larger and in gold.
-        public void Pop(Vector3 where, int amount, bool heavy)
+        public void Pop(Vector3 where, int amount, bool heavy, DamageOrigin origin=DamageOrigin.Default, Transform subject=null)
         {
             if (amount <= 0 || !eye) return;
             Number n = null;
@@ -56,6 +60,7 @@ namespace BladeTrail
                 n.t.SetParent(transform, false);
                 n.shade = Face(n.t, new Vector3(.55f, -.55f, 0), shadow);
                 n.face = Face(n.t, Vector3.zero, ink);
+                n.glyph=n.face.GetComponent<Renderer>();
                 numbers.Add(n);
             }
             string text = amount.ToString();
@@ -70,7 +75,27 @@ namespace BladeTrail
             float distance = Vector3.Distance(eye.transform.position, where);
             // Kept readable from across the field without filling the view up close.
             n.size = (heavy ? .016f : .012f) * Mathf.Clamp(distance, 2.2f, 16f);
+            n.lateral=n.vertical=0;n.subject=subject;n.origin=origin;
             n.t.gameObject.SetActive(true);
+            if(origin!=DamageOrigin.Default)
+            {
+                // Reserve the full glyph width at peak scale on either side of the target.
+                // The camera-right offset is recomputed at draw time when the viewer turns.
+                var half=n.glyph.localBounds.extents*(n.size*1.35f);
+                float halfWidth=half.x;n.halfHeight=half.y;
+                n.lateral=(halfWidth+.07f+distance*.012f)*(origin==DamageOrigin.Shadow?1:-1);
+                n.from=where;n.drift=Vector3.up*(heavy?1.1f:.85f);
+                // Keep the newest hit on the base line. Lift earlier hits in this target's
+                // column together so a fast melee/skill pair remains readable as it rises.
+                float lift=n.halfHeight+.08f+distance*.008f;
+                foreach(var prior in numbers)
+                {
+                    if(prior==n || !prior.busy || prior.origin!=origin)continue;
+                    if(subject?prior.subject!=subject:(prior.from-where).sqrMagnitude>.1f)continue;
+                    prior.vertical+=lift+prior.halfHeight;
+                }
+                if(origin==DamageOrigin.Shadow)n.colour=new Color(.85f,.68f,1);
+            }
             Place(n, 0);
         }
 
@@ -92,7 +117,7 @@ namespace BladeTrail
             float rise = 1 - (1 - p) * (1 - p);
             // A quick swell as it lands, then it settles and lifts away.
             float punch = p < .14f ? Mathf.Lerp(.5f, 1.35f, p / .14f) : Mathf.Lerp(1.35f, 1f, Mathf.Clamp01((p - .14f) / .2f));
-            n.t.position = n.from + n.drift * rise;
+            n.t.position = n.from + n.drift * rise + eye.transform.right*n.lateral + eye.transform.up*n.vertical;
             n.t.rotation = eye.transform.rotation;
             n.t.localScale = Vector3.one * (n.size * punch);
             float alpha = p < .65f ? 1 : 1 - (p - .65f) / .35f;

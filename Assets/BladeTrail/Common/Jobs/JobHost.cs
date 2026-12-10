@@ -20,6 +20,7 @@ namespace BladeTrail
         public JobEquipment Item => Rig ? Rig.HeldItem : null;
         public JobId Selected => run?.SelectedJob ?? JobId.None;
         public JobModule Active { get; private set; }
+        public bool HasSkillLoadout => run!=null && run.SkillsAvailable && !run.Finished;
         public bool Ready => Active && Active.CombatReady && !run.Finished;
         public CombatResolver Combat { get; private set; }
         public bool Registered(JobId id) => registered.ContainsKey(id);
@@ -29,7 +30,7 @@ namespace BladeTrail
         public void Initialize(WarriorRun session,RigDriver rig,JobContext services,Func<bool> rack,Func<ICombatTarget,bool> accepts)
         {
             if(initialized)throw new InvalidOperationException("직업 관리자가 이미 초기화되었습니다.");
-            initialized=true; run=session; Rig=rig; context=services; atRack=rack;
+            initialized=true; run=session; Rig=rig; context=services; context.Rig=rig; atRack=rack;
             Combat=new CombatResolver(this,accepts); context.Combat=Combat;
             foreach(var module in modules)
             {
@@ -46,7 +47,7 @@ namespace BladeTrail
             }
             rig.Host=this;
             rig.GripChanged+=Grip;
-            rig.InputCancelled+=Cancel;
+            rig.InputCancelled+=OnInputCancelled;
             rig.ButtonChanged+=Button;
         }
 
@@ -81,12 +82,22 @@ namespace BladeTrail
             previous=pressed;Active.Input(button,pressed);
         }
         public void Tick(JobFrame frame) { if(Item && Active && !run.Finished)Active.Tick(frame); }
+        void OnInputCancelled()
+        {
+            if(Rig.CancellingForFocusLoss && Rig.WearsDaggers && Active is RogueModule rogue)
+            {
+                activate=auxiliary=false;
+                rogue.InterruptForFocusLoss();
+                return;
+            }
+            Cancel();
+        }
         public void Cancel() { Combat?.Invalidate(); activate=auxiliary=false; Active?.Cancel(); }
         public void Shutdown()
         {
             if(!initialized)return;
             initialized=false; Cancel();Active?.Unequip();Active=null;
-            if(Rig){Rig.GripChanged-=Grip;Rig.InputCancelled-=Cancel;Rig.ButtonChanged-=Button;Rig.Host=null;}
+            if(Rig){Rig.GripChanged-=Grip;Rig.InputCancelled-=OnInputCancelled;Rig.ButtonChanged-=Button;Rig.Host=null;}
             foreach(var module in registered.Values)if(module){module.ResetState();module.Shutdown();}
             registered.Clear();catalog.Clear();lastItem=null;Combat=null;
         }

@@ -115,7 +115,7 @@ namespace BladeTrail
             fieldStatus=Label(fieldPanel,"Field status",0,-48,242,53,20,Aqua,TextAnchor.MiddleLeft);
             Active(fieldPanel,false);
 
-            toast = Panel(sheet, "Feedback", 0, stereo ? -203 : 256, 540, 66, Night);
+            toast = Panel(sheet, "Feedback", 0, stereo ? VrToastY : 256, 540, 66, Night);
             Plate(toast, "Mark", -267, 0, 5, 66, Gold);
             toastText = Label(toast, "Message", 0, 0, 510, 60, 23, Paper);
 
@@ -369,6 +369,21 @@ namespace BladeTrail
 
         // The three skills along the bottom: the key, the name, and the cost or the seconds left.
         RectTransform skillBar; readonly Text[] skillText = new Text[WarriorRun.SkillCount];
+        RogueHud rogueHud;
+        const float VrRogueSkillY=-245f, VrToastY=-203f;
+        internal void ShowRogueSkills(RogueModule rogue,WarriorRun run,bool visible)
+        {
+            if(stereo)
+            {
+                // Leave a gutter above the poison row and below it for the input guide.
+                float y=visible?VrRogueSkillY+(RogueHud.Height+toast.rect.height)*.5f+8f:VrToastY;
+                if(toast.anchoredPosition.y!=y)toast.anchoredPosition=new Vector2(0,y);
+            }
+            if(visible && rogueHud==null)
+                rogueHud=new RogueHud(bottom,type,ink,new Vector2(stereo?0:332,stereo?VrRogueSkillY:-332),stereo?714:500,stereo);
+            rogueHud?.Show(visible);
+            if(visible)rogueHud.Draw(rogue,run);
+        }
         static readonly Color Spent = new Color(.62f, .66f, .68f, .9f);
         public void ShowSkills(bool visible, string[] names, string[] keys, float[] waits, int mana)
         {

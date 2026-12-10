@@ -22,7 +22,7 @@ namespace BladeTrail
             at=turn*new Vector3(0,0,-.075f);
             // Round the sword the fist lies along the hilt instead: thumb towards the blade, knuckles
             // leading, palm against the flat. The hilt runs through the curl of the fingers.
-            if(rig.Held && !rig.Bow && rig.LeftHeld==(side<0))
+            if(rig.Held && rig.HeldItem.job==JobId.Swordsman && rig.LeftHeld==(side<0))
             {
                 turn=rig.SwordInPalm(side<0)*Quaternion.LookRotation(Vector3.left,side<0?Vector3.back:Vector3.forward);
                 at=turn*new Vector3(0,.03f,-.07f);

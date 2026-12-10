@@ -212,7 +212,12 @@ namespace BladeTrail
         }
         // What an archer still lacks before the star in the hollow answers, in words; null when nothing.
         // A swordsman walks it as before, and so does the developer's run.
-        string SealLack(){return !Archer || game.HasPurifier || game.Unlimited?null:"정화의 활이 있어야 깨어납니다";}
+        string SealLack()
+        {
+            // The seal answers only the weapon worked with both magic stones (TrailWalker.Keys.cs).
+            if(KeysNeeded && !game.Empowered)return "마석 두 개로 강화한 무기가 있어야 깨어납니다";
+            return !Archer || game.HasPurifier || game.Unlimited?null:"정화의 활이 있어야 깨어납니다";
+        }
         // How far along that bow is, for the goal shown while standing in the hollow without it.
         string sealProgress;int sealProgressKey=-1;
         string SealProgress()

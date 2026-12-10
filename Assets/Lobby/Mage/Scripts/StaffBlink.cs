@@ -6,8 +6,10 @@ using UnityEngine.Rendering;
 namespace BladeTrail.Lobby.Mage
 {
     // The mage's blink (teleport), used by MageArms in the game scene.
-    // Headset: hold the staff hand's trigger: a straight beam of arcane light leaves the crystal along the staff and
-    // a turning magic circle (rings, runes, a hexagram) marks where it lands. Release: the circle flares, the
+    // Headset: hold the staff hand's trigger: a straight beam of arcane light leaves the crystal where the
+    // controller points (StaffCaster.Aim, the same line as the bolt's) down to the ground it meets, and a turning
+    // magic circle (rings, runes, a hexagram) marks where it lands; pointed past the range or above the horizon,
+    // the farthest spot that way. Release: the circle flares, the
     // player is there (instant: no motion, so no sickness), sparks rise where they stood. Desk: hold V and look.
     // Landing only on walkable ground and within range: the owner passes `constrain`, which in the game scene is
     // the team's ValleyWalk.Move, so the team rig's own walk check (TrailXR.ConstrainRoomWalk) agrees with it.
@@ -18,12 +20,6 @@ namespace BladeTrail.Lobby.Mage
         [Tooltip("Shorter blinks than this are refused (m).")]
         [Min(0)] public float minRange = .8f;
         [Min(0)] public float cooldown = 1.2f;
-        [Tooltip("Headset: the circle first appears this far straight ahead (m), whatever the staff's angle.")]
-        [Min(0)] public float startDistance = 5f;
-        [Tooltip("Headset: metres the circle moves out (staff tipped up) or in (tipped down) per degree from where it was when the trigger went down.")]
-        [Min(.01f)] public float metersPerDegree = .25f;
-        [Tooltip("Headset: how far the circle swings sideways for the staff turned left or right (1 = the same angle).")]
-        [Min(.1f)] public float turnGain = 1.2f;
         [Tooltip("Diameter of the magic circle (m).")]
         [Min(.2f)] public float circleSize = 1.5f;
         public Color arcane = new Color32(150, 120, 255, 255);
@@ -48,7 +44,6 @@ namespace BladeTrail.Lobby.Mage
         bool aiming, valid;
         Vector3 landing;
         float readyAt, shown, spin;
-        float refPitch, refYaw, baseYaw;   // the hand's pointing and the view's heading when the trigger went down
 
         public bool Aiming => aiming;
         public event Action<Vector3, Vector3> Blinked;   // from, to (ground points under the head)
@@ -83,7 +78,7 @@ namespace BladeTrail.Lobby.Mage
         {
             if (headset) return trigger != null && trigger.IsPressed();
             var k = Keyboard.current;
-            return k != null && Application.isFocused && k.vKey.isPressed;
+            return k != null && Application.isFocused && k.vKey.isPressed;   // movement, not one of the three skills: V only
         }
 
         void Update()
@@ -110,11 +105,6 @@ namespace BladeTrail.Lobby.Mage
         void StartAim()
         {
             aiming = true; shown = 0;
-            // Whatever the angle the staff is held at, this is the start: the circle appears ahead and moves from
-            // there as the staff moves.
-            Pointing(out refPitch, out refYaw);
-            var f = Vector3.ProjectOnPlane(eye.forward, Vector3.up);
-            baseYaw = f.sqrMagnitude > 1e-6f ? Mathf.Atan2(f.x, f.z) * Mathf.Rad2Deg : body.eulerAngles.y;
             staff.detectSwing = false;   // pointing the staff around must not flick bolts
             aimRoot.SetActive(true);
             staff.buzz?.Invoke(.12f, .02f);
@@ -143,19 +133,9 @@ namespace BladeTrail.Lobby.Mage
             Vector3 from = headset ? (staff.tip ? staff.tip.position : staff.transform.position) : eye.position;
             Vector3 point, beamEnd;
             bool found;
-            if (headset)
             {
-                // Relative to the trigger press: tip the staff up = farther, down = nearer, turn it = sideways.
-                Pointing(out var pitch, out var yaw);
-                float distance = Mathf.Clamp(startDistance + (pitch - refPitch) * metersPerDegree, 0, range);
-                float heading = (baseYaw + Mathf.DeltaAngle(refYaw, yaw) * turnGain) * Mathf.Deg2Rad;
-                point = head + new Vector3(Mathf.Sin(heading), 0, Mathf.Cos(heading)) * distance;
-                beamEnd = point;
-                found = true;
-            }
-            else
-            {
-                var dir = eye.forward;
+                // Headset: from the crystal where the controller points (the bolt's aim line); desk: the view.
+                var dir = headset ? staff.Aim : eye.forward;
                 float reach = range * 1.8f;
                 found = false;
                 point = beamEnd = from + dir * 4f;
@@ -170,6 +150,13 @@ namespace BladeTrail.Lobby.Mage
                 {
                     float t = (floor - from.y) / dir.y;
                     if (t <= reach) { point = beamEnd = from + dir * t; found = true; }
+                }
+                // Headset, pointed past the range or above the horizon: the farthest spot that way.
+                var flat = Vector3.ProjectOnPlane(dir, Vector3.up);
+                if (headset && !found && flat.sqrMagnitude > 1e-4f)
+                {
+                    point = beamEnd = head + flat.normalized * range;
+                    found = true;
                 }
             }
 
@@ -219,17 +206,6 @@ namespace BladeTrail.Lobby.Mage
                 shadeMat.SetColor("_TintColor", new Color(.07f, .03f, .16f, .45f * a));
                 var em = motes.emission; em.rateOverTime = ready ? 45 : 6;
             }
-        }
-
-        // Where the staff hand points (the controller's forward, steady at any slant of the staff): pitch above
-        // the horizon and heading, in degrees.
-        void Pointing(out float pitch, out float yaw)
-        {
-            var hand = staff.transform.parent;
-            var f = hand ? hand.forward : staff.transform.up;
-            pitch = Mathf.Asin(Mathf.Clamp(f.y, -1, 1)) * Mathf.Rad2Deg;
-            var flat = new Vector2(f.x, f.z);
-            yaw = flat.sqrMagnitude > 1e-4f ? Mathf.Atan2(f.x, f.z) * Mathf.Rad2Deg : refYaw;
         }
 
         // ---------- the jump ----------

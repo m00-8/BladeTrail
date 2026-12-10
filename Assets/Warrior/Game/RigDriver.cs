@@ -47,6 +47,11 @@ namespace BladeTrail
         public float Pace=1f;
         public bool Rooted;
         [System.NonSerialized] public int SkillRequest=-1;
+        // The swordsman's shield: off the back and in a hand, which hand, that hand's trigger, and whether
+        // it has been thrown and is not home yet (the walker says so).
+        [System.NonSerialized] public bool ShieldOut, ShieldLeft=true, ShieldTrigger, ShieldFlying;
+        // The sword hand's grip is squeezed: its strokes are skills, not cuts.
+        [System.NonSerialized] public bool SwordStance;
         // Key 7 with empty hands asks to turn the developer's run on or off. The walker takes it and clears it.
         [System.NonSerialized] public bool DeveloperRequest;
         // Outside the rogue's practice room, skills belong to the trail, not to the smith's lab.

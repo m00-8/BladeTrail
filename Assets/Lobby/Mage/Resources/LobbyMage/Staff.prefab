@@ -54,7 +54,7 @@ MonoBehaviour:
   detectSwing: 1
   fireSpeed: 3
   releaseRatio: 0.55
-  cooldown: 0.28
+  cooldown: 1.5
   followSwing: 0.35
   boltSpeed: 22
   boltRange: 32

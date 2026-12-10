@@ -658,15 +658,17 @@ namespace BladeTrail
 
         void UpdateHip()
         {
-            if (Hip(true, hip)) { Hip(false, hip2); return; }
+            // The swordsman's left hip is the scabbard's: the red flask rides on the right instead.
+            bool swap = SwordClass;
+            if (Hip(!swap, hip)) { Hip(swap, hip2); return; }
             Vector3 flat = Vector3.ProjectOnPlane(head.forward, Vector3.up);
             Quaternion facing = flat.sqrMagnitude < 0.01f ? transform.rotation : Quaternion.LookRotation(flat);
-            Vector3 pos = head.position + facing * new Vector3(-0.235f, -0.54f, 0.16f);
+            Vector3 pos = head.position + facing * new Vector3(swap ? 0.235f : -0.235f, -0.54f, 0.16f);
             pos.y = Mathf.Max(transform.position.y + 0.28f, pos.y);
             hip.SetPositionAndRotation(pos, facing);
             if (!hip2) return;
             // The blue flask rides on the right hip.
-            pos = head.position + facing * new Vector3(0.235f, -0.54f, 0.16f);
+            pos = head.position + facing * new Vector3(swap ? -0.235f : 0.235f, -0.54f, 0.16f);
             pos.y = Mathf.Max(transform.position.y + 0.28f, pos.y);
             hip2.SetPositionAndRotation(pos, facing);
         }

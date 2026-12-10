@@ -34,8 +34,41 @@ namespace BladeTrail
             var module=swordsman;
             if(!module){shieldGuard=false;return;}
             module.Stroke=BladeDraws?BladeLocal():(Vector3?)null;
+            BladeSwing(module);
             shieldGuard=module.ShieldGuard=ShieldUp(Facing,out float square);
             module.ShieldSquare=square;
+        }
+
+        // How fast the point of the sword moves past the body, and the pale wake it leaves.
+        const float SwingSpeed=2.6f, HardSwing=4.6f;
+        Vector3 tipWas, tipSpeed; bool tipSeen; TrailRenderer wake;
+
+        void BladeSwing(SwordsmanModule module)
+        {
+            if(!wake)
+            {
+                wake=new GameObject("Sword • wake").AddComponent<TrailRenderer>();
+                wake.time=.16f;wake.minVertexDistance=.02f;wake.numCapVertices=2;
+                wake.widthCurve=new AnimationCurve(new Keyframe(0,.42f),new Keyframe(1,.1f));
+                wake.material=new Material(Shader.Find("Sprites/Default"));
+                var fade=new Gradient();
+                fade.SetKeys(new[]{new GradientColorKey(new Color(.85f,1f,1f),0),new GradientColorKey(new Color(.4f,.9f,1f),1)},
+                    new[]{new GradientAlphaKey(.3f,0),new GradientAlphaKey(0,1)});
+                wake.colorGradient=fade;wake.shadowCastingMode=UnityEngine.Rendering.ShadowCastingMode.Off;wake.receiveShadows=false;
+                wake.emitting=false;
+            }
+            if(!BladeDraws){wake.emitting=false;tipSeen=false;return;}
+            // The wake hangs from the outer half of the blade.
+            wake.transform.position=rig.HeldItem.transform.TransformPoint(0,.72f,0);
+            Vector3 tip=Quaternion.Inverse(Facing)*(BladeTip-head.position);
+            float dt=Mathf.Max(Time.unscaledDeltaTime,1e-4f);
+            if(tipSeen)tipSpeed=Vector3.Lerp(tipSpeed,(tip-tipWas)/dt,.6f);
+            tipWas=tip;tipSeen=true;
+            float speed=tipSpeed.magnitude;
+            wake.emitting=speed>1.4f;
+            // With the grip squeezed the stroke is a skill's (TrailXR.Sword), not a cut.
+            if(rig.SwordStance || speed<SwingSpeed)return;
+            module.Swing=Mathf.Max(module.Swing,speed>=HardSwing?2:1);
         }
 
         // What the stroke is judged on: across, up and forward of the eyes, in the way the player faces.

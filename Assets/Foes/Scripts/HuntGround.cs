@@ -36,6 +36,10 @@ namespace BladeTrail
         SlimeStats stats;
         Vector3 centre; float radius, interval, nextBirth, keepOut;
         int limit, cursor; bool filled;
+        // With a quota the ground holds only so many, ever: once that many have been born no more come.
+        public int Quota; int born;
+        public bool Exhausted => Quota > 0 && born >= Quota;
+        public bool Cleared { get { if (!Exhausted) return false; foreach (var a in pool) if (a.Alive) return false; return true; } }
 
         sealed class Charm
         {
@@ -181,7 +185,7 @@ namespace BladeTrail
             // The ground fills up one at a time, away from where the player stands.
             // It fills at once when the meadow wakes; after that the dead come back one at a time.
             if (alive >= limit) filled = true;
-            if (!Summoned && alive < limit && now >= nextBirth)
+            if (!Summoned && !Exhausted && alive < limit && now >= nextBirth)
             {
                 nextBirth = now + (filled ? interval : .25f);
                 for (int i = 0; i < 24; i++)
@@ -193,7 +197,7 @@ namespace BladeTrail
                     foreach (var a in pool)
                     {
                         if (a.Alive) continue;
-                        a.SpawnFoe(Kind, p, stats, stats.health, Player);
+                        a.SpawnFoe(Kind, p, stats, stats.health, Player); born++;
                         break;
                     }
                     break;

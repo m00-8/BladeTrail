@@ -217,8 +217,12 @@ namespace BladeTrail
                 ValleyWalk.DoorOpen=game.DoorReady;
             }
             int next=(rig.Held && (jobs.Ready || field.repeatTest)) || HealerPlaying?game.Next:-1;
+            // The gate road stays shut to anyone without both star shards. See TrailWalker.Keys.cs.
+            if(next==1 && !KeysReady)next=-1;
             if(lastStop!=next){lastStop=next;rig.SetDestination(next);}
-            if(next<0 || !ValleyWalk.AtStop(next,Feet.x,Feet.z) || !game.Travel(next,field.repeatTest))return;
+            if(next<0 || !ValleyWalk.AtStop(next,Feet.x,Feet.z))return;
+            if(next==1 && !KeysOffer())return;
+            if(!game.Travel(next,field.repeatTest))return;
             rig.SetDestination(-1);lastStop=-1;
             baseline=Mathf.Clamp(Height,.75f,2.35f);
             rig.CancelInput();animationSignal=false;
@@ -342,7 +346,7 @@ namespace BladeTrail
             if(manaInHand && !rig.ManaHeld && manaVial.activeSelf && Now>=drinkAt)rig.ReturnMana();
             manaInHand=rig.ManaHeld;
             // A flask hangs on the belt only while at least one of its kind is carried.
-            bool red=game.Flasks>0,blue=game.ManaFlasks>0;
+            bool red=game.Flasks>0,blue=game.ManaFlasks>0 && game.SelectedJob!=JobId.Swordsman;
             if(potion.activeSelf!=red && !rig.PotionHeld){potion.SetActive(red);if(red)rig.ReturnPotion();}
             if(manaVial.activeSelf!=blue && !rig.ManaHeld){manaVial.SetActive(blue);if(blue)rig.ReturnMana();}
             PoseHands();
@@ -351,11 +355,11 @@ namespace BladeTrail
         {
             // A hand whose bow is with the smith holds nothing.
             bool empty=rig.Bow && BowAway;
-            bool l=rig.WeaponInHand(true)&&!empty||rig.ArrowHand==0||(rig.PotionHeld&&Vector3.Distance(left.position,potion.transform.position)<.17f)||(rig.ManaHeld&&Vector3.Distance(left.position,manaVial.transform.position)<.17f)||(rig.Pulling&&!rig.LeftHeld);
+            bool l=rig.WeaponInHand(true)&&!empty||ShieldHeld(true)||rig.ArrowHand==0||(rig.PotionHeld&&Vector3.Distance(left.position,potion.transform.position)<.17f)||(rig.ManaHeld&&Vector3.Distance(left.position,manaVial.transform.position)<.17f)||(rig.Pulling&&!rig.LeftHeld);
             // Drawing the string on the desktop, the right hand does not make a fist: its fingers hook
             // round the string at the nock over the open hand (TrailGrasp.Hook).
             bool hook=desk && rig.Held && rig.Bow && rig.LeftHeld && desk.OnString;
-            bool r=!hook && (rig.WeaponInHand(false)&&!empty||rig.ArrowHand==1||(rig.PotionHeld&&Vector3.Distance(right.position,potion.transform.position)<.17f)||(rig.ManaHeld&&Vector3.Distance(right.position,manaVial.transform.position)<.17f)||(rig.Pulling&&rig.LeftHeld));
+            bool r=!hook && (rig.WeaponInHand(false)&&!empty||ShieldHeld(false)||rig.ArrowHand==1||(rig.PotionHeld&&Vector3.Distance(right.position,potion.transform.position)<.17f)||(rig.ManaHeld&&Vector3.Distance(right.position,manaVial.transform.position)<.17f)||(rig.Pulling&&rig.LeftHeld));
             if(l!=gripL){gripL=l;TrailArt.Play(handL,l?"Grip":"Open");}
             // Both desktop and tracked hands can hold the bow.
             bool bowHand=rig.Held&&rig.Bow&&!empty&&(vr || !rig.PotionHeld&&!rig.ManaHeld);
@@ -365,6 +369,20 @@ namespace BladeTrail
             {
                 if(grasp)grasp.TrackedPose(xrHands,true,rig.BowInPalm(true));
                 if(graspR)graspR.TrackedPose(xrHands,false,rig.BowInPalm(false));
+                // Round the sword the fist lies along the hilt. See TrailWalker.Gloves.cs.
+                // A dagger is held in the fist as the rogue's grips were fitted: upright on the handle.
+                if(rig.WearsDaggers)for(int side=0;side<2;side++)
+                {
+                    var fist=side==0?handL:handR;
+                    if(!fist || !rig.WeaponInHand(side==0))continue;
+                    Quaternion flat=xrHands.Glove(side==0);
+                    fist.transform.SetLocalPositionAndRotation(flat*new Vector3(0,0,-.075f),flat);
+                }
+                if(rig.Held && rig.HeldItem && rig.HeldItem.job==JobId.Swordsman)
+                {
+                    var fist=rig.LeftHeld?handL:handR;
+                    if(fist){GloveRest(rig.LeftHeld?-1:1,out Vector3 fistAt,out Quaternion fistTurn);fist.transform.SetLocalPositionAndRotation(fistAt,fistTurn);}
+                }
             }
             if(r!=gripR){gripR=r;TrailArt.Play(handR,r?"Grip":"Open");}
         }
@@ -391,7 +409,7 @@ namespace BladeTrail
                 previousHead=head.position;
                 Hands();ShieldStep();
                 if(!capture)Trade();else Elixirs();
-                Arrival();Pursuit();Hunt();
+                Arrival();Pursuit();Hunt();KeysStep();
                 float sight=Archer?bowSight:jobs.Active is RogueModule rogue?rogue.reach:swordReach;
                 targetSlime=game.InField ? Aim(Feet,Facing*Vector3.forward,sight) : null;
                 if(!capture)SwordsmanSenses();
@@ -467,7 +485,7 @@ namespace BladeTrail
                 {
                     bool best=result==Result.Perfect;
                     Note(best?"완벽 패링  ·  시간 감속":"패링 성공",.75f);
-                    fx.Sound(best?"Perfect":"Guard");rig.Buzz(rig.LeftHeld,.8f,.14f);if(shieldGuard)rig.Buzz(ShieldLeft,1f,.18f);hud.Flash(false);
+                    fx.Sound(best?"Perfect":"Guard");rig.Buzz(rig.LeftHeld,.8f,.14f);if(shieldGuard){rig.Buzz(ShieldLeft,1f,.18f);OpenCounter();}hud.Flash(false);
                     fx.Spark(head.position+face*new Vector3(0,-.06f,.87f));
                     if(best){Time.timeScale=.36f;slowEnd=Now+.42f;}
                     if(game.Attack==Pattern.None)TrailArt.Play(boss,"Idle");
@@ -497,12 +515,13 @@ namespace BladeTrail
             // The hit that advances the field also emits a job toast in this frame.
             if(zone==Zone.Twins || zone==Zone.Road)fieldNoticeFrame=Time.frameCount;
             if(zone==Zone.Twins){fx.Sound("Pop");Note("작은 슬라임 둘로 분열했습니다");}
-            if(zone==Zone.Road){fx.Sound("Pop");Note("들판 정리 완료  ·  남쪽 성문으로 가세요",1.95f);}
+            if(zone==Zone.Road){fx.Sound("Pop");if(!KeysNeeded)Note("들판 정리 완료  ·  남쪽 성문으로 가세요",1.95f);}
         }
 
         void OnSlimeHit(FieldSlime attacker)
         {
             if(game.Concealed || !game.InField || !attacker.Alive || Now-recentDash<.54f || HealerBlocks(attacker))return;
+            if((jobs.Active as IJobWard)?.Wards(attacker)==true)return;
             if(ShieldStops(attacker))return;
             var result=game.ReceiveSlimeHit(attacker.Kind==SlimeKind.Golem?22:6);
             (jobs.Active as IJobImpactListener)?.OnPlayerImpact(result,game.Hp);
@@ -535,6 +554,8 @@ namespace BladeTrail
             var f=Facing;
             bool show=swordsman && Looking && game.Exposed && rig.Held&&!guarded && Now-lastStrike>=.48f;
             bool guardingLine=swordsman && game.HasImpact && (a==Pattern.Double||a==Pattern.Overhead) && rig.Held;
+            // In the headset the swordsman cuts by swinging: no seals to follow.
+            if(BladeDraws)show=false;
             fx.Guide.gameObject.SetActive(show);fx.Point.gameObject.SetActive(show||guardingLine);
             if(guardingLine)
             {
@@ -646,9 +667,10 @@ namespace BladeTrail
             }
             // The queen's court says what it wants of the player for as long as they are in it.
             if(rig.Held && game.Next<0 && CourtGoal.Length>0)goal=CourtGoal;
+            else if(game.InField && KeysNeeded && !KeysReady && KeyGoal.Length>0)goal=KeyGoal;
             if(field.repeatTest && game.InField && !game.Finished)
             {
-                help=vr?"기본형 수에는 분열체가 포함됩니다   ·   성문 진행 비활성화":
+                help=vr?(KeysNeeded?"마석 2개 → 대장장이 강화 → 서큐버스 여왕 → 성문":"기본형 수에는 분열체가 포함됩니다   ·   성문 진행 비활성화"):
                     "기본형 수에는 분열체가 포함됩니다   ·   R 재시작";
 #if UNITY_EDITOR || DEVELOPMENT_BUILD
                 if(desk)help="F2 개발 도구   ·   기본형 수에는 분열체가 포함됩니다";
@@ -685,6 +707,8 @@ namespace BladeTrail
             ShowSkills();
             hud.ShowField(field,false);
             if(field.Running && field.SpawnIssue!=null)goal=field.SpawnIssue;
+            // Every job opens the options the same way.
+            if(!game.Finished && !string.IsNullOrEmpty(help) && !help.Contains("설정"))help+=vr?"   ·   왼손 메뉴 버튼 설정":"   ·   O 설정";
             hud.Show(chapter,goal,help,game.Hp,live?barFoe.Health:game.Life,live?barFoe.Maximum:game.Maximum,enemy,charge,game.Flasks,
                 Now<notifyUntil?message:"",game.Area==Zone.Camp && !game.Chosen && !field.repeatTest);
         }

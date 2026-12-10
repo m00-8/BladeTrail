@@ -30,6 +30,13 @@ namespace BladeTrail.Lobby
             return m;
         }
 
+        // Takes a material made elsewhere (BlinkFx.Additive and the like), to destroy it with the kit.
+        public Material Own(Material m)
+        {
+            if (m) owned.Add(m);
+            return m;
+        }
+
         public Transform Shape(PrimitiveType kind, Vector3 position, Vector3 size, Color c, Transform parent = null)
         {
             var g = GameObject.CreatePrimitive(kind);

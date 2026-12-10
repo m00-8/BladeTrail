@@ -14,7 +14,7 @@ namespace BladeTrail.Editors
     // The archer's equipment is authored here: the short bow and arrow meshes, the bow
     // prefab with its grab and string parts, its place on the camp rack and three sounds.
     [InitializeOnLoad]
-    public static class TrailBowBuilder
+    public static partial class TrailBowBuilder
     {
         const string Gear = "Assets/BladeTrail/Equipment/";
         const string Own = "Assets/Archer/Equipment/";
@@ -71,7 +71,9 @@ namespace BladeTrail.Editors
                 var riser = Store(Riser());
                 var limb = Store(Limb());
                 var arrow = Store(Arrow());
-                Store(HunterRiser()); Store(HunterLimb()); Store(PurifierRiser()); Store(PurifierLimb());
+                Store(HunterRiser()); Store(HunterLimb());
+                Store(PurifierGrip()); Store(PurifierBlade()); Store(PurifierRiser()); Store(PurifierLimb(false)); Store(PurifierLimb(true));
+                Relic();
                 AssetDatabase.SaveAssets();
                 var bow = Assemble(riser, limb, arrow);
                 Hang(bow);
@@ -418,10 +420,8 @@ namespace BladeTrail.Editors
 
         // What the smith works onto the bow, grade by grade. Each is a mesh of its own that lies exactly
         // on the riser or on one limb and is hung on that part, so it bends with the limb as the string is
-        // drawn. The hunter's bow is bound with wound brass wire and tipped with antler; the bow of
-        // cleansing is laced in gold, winged at the roots of its limbs, and carries a crescent at each tip
-        // and small lit stones. The archer sees the bow from behind and edge on, so what is added shows from
-        // there: it lies on the belly and stands out to the sides, and none of it is thick.
+        // drawn. The hunter's bow is bound with wound brass wire and tipped with antler. The bow of
+        // cleansing is more than fittings: its grip and limbs are made anew as well (TrailBowBuilder.Purifier.cs).
         struct Station { public Vector3 at, along, through; public float wide, deep; }
 
         sealed class LimbShape
@@ -474,28 +474,6 @@ namespace BladeTrail.Editors
                 a[i] = mid + Vector3.right * half(k); b[i] = mid - Vector3.right * half(k); n[i] = s.through * face;
             }
             pen.Leaf(a, b, n, thick, part);
-        }
-
-        // A feather of thin metal standing out from the side of the limb: rooted on its edge between two
-        // places and swept on along it to a point, layered over the one before it. Towards its point it
-        // leans back, away from the string, so the wing shows from the side of the bow as well as from behind.
-        static void Feather(Pen pen, LimbShape limb, int side, float root0, float root1, float tipOut, float tipAt, float layer, float lean, int part)
-        {
-            const int rows = 9;
-            Vector3[] a = new Vector3[rows], b = new Vector3[rows], n = new Vector3[rows];
-            for (int i = 0; i < rows; i++)
-            {
-                float k = (float)i / (rows - 1);
-                // The inner edge leaves the limb late and runs straight for the point; the outer one
-                // swells out first, as the edge of a feather does.
-                var inner = limb.At(Mathf.Lerp(root1, tipAt, k)); var outer = limb.At(Mathf.Lerp(root0, tipAt, Mathf.Pow(k, 1.25f)));
-                float inX = Mathf.Lerp(inner.wide * .7f, tipOut, Mathf.Pow(k, 1.9f)), outX = Mathf.Lerp(outer.wide * .7f, tipOut, Mathf.Pow(k, .62f));
-                a[i] = inner.at + Vector3.right * (side * inX) + inner.through * (layer + lean * Mathf.Pow(k, 1.6f));
-                b[i] = outer.at + Vector3.right * (side * outX) + outer.through * (layer + lean * Mathf.Pow(k, 1.6f) * (i == rows - 1 ? 1 : 1.25f));
-                // It faces out through the back, turned a little outward as it leans.
-                n[i] = (Vector3.Slerp(inner.through, outer.through, .5f) - Vector3.right * (side * lean * 9f * k)).normalized;
-            }
-            pen.Leaf(a, b, n, .0011f, part);
         }
 
         // The hunter's bow. Parts: brass, antler.
@@ -558,34 +536,6 @@ namespace BladeTrail.Editors
             pen.Leaf(a, b, n, .0012f, part);
         }
 
-        // A star of four thin rays laid on the belly (face -1) or the back (1) of the riser round a stone.
-        static void Star(Pen pen, float y, int face, float tall, float broad, int metal, int stone)
-        {
-            const int rows = 7;
-            for (int ray = 0; ray < 2; ray++)
-            {
-                Vector3[] a = new Vector3[rows], b = new Vector3[rows], n = new Vector3[rows];
-                for (int i = 0; i < rows; i++)
-                {
-                    float k = i / (rows - 1f) * 2 - 1, thin = .0024f * Mathf.Pow(1 - Mathf.Abs(k), .8f);
-                    // Upright it runs along the riser; across, it follows the round of it.
-                    float yy = y + (ray == 0 ? k * tall : 0), x = ray == 0 ? 0 : k * broad;
-                    float wide = RiserWide(yy), deep = RiserDeep(yy);
-                    Func<float, float, Vector3> on = (px, py) =>
-                    {
-                        float w = RiserWide(py), d = RiserDeep(py), r = Mathf.Clamp(px / w, -.98f, .98f);
-                        return RiserMiddle(py) + new Vector3(px, 0, face * (d * Mathf.Sqrt(1 - r * r) + .0009f));
-                    };
-                    a[i] = ray == 0 ? on(thin, yy) : on(x, yy + thin);
-                    b[i] = ray == 0 ? on(-thin, yy) : on(x, yy - thin);
-                    float round = Mathf.Clamp(x / wide, -.98f, .98f);
-                    n[i] = new Vector3(round * deep, 0, face * Mathf.Sqrt(1 - round * round) * wide).normalized;
-                }
-                pen.Leaf(a, b, n, .0011f, metal);
-            }
-            pen.Gem(RiserMiddle(y) + Vector3.forward * (face * (RiserDeep(y) + .0014f)), new Vector3(.0042f, .0066f, .003f), stone);
-        }
-
         // Parts: brass, garnet.
         static Mesh HunterRiser()
         {
@@ -600,105 +550,17 @@ namespace BladeTrail.Editors
             return pen.Build("HunterRiser");
         }
 
-        // The bow of cleansing. Parts: gold, lit stone, lit inlay.
-        static Mesh PurifierLimb()
-        {
-            const int Gold = 0, Stone = 1, Glow = 2;
-            const float from = .05f, to = .84f, turns = 3;
-            var limb = new LimbShape();
-            var pen = new Pen(3);
-            // Two gold wires laced round the limb against each other. They cross on the back and on the
-            // belly by turns, and a stone is set at every crossing.
-            Coil(pen, limb, from, to, turns, .0013f, Mathf.PI * .5f, Gold);
-            Coil(pen, limb, from, to, -turns, .0013f, Mathf.PI * .5f, Gold);
-            for (int i = 1; i < turns * 2; i++)
-            {
-                var s = limb.At(Mathf.Lerp(from, to, i / (turns * 2)));
-                int face = i % 2 == 0 ? 1 : -1;
-                pen.Gem(s.at + s.through * (face * (s.deep + .0016f)), new Vector3(.003f, .0052f, .0022f), Stone);
-            }
-            // A hairline of light let into the belly and the back, under the lacing.
-            foreach (int face in new[] { -1, 1 }) Inlay(pen, limb, from, to, k => .0011f, face, .0002f, .0006f, 28, Glow);
-            // Three feathers to either side at the root of the limb, the shortest standing out furthest.
-            foreach (int side in new[] { -1, 1 })
-            {
-                Feather(pen, limb, side, .0f, .04f, .04f, .115f, -.0013f, .03f, Gold);
-                Feather(pen, limb, side, .02f, .065f, .037f, .19f, 0, .024f, Gold);
-                Feather(pen, limb, side, .04f, .09f, .03f, .27f, .0013f, .016f, Gold);
-            }
-            // A crescent cradled on the tip, horns outward, with a stone in its hollow.
-            var tip = limb.At(1);
-            Vector3 hub = tip.at + tip.along * .011f, hollow = hub + tip.along * .007f;
-            const float outer = .019f, inner = .0145f;
-            const int rows = 25;
-            Vector3[] a = new Vector3[rows], b = new Vector3[rows], n = new Vector3[rows];
-            for (int i = 0; i < rows; i++)
-            {
-                float k = (float)i / (rows - 1);
-                // From one horn round under the hub to the other: the two circles meet at the horns.
-                float wide = Mathf.Lerp(131.3f, 408.7f, k) * Mathf.Deg2Rad, close = Mathf.Lerp(149.9f, 390.1f, k) * Mathf.Deg2Rad;
-                a[i] = hub + (Vector3.right * Mathf.Cos(wide) + tip.along * Mathf.Sin(wide)) * outer;
-                b[i] = hollow + (Vector3.right * Mathf.Cos(close) + tip.along * Mathf.Sin(close)) * inner;
-                n[i] = tip.through;
-            }
-            // The horns come to a point.
-            a[0] = b[0] = (a[0] + b[0]) * .5f; a[rows - 1] = b[rows - 1] = (a[rows - 1] + b[rows - 1]) * .5f;
-            pen.Leaf(a, b, n, .0013f, Gold);
-            pen.Gem(hub + tip.along * .005f, new Vector3(.0034f, .0056f, .0026f), Stone);
-            return pen.Build("PurifierLimb");
-        }
-
-        static Mesh PurifierRiser()
-        {
-            const int Gold = 0, Stone = 1, Glow = 2;
-            var pen = new Pen(3);
-            Vector3 x = Vector3.right, z = Vector3.forward;
-            foreach (int end in new[] { -1, 1 })
-            {
-                // A star round a lit stone on the belly of each shoulder, and one on the back of the lower
-                // shoulder to match the stone the bow has always worn on the upper.
-                Star(pen, end * .074f, -1, .021f, .0125f, Gold, Stone);
-                if (end < 0) Star(pen, end * .071f, 1, .019f, .0115f, Gold, Stone);
-                else
-                    foreach (int ray in new[] { -1, 1 })
-                        Inlay2(pen, .071f + ray * .0125f, .071f + ray * .03f, Gold);
-                // A gold leaf on either cheek with a line of light down it.
-                foreach (int side in new[] { -1, 1 })
-                {
-                    Cheek(pen, end * .05f, end * .099f, side, .0058f, Gold);
-                    pen.Gem(RiserMiddle(end * .0745f) + x * (side * (RiserWide(end * .0745f) * .95f + .0022f)), new Vector3(.0022f, .0052f, .003f), Stone);
-                }
-                // Two hairlines of light round the shoulder.
-                foreach (float y in new[] { .0605f, .0835f })
-                    pen.Tube(RiserMiddle(end * (y - .0008f)), RiserMiddle(end * (y + .0008f)), RiserWide(y) + .0005f, RiserDeep(y) + .0005f,
-                        RiserWide(y) + .0005f, RiserDeep(y) + .0005f, x, z, Glow, 14, false);
-            }
-            return pen.Build("PurifierRiser");
-        }
-
-        // A thin upright ray on the back of the riser, from one height to another.
-        static void Inlay2(Pen pen, float from, float to, int part)
-        {
-            const int rows = 5;
-            Vector3[] a = new Vector3[rows], b = new Vector3[rows], n = new Vector3[rows];
-            for (int i = 0; i < rows; i++)
-            {
-                float k = (float)i / (rows - 1), y = Mathf.Lerp(from, to, k), thin = .0022f * (1 - k);
-                Vector3 mid = RiserMiddle(y) + Vector3.forward * (RiserDeep(y) + .0009f);
-                a[i] = mid + Vector3.right * thin; b[i] = mid - Vector3.right * thin; n[i] = Vector3.forward;
-            }
-            pen.Leaf(a, b, n, .0011f, part);
-        }
-
         // The fittings are kept beside the bow's own meshes. Making them again changes nothing else: the
         // bow prefab and the camp rack are left as they are.
         [MenuItem("Tools/Blade Trail/Rebuild Bow Fittings")]
         public static void RebuildFittings()
         {
             if (EditorApplication.isPlayingOrWillChangePlaymode) return;
-            Store(HunterRiser()); Store(HunterLimb()); Store(PurifierRiser()); Store(PurifierLimb());
+            Store(HunterRiser()); Store(HunterLimb());
+            Store(PurifierGrip()); Store(PurifierBlade()); Store(PurifierRiser()); Store(PurifierLimb(false)); Store(PurifierLimb(true));
+            Relic();
             AssetDatabase.SaveAssets();
-            Debug.Log("Blade Trail | 활 장식 4종 준비 완료");
+            Debug.Log("Blade Trail | 활 장식 4종과 정화의 활 몸체 2종, 재질 준비 완료");
         }
 
         // Keeps the object, and with it every reference to it, when the shape is rebuilt.
@@ -709,7 +571,14 @@ namespace BladeTrail.Editors
                 if (item is Mesh mesh && mesh.name == built.name) kept = mesh;
             if (kept)
             {
-                EditorUtility.CopySerialized(built, kept);
+                // Set through the mesh's own calls, so that what is drawn changes at once as well as what is saved.
+                kept.Clear();
+                kept.indexFormat = built.indexFormat;
+                kept.SetVertices(built.vertices); kept.SetNormals(built.normals); kept.SetUVs(0, built.uv);
+                if (built.colors.Length == built.vertexCount) kept.SetColors(built.colors);
+                kept.subMeshCount = built.subMeshCount;
+                for (int i = 0; i < built.subMeshCount; i++) kept.SetTriangles(built.GetTriangles(i), i);
+                kept.RecalculateBounds(); kept.RecalculateTangents();
                 kept.name = built.name;
                 EditorUtility.SetDirty(kept);
                 Object.DestroyImmediate(built);

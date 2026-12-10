@@ -129,6 +129,13 @@ namespace BladeTrail
 
         // 0 with the bow carried low at the side, 1 with it up in front of the eyes.
         float raise, follow, level; int raised=-1;
+        // Brings the bow up in front of the eyes for so long with no hand on the string: it is held up to
+        // be seen (TrailWalker.Rite.cs).
+        public void Present(float seconds){follow=Mathf.Max(follow,Time.time+seconds);}
+        // A bow with wings on its limbs is held canted when it is up, its upper limb leaning out to the
+        // right by so many degrees (to the left in the mirrored grip), so that the wings stand clear of the aim. The arrow still leaves
+        // along the aim: the bow is turned about it. Set by the walker for the bow in hand.
+        [System.NonSerialized] public float Cant;
 
         // The left-hand pose described below is mirrored for a right-handed grip.
         // At rest the bow is carried upright, close in at the left side, turned a little outward, and the
@@ -165,7 +172,7 @@ namespace BladeTrail
             // Taken from the back, the bow swings in over the left shoulder.
             float o=Out();
             grip=Vector3.Lerp(v.position+f*new Vector3(side*.26f,.16f,-.32f),grip,o);
-            Quaternion hold=Quaternion.LookRotation(aim,look*Vector3.up)*Quaternion.Euler(Mathf.Lerp(25,0,level),0,0)*Quaternion.Euler(0,0,-side*(Mathf.Lerp(8,0,lift)-(casting?(cast==1?78f:cast==2?12f:0)*held:0)))*Quaternion.Euler(-95*(1-o),0,side*40*(1-o));
+            Quaternion hold=Quaternion.LookRotation(aim,look*Vector3.up)*Quaternion.Euler(Mathf.Lerp(25,0,level),0,0)*Quaternion.Euler(0,0,-side*(Mathf.Lerp(8,0,lift)-Cant*lift-(casting?(cast==1?78f:cast==2?12f:0)*held:0)))*Quaternion.Euler(-95*(1-o),0,side*40*(1-o));
             bow.transform.SetPositionAndRotation(grip,hold);
             // The bow hand closes round the grip with its knuckles up the bow and the back of the hand
             // outward. The hand is set from the bow itself, so that the palm lies on the leather and the

@@ -14,8 +14,8 @@ namespace BladeTrail
             [Min(1)] public int tier = 1;
             [Min(0)] public int price = 80;
             [Min(100)] public int edge = 125;
-            // What the smith needs besides gold: golem cores and charm crystals.
-            [Min(0)] public int cores, gems;
+            // What the smith needs besides gold: golem cores, charm crystals and slime jelly.
+            [Min(0)] public int cores, gems, jelly;
             // Sits at the middle of the hanging weapon, +Y along its length.
             public Transform node;
             [Min(.1f)] public float length = 1.1f;

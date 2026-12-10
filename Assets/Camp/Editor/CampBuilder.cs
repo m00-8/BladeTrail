@@ -663,9 +663,11 @@ namespace BladeTrail.Editors
             wares.Add(SwordWare(shelf, WareX[1], "별빛 검", 2, 220, 160, sword, sword2));
             // riser: oak, leather, brass, moonstone   limb: oak, leather, brass
             wares.Add(BowWare(shelf, WareX[2], "사냥꾼의 활", 1, 80, 125, riser, limb, cord, yew, leather, brass, garnet, cordMaterial));
-            wares.Add(BowWare(shelf, WareX[3], "별빛 장궁", 2, 220, 160, riser, limb, cord, moonwood, leather, sun, gem, cordMaterial));
-            // Star steel is made with what the golems and the succubi leave.
-            wares[1].cores = wares[3].cores = 2; wares[1].gems = wares[3].gems = 1;
+            wares.Add(BowWare(shelf, WareX[3], "정화의 활", 2, 220, 160, riser, limb, cord, moonwood, leather, sun, gem, cordMaterial));
+            // The star sword is made with what the golems and the succubi leave. The bow of cleansing is what
+            // wakes the seal the succubus queen lies under, so it cannot wait for her: it takes what the
+            // slimes and the golems leave.
+            wares[1].cores = wares[3].cores = 2; wares[1].gems = 1; wares[3].jelly = 3;
             forge.wares = wares.ToArray();
 
             var prefab = PrefabUtility.SaveAsPrefabAsset(root, Smithy + "Forge.prefab");

@@ -151,6 +151,16 @@ namespace BladeTrail
                 f.lamp.range = 4f + 3f * f.heat + (f.cooled >= 0 ? 5f * hot : 0);
             }
             if (!show) return;
+            // Rings of fine light shed off the head as it goes, each left hanging where it was struck.
+            if (f.cooled < 0 && f.state == Flying && kindle > .7f)
+            {
+                f.shed -= f.velocity.magnitude * Time.deltaTime;
+                if (f.shed <= 0)
+                {
+                    f.shed = 2.4f;
+                    HairBoom(tip - fwd * .25f, fwd, .42f * f.heat + .1f, Alpha(f.tint, .6f), .24f, 0, .3f);
+                }
+            }
             // A point of light drawn out along the shaft, narrow, so even seen from behind as it goes it is a
             // sharp point and not a ball of fire.
             float len = 1.05f * size;
@@ -250,7 +260,7 @@ namespace BladeTrail
                 Vector3 way = new Vector3(Mathf.Cos(a), 0, Mathf.Sin(a));
                 if (near && Vector3.Dot(way, toward) > .6f) continue;
                 float len = reach * Random.Range(.55f, 1f), d = i * .012f;
-                Vector3 low = ground + Vector3.up * .03f;
+                Vector3 low = ground + Vector3.up * Skim;
                 var c = Emit(needle, low + way * .25f, Quaternion.LookRotation(way), new Vector3(.1f, .01f, len * .2f), new Vector3(.16f, .01f, len), Alpha(Ember, .95f), life, d);
                 c.fade = .9f; c.soft = .8f;
                 // A branch off it, part way along.
@@ -264,7 +274,7 @@ namespace BladeTrail
         // grass only looked like a stain).
         void Scorch(Vector3 ground, float size, float life)
         {
-            var m = Emit(disc, ground + Vector3.up * .035f, Quaternion.identity, Vector3.one * size * .3f, Vector3.one * size, Alpha(Ember, .85f), life);
+            var m = Emit(disc, ground + Vector3.up * Skim, Quaternion.identity, Vector3.one * size * .3f, Vector3.one * size, Alpha(Ember, .85f), life);
             m.soft = .9f; m.fade = 1.1f;
         }
 
@@ -284,16 +294,17 @@ namespace BladeTrail
         // A ring of light racing out over the ground from a blow: thin, hard-edged, gone as it spreads.
         Piece Shockwave(Vector3 ground, float radius, Color colour, float life, float delay = 0)
         {
-            var p = Emit(thinRing, ground + Vector3.up * .07f, Quaternion.identity, Vector3.one * radius * .08f, Vector3.one * radius, colour, life, delay);
-            p.soft = .7f; p.fade = 1.3f;
+            var p = Emit(FineRing, ground + Vector3.up * (Skim + .01f), Quaternion.identity, Vector3.one * radius * .08f, Vector3.one * radius, colour, life, delay);
+            // A wide ring is drawn sharper across its width, so it stays a line however far it runs.
+            p.soft = Mathf.Lerp(.7f, 2.4f, Mathf.InverseLerp(3f, 16f, radius)); p.fade = 1.3f;
             return p;
         }
 
         // A ring of light struck across the way a shaft goes, where it breaks through the air or a foe.
         Piece Boom(Vector3 at, Vector3 way, float radius, Color colour, float life, float delay = 0)
         {
-            var p = Emit(thinRing, at, Quaternion.LookRotation(way) * Quaternion.Euler(90, 0, 0), Vector3.one * radius * .15f, Vector3.one * radius, colour, life, delay);
-            p.soft = .7f; p.fade = 1.3f;
+            var p = Emit(FineRing, at, Quaternion.LookRotation(way) * Quaternion.Euler(90, 0, 0), Vector3.one * radius * .15f, Vector3.one * radius, colour, life, delay);
+            p.soft = Mathf.Lerp(.7f, 2f, Mathf.InverseLerp(2.5f, 8f, radius)); p.fade = 1.3f;
             return p;
         }
 
@@ -348,11 +359,18 @@ namespace BladeTrail
         {
             Vector3 g = new Vector3(point.x, ground, point.z);
             float near = Mathf.Clamp01((Vector3.Distance(point, from) - 2f) / 8f), glare = Mathf.Lerp(.35f, 1f, near);
-            Flare(point + Vector3.up * .15f, 1.3f * size * glare, tint);
-            Halo(point + Vector3.up * .35f, 1.5f * size * glare, Alpha(Fire, .5f), .22f);
-            Rays(point, Mathf.RoundToInt(5 + 3 * size), 1.8f * size, tint, .26f, lean);
+            Flare(point + Vector3.up * .15f, 1.45f * size * glare, tint);
+            Halo(point + Vector3.up * .35f, 1.2f * size * glare, Alpha(Fire, .42f), .22f);
+            Rays(point, Mathf.RoundToInt(6 + 4 * size), 2.5f * size, tint, .28f, lean);
             Sparks(point, Mathf.RoundToInt(8 + 7 * size), 6f + 3f * size, lean);
-            Shockwave(g, (1f + 1.6f * size) * Mathf.Lerp(.6f, 1f, near), Alpha(Gold, .75f), .3f);
+            float spread = Mathf.Lerp(.6f, 1f, near);
+            Shockwave(g, (1.3f + 1.9f * size) * spread, Alpha(Gold, .8f), .3f);
+            // Cut fine round it: a hairline racing out past the ring, the ground scored in a star of thin
+            // rays, a star of fine rays across the flare and, out of the earth, a crown of blades of light.
+            Hairline(g, (1.7f + 2.2f * size) * spread, Alpha(Daylight, .7f), .36f, .04f);
+            Score(g, (1.3f + 1.5f * size) * spread, Alpha(tint, .9f), .45f);
+            Star(point + Vector3.up * .15f, 2.1f * size * glare, Alpha(Daylight, .9f), .13f);
+            if (earth) Crown(g, .42f * size, 2.1f * size * spread, Alpha(Color.Lerp(tint, Daylight, .45f), .95f), .3f, .02f);
             // A rain shaft comes down heavy into the earth: one of three, never the one just heard, so a
             // volley never repeats itself.
             if (rain) { rainHitLast = (rainHitLast + Random.Range(1, 3)) % 3; Hear(RainHits[rainHitLast], point, Mathf.Clamp01(.6f + .25f * size), 26f + 8f * size); }
@@ -361,7 +379,7 @@ namespace BladeTrail
             if (size >= 1.2f) Glow(point + Vector3.up * .6f, Fire, 2.4f * size, 6f + 2.5f * size, .28f);
             if (!earth) return;
             Tongues(g, Mathf.RoundToInt(2 + 1.5f * size), 1.5f * size, .32f, lean);
-            Plume(g, size, 0);
+            Plume(g, size * .75f, 0);
             Rocks(g, Mathf.RoundToInt(2 + 2 * size), 3.5f, 6f, .1f * size);
             Jets(g, Mathf.RoundToInt(2 + 2 * size), 6f * size, .8f * size, lean);
             Scorch(g, .9f * size, 1.3f);

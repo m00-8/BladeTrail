@@ -254,7 +254,7 @@ namespace BladeTrail
         // The purse, under the opponent plate.
         RectTransform purse; Text purseText; int lastGold = -1, lastMana = -1, lastLoot = -1;
         // arrows: what is left in the archer's quiver, or -1 for no quiver.
-        public void ShowPurse(int gold, int mana, bool visible, int cores = 0, int gems = 0, int arrows = -1)
+        public void ShowPurse(int gold, int mana, bool visible, int cores = 0, int gems = 0, int arrows = -1, int jelly = 0)
         {
             if (!sheet) return;
             if (!purse)
@@ -288,7 +288,7 @@ namespace BladeTrail
                     quiverText.color = arrows == 0 ? Blood : arrows <= 10 ? Gold : Paper;
                 }
             }
-            bool loot = visible && cores + gems > 0;
+            bool loot = visible && cores + gems + jelly > 0;
             if (!sack)
             {
                 if (!loot) return;
@@ -298,7 +298,13 @@ namespace BladeTrail
             }
             Active(sack, loot);
             sack.anchoredPosition = new Vector2(441, BuffTop - (QuiverShown ? 32 : 0));
-            if (loot) Set(sackText, "골렘 핵 " + cores + "     매혹의 수정 " + gems);
+            if (!loot) return;
+            // With jelly in the bag only what is carried is named, so the line still fits.
+            if (jelly == 0) { Set(sackText, "골렘 핵 " + cores + "     매혹의 수정 " + gems); return; }
+            string held = "슬라임 젤리 " + jelly;
+            if (cores > 0) held += "   골렘 핵 " + cores;
+            if (gems > 0) held += "   매혹의 수정 " + gems;
+            Set(sackText, held);
         }
         RectTransform sack, quiver; Text sackText, quiverText; int lastArrows = -1;
         bool QuiverShown => quiver && quiver.gameObject.activeSelf;

@@ -56,7 +56,7 @@ namespace BladeTrail
         void ArcherMood()
         {
             if(desk)desk.Bloom(Archer && game.Chosen);
-            bool on=Archer && game.Chosen && !game.Finished && game.Area==Zone.Guardian && boss && boss.activeSelf;
+            bool on=Archer && game.Chosen && !game.Finished && (game.Area==Zone.Guardian && boss && boss.activeSelf || CourtMusic);
             fx.Music("Hall",on?.42f:0,on?2.5f:1.6f);
         }
         // Lets the string down without a shot.

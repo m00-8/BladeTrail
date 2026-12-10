@@ -11,9 +11,10 @@ namespace BladeTrail.Foes
     // of the other two. The road is paved in dark stone between kerbs, with a thread of red light down
     // each side; great horns arch over it in pairs, taller the further in; caged blood crystals light it;
     // her likeness in black stone stands at its mouth and towers over a pointed gate with a horned crown.
-    // Inside, a court is laid round a shrine where four claws hold a crystal heart, a seal burns in the
-    // floor, rune stones stand at the four pillars, and the rim is a ring of horns, broken windows,
-    // idols, briars and crystal. HollowMood, in the game, darkens the day as the player walks in.
+    // Inside, a court is laid round a shrine where four claws hold a crystal heart (FoeBuilder.Court.cs:
+    // the star in the floor, the seal stones and their chains, the braziers, the dais), and the rim is
+    // a ring of horns, broken windows, idols, briars and crystal. HollowMood, in the game, darkens the
+    // day as the player walks in.
     public static partial class FoeBuilder
     {
         const string HollowName = "Charmed hollow", WalkName = "Thorn walk", HollowLibrary = Art + "CharmedHollow.asset";
@@ -177,7 +178,7 @@ namespace BladeTrail.Foes
             return m.Bake(name);
         }
 
-        // ---------------------------------------------------------------- built: lantern, plinths, rune stone
+        // ---------------------------------------------------------------- built: lantern, plinths
 
         // A blood crystal held in an iron claw on a slender post.
         static Mesh Lantern(string name)
@@ -226,29 +227,6 @@ namespace BladeTrail.Foes
             {
                 float a = k * Mathf.PI / 4; Vector3 way = V(Mathf.Cos(a), 0, Mathf.Sin(a));
                 m.Rune(V(0, y + .57f, 0) + way * (.975f * Mathf.Cos(Mathf.PI / 8) + .012f), V(way.z, 0, -way.x), Vector3.up, .34f, 40 + k, .035f, Blood);
-            }
-            return m.Bake(name);
-        }
-
-        // One of the four stones in the court: a tapering shaft, runes down each face, a point of light.
-        static Mesh RuneStone(string name)
-        {
-            var m = new Masonry { Shade = 1.6f };
-            m.Box(V(0, .16f, 0), V(.62f, .16f, .62f), Basalt);
-            m.Box(V(0, .42f, 0), V(.5f, .1f, .5f), BasaltPale * .8f);
-            const float foot = .52f, tall = 4.3f, low = .52f, high = .3f;
-            m.Drum(V(0, foot, 0), low, high, tall, 4, Soot, Mathf.PI / 4);
-            m.Drum(V(0, foot + tall, 0), high * 1.25f, high * 1.25f, .09f, 4, Basalt, Mathf.PI / 4);
-            m.Drum(V(0, foot + tall + .09f, 0), high * 1.05f, 0, .7f, 4, Blood, Mathf.PI / 4, 1);
-            float lean = (low - high) * .7071f / tall;
-            for (int f = 0; f < 4; f++)
-            {
-                float a = f * Mathf.PI * .5f; Vector3 way = V(Mathf.Cos(a), 0, Mathf.Sin(a)), up = (Vector3.up - way * lean).normalized;
-                for (int k = 0; k < 5; k++)
-                {
-                    float y = .55f + k * .72f, wide = Mathf.Lerp(low, high, y / tall) * .7071f;
-                    m.Rune(V(0, foot + y, 0) + way * (wide + .014f), V(way.z, 0, -way.x), up, Mathf.Lerp(.42f, .3f, k / 4f), 100 + f * 7 + k, .034f, Blood);
-                }
             }
             return m.Bake(name);
         }
@@ -430,75 +408,6 @@ namespace BladeTrail.Foes
         }
 
         // ---------------------------------------------------------------- built: what lies on the ground
-
-        // The court round the shrine: a paved round with a broken ring of kerb.
-        static Mesh Court(string name, Vector3 centre, float radius)
-        {
-            var v = new List<Vector3>(); var c = new List<Color32>(); var uv = new List<Vector2>(); var t = new List<int>();
-            const int rings = 10, spokes = 72;
-            v.Add(centre + Vector3.up * .055f); c.Add(Pave); uv.Add(new Vector2(centre.x, centre.z));
-            for (int r = 1; r <= rings; r++)
-                for (int s = 0; s < spokes; s++)
-                {
-                    float a = s * Mathf.PI * 2 / spokes, far = radius * r / rings * (r == rings ? 1 + .03f * (Hash(s, 5, 1) - .5f) : 1);
-                    Vector3 p = centre + new Vector3(Mathf.Cos(a), 0, Mathf.Sin(a)) * far;
-                    p.y = r == rings ? .0f : .055f;
-                    float n = Fbm(p * .5f, 3);
-                    Color tone = Mix(PaveEdge, Pave, n * 1.6f - .25f + (r < 3 ? .2f : 0));
-                    v.Add(p); c.Add(tone); uv.Add(new Vector2(p.x, p.z));
-                }
-            for (int s = 0; s < spokes; s++) { t.Add(0); t.Add(1 + (s + 1) % spokes); t.Add(1 + s); }
-            for (int r = 1; r < rings; r++)
-                for (int s = 0; s < spokes; s++)
-                {
-                    int a = 1 + (r - 1) * spokes + s, b = 1 + (r - 1) * spokes + (s + 1) % spokes, d = a + spokes, e = b + spokes;
-                    t.Add(a); t.Add(b); t.Add(e); t.Add(a); t.Add(e); t.Add(d);
-                }
-            var mesh = new Mesh { name = name };
-            Finish(mesh, v, c, uv, t);
-            return mesh;
-        }
-
-        // The seal in the floor of the court, as large as the court itself.
-        static Mesh FloorSeal(string name, Vector3 centre)
-        {
-            var m = new Masonry();
-            Vector3 o = centre + V(0, .085f, 0);
-            m.Ring(o, 3.3f, .09f, 0, 360, Blood); m.Ring(o, 4.5f, .06f, 0, 360, Blood);
-            m.Ring(o, 9.6f, .1f, 0, 360, Blood); m.Ring(o, 10.9f, .06f, 0, 360, Blood);
-            for (int k = 0; k < 5; k++)
-            {
-                float a = (k * 72 + 18) * Mathf.Deg2Rad, b = ((k + 2) * 72 + 18) * Mathf.Deg2Rad;
-                Vector3 pa = V(Mathf.Cos(a), 0, Mathf.Sin(a)) * 9.55f, pb = V(Mathf.Cos(b), 0, Mathf.Sin(b)) * 9.55f;
-                // The star's lines stop at the inner ring instead of running under the shrine.
-                for (int piece = 0; piece < 24; piece++)
-                {
-                    Vector3 x = Vector3.Lerp(pa, pb, piece / 24f), y = Vector3.Lerp(pa, pb, (piece + 1) / 24f);
-                    if (Mathf.Min(x.magnitude, y.magnitude) < 3.34f) continue;
-                    m.Stroke(o + x, o + y, Vector3.up, .07f, Blood);
-                }
-                Vector3 way = V(Mathf.Cos(a), 0, Mathf.Sin(a));
-                m.Ring(o + way * 9.6f, .62f, .05f, 0, 360, Blood);
-            }
-            for (int k = 0; k < 12; k++)
-            {
-                float a = (k + .5f) * Mathf.PI / 6; Vector3 way = V(Mathf.Cos(a), 0, Mathf.Sin(a));
-                m.Rune(o + way * 3.9f, V(-way.z, 0, way.x), way, .8f, 600 + k, .055f, Blood);
-            }
-            for (int k = 0; k < 30; k++)
-            {
-                float a = (k + .5f) * Mathf.PI / 15; Vector3 way = V(Mathf.Cos(a), 0, Mathf.Sin(a));
-                m.Rune(o + way * 10.25f, V(-way.z, 0, way.x), way, .85f, 640 + k, .055f, Blood);
-            }
-            // A ring round each of the four stones, tied to the seal by a line.
-            foreach (var spot in HuntMap.Pillars)
-            {
-                Vector3 at = V(spot.x, 0, spot.y), way = at.normalized;
-                m.Ring(o + at, 1.5f, .06f, 0, 360, Blood);
-                m.Stroke(o + way * 10.95f, o + at - way * 1.5f, Vector3.up, .06f, Blood);
-            }
-            return m.Bake(name);
-        }
 
         // Kerbs down both sides of the road, a thread of light inside each, and three seals in its paving.
         static Mesh WalkEdges(string name, HuntMap.Road road, float length)
@@ -714,7 +623,7 @@ namespace BladeTrail.Foes
             System.Action<Mesh> keep = mesh => AssetDatabase.AddObjectToAsset(mesh, library);
             var paving = RoadFloor("ThornRoad", road, 4f, 2f, PaveEdge, Pave); keep(paving);
             var edges = WalkEdges("ThornRoadEdges", road, toGate - 1.5f); keep(edges);
-            var court = Court("Court", centre, 11.6f); keep(court);
+            var court = Court("Court", centre, CourtRadius); keep(court);
             var floorSeal = FloorSeal("FloorSeal", centre); keep(floorSeal);
             var hornA = Horn("HornA", 5.6f, 1, 1); keep(hornA);
             var hornB = Horn("HornB", 5.6f, 1, 2); keep(hornB);
@@ -722,7 +631,6 @@ namespace BladeTrail.Foes
             var lantern = Lantern("BloodLantern"); keep(lantern);
             var plinth = Plinth("IdolPlinth", 0); keep(plinth);
             var tower = Plinth("IdolTower", 3f); keep(tower);
-            var stone = RuneStone("RuneStone"); keep(stone);
             var gate = ThornGate("ThornGate"); keep(gate);
             var gateSeal = SealDisc("GateSeal", 1.5f, 7, 14, 900); keep(gateSeal);
             var lancet = Lancet("Lancet", false); keep(lancet);
@@ -820,12 +728,8 @@ namespace BladeTrail.Foes
                 piece.GetComponent<MeshRenderer>().shadowCastingMode = ShadowCastingMode.Off;
             }
             Lamp("Heart light", hollow, centre + V(0, 3.1f, 0), Blood, 2.5f, 27);
-            foreach (var spot in HuntMap.Pillars)
-            {
-                Vector3 at = centre + V(spot.x, 0, spot.y);
-                Put("Rune stone", hollow, stone, at, Mathf.Atan2(spot.x, spot.y) * Mathf.Rad2Deg + 45, 1, rock, glow);
-                Lamp("Rune light", hollow, at + V(0, 4.4f, 0), Blood, 1.2f, 9);
-            }
+            DressCourt(hollow, centre, library, rng, keep);
+            HollowKit(keep);
 
             // The rim, measured round from the gate: 0 at the gate, 180 straight across from it.
             float open = Opening(HuntMap.ToHollow, centre);
@@ -843,8 +747,17 @@ namespace BladeTrail.Foes
                 }
             // She presides from the far side, larger than any of them, with two more of her a third of the way round.
             Vector3 throne = rim(180, HuntMap.Radius + 4.6f);
-            Idol(hollow, idols[1], plinth, throne, inward(throne), 3.4f, .98f, false);
-            Lamp("Idol light", hollow, throne + inward(throne) * 5.6f + V(0, 8f, 0), Rose, 2.6f, 21);
+            DressThrone(hollow, centre, throne, inward(throne), idols[1], plinth, library, rng, keep);
+            // A standard on either side of the court as well, between the horns.
+            var banner = Standard("RimStandard", 6.6f); keep(banner);
+            for (int side = -1; side <= 1; side += 2)
+            {
+                Vector3 at = rim(side * 74, HuntMap.Radius + 1.8f);
+                var standard = new GameObject("Standard").transform;
+                standard.SetParent(hollow, false); standard.localPosition = at; standard.localRotation = Quaternion.LookRotation(inward(at));
+                Part("Pole", standard, Vector3.zero, banner, rock, glow);
+                Pennon(standard, V(0, 6.15f, .07f), 0, .95f, 2.9f, 40 + side, library);
+            }
             for (int side = -1; side <= 1; side += 2)
             {
                 Vector3 at = rim(side * 110, HuntMap.Radius + 3.1f);
@@ -864,7 +777,7 @@ namespace BladeTrail.Foes
             for (float turn = -172; turn <= 172; turn += between(7.5f, 10.5f))
             {
                 if (Mathf.Abs(turn) < 19) continue;
-                bool taken = Mathf.Abs(Mathf.Abs(turn) - 110) < 6 || Mathf.Abs(Mathf.Abs(turn) - 180) < 11;
+                bool taken = Mathf.Abs(Mathf.Abs(turn) - 110) < 6 || Mathf.Abs(Mathf.Abs(turn) - 180) < 15 || Mathf.Abs(Mathf.Abs(turn) - 74) < 3;
                 foreach (float c in crown) if (Mathf.Abs(Mathf.Abs(turn) - c) < 3.2f) taken = true;
                 if (taken) continue;
                 Vector3 at = rim(turn, HuntMap.Radius + between(1.9f, 3.9f));

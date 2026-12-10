@@ -10572,7 +10572,7 @@ GameObject:
   m_Component:
   - component: {fileID: 5296434524501751627}
   m_Layer: 0
-  m_Name: "\uBCC4\uBE5B \uC7A5\uAD81"
+  m_Name: "\uC815\uD654\uC758 \uD65C"
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -15689,8 +15689,10 @@ MonoBehaviour:
     edge: 125
     cores: 0
     gems: 0
+    jelly: 0
     node: {fileID: 5752781725460413053}
     length: 1.2
+    arrows: 0
   - title: "\uBCC4\uBE5B \uAC80"
     role: 1
     tier: 2
@@ -15698,8 +15700,10 @@ MonoBehaviour:
     edge: 160
     cores: 2
     gems: 1
+    jelly: 0
     node: {fileID: 4474453785866015841}
     length: 1.2
+    arrows: 0
   - title: "\uC0AC\uB0E5\uAFBC\uC758 \uD65C"
     role: 2
     tier: 1
@@ -15707,17 +15711,21 @@ MonoBehaviour:
     edge: 125
     cores: 0
     gems: 0
+    jelly: 0
     node: {fileID: 1135373842230898247}
     length: 1.1
-  - title: "\uBCC4\uBE5B \uC7A5\uAD81"
+    arrows: 0
+  - title: "\uC815\uD654\uC758 \uD65C"
     role: 2
     tier: 2
     price: 220
     edge: 160
     cores: 2
-    gems: 1
+    gems: 0
+    jelly: 3
     node: {fileID: 5296434524501751627}
     length: 1.1
+    arrows: 0
   glow: {fileID: 4602556967684726011}
   sight: 3.2
   aimWidth: 0.13

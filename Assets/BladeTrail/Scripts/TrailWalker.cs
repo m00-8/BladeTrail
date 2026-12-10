@@ -567,9 +567,10 @@ namespace BladeTrail
                 HuntMap.InMeadow(Feet)?"슬라임 들판":
                 Nave>86?"별의 전당":Nave>70?"남쪽 성문":HuntMap.OnGateRoad(Feet)?"남쪽 순례길":Feet.z<17?"길잡이 캠프":
                 (Feet-new Vector3(-19,0,43)).sqrMagnitude<80?"서쪽 성소":(Feet-new Vector3(19,0,43)).sqrMagnitude<88?"동쪽 물레방아":"세 갈래 길";
-            bool live=game.InField && targetSlime && targetSlime.Alive;
-            string enemy=live?(targetSlime.Kind==SlimeKind.Golem?"바위 골렘":targetSlime.Kind==SlimeKind.Succubus?"서큐버스":
-                targetSlime.Kind==SlimeKind.Splitter?"분열 슬라임":targetSlime.Kind==SlimeKind.Fragment?"분열체":"기본 슬라임"):
+            var barFoe=BarFoe;
+            bool live=game.InField && barFoe && barFoe.Alive;
+            string enemy=live?(barFoe.Kind==SlimeKind.Golem?"바위 골렘":barFoe.Kind==SlimeKind.Succubus?(barFoe.Boss?(court.Raged?"분노한 서큐버스 여왕":"서큐버스 여왕"):"서큐버스"):
+                barFoe.Kind==SlimeKind.Splitter?"분열 슬라임":barFoe.Kind==SlimeKind.Fragment?"분열체":"기본 슬라임"):
                 game.Area==Zone.Guardian?(game.Life<=72?"분노한 수문장":"수문장"):"";
             var hints=jobs.Active as IJobHudHints;
             string help=hints?.Controls(vr) ?? (vr?"장착한 손의 트리거 · 왼쪽 허리 포션":"좌클릭 장비 사용 · H 포션");
@@ -598,7 +599,7 @@ namespace BladeTrail
                 help=vr?"왼쪽 스틱 이동   ·   왼손 Y 다음 지점   ·   오른쪽 스틱 회전":"WASD 이동   ·   Ctrl 빠르게   ·   휠 드래그 시점   ·   T 다음 지점";
             }
             else if(game.InField && HuntMap.InQuarry(Feet))goal="골렘의 내려찍기를 피하세요";
-            else if(game.InField && HuntMap.InHollow(Feet))goal="서큐버스의 매혹을 피하세요";
+            else if(game.InField && HuntMap.InHollow(Feet))goal=SealLack()!=null?"잠든 봉인  ·  정화의 활이 있어야 깨어납니다":"바닥의 오망성을 밟아 여왕을 불러내세요";
             else if(game.InField && !HuntMap.InMeadow(Feet))goal="슬라임 들판  ·  "+Bearing(Meadow);
             else if(game.InField && !field.repeatTest)
             {
@@ -622,6 +623,8 @@ namespace BladeTrail
                 }
                 else goal="수문장 처치  ·  다음 공격에 대비하세요";
             }
+            // The queen's court says what it wants of the player for as long as they are in it.
+            if(rig.Held && game.Next<0 && CourtGoal.Length>0)goal=CourtGoal;
             if(field.repeatTest && game.InField && !game.Finished)
             {
                 help=vr?"기본형 수에는 분열체가 포함됩니다   ·   성문 진행 비활성화":
@@ -652,7 +655,7 @@ namespace BladeTrail
 #endif
             hud.ShowChoice(!game.Chosen && !game.Finished,bow,developerHint);
             hud.ShowOffer(offerGoal!=null && offerTitle!=null && !game.Finished,offerTitle,offerCost,offerBody,offerHow,offerCan);
-            hud.ShowPurse(game.Gold,game.Mana,!game.Finished,game.Cores,game.Gems,Archer?game.Arrows:-1);
+            hud.ShowPurse(game.Gold,game.Mana,!game.Finished,game.Cores,game.Gems,Archer?game.Arrows:-1,game.Jelly);
             hud.ShowBuffs(MightLeft,SwiftLeft,WarriorRun.ElixirSeconds);
             hud.ShowMap(mapShown && game.Chosen && !game.Finished,Feet,Facing.eulerAngles.y,game.Scrolls);
             hud.MaxHp=game.MaxHp;hud.ManaPotions=game.ManaFlasks;
@@ -660,7 +663,7 @@ namespace BladeTrail
             ShowSkills();
             hud.ShowField(field,false);
             if(field.Running && field.SpawnIssue!=null)goal=field.SpawnIssue;
-            hud.Show(chapter,goal,help,game.Hp,live?targetSlime.Health:game.Life,live?targetSlime.Maximum:game.Maximum,enemy,charge,game.Flasks,
+            hud.Show(chapter,goal,help,game.Hp,live?barFoe.Health:game.Life,live?barFoe.Maximum:game.Maximum,enemy,charge,game.Flasks,
                 Now<notifyUntil?message:"",game.Area==Zone.Camp && !game.Chosen && !field.repeatTest);
         }
     }

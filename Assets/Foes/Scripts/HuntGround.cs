@@ -5,7 +5,9 @@ using UnityEngine.Rendering;
 
 namespace BladeTrail
 {
-    // One side valley and what lives in it. Golems walk up and strike; succubi keep their distance and throw charms.
+    // One side valley and what lives in it. Golems walk up and strike. The hollow holds one succubus, the
+    // queen, who is not there until she is called up (HollowBoss): she throws charms and strikes away
+    // whoever comes close.
     public sealed class HuntGround : MonoBehaviour, IFoeHost
     {
         public const string ResourcePath = "TrailFoes/";
@@ -17,6 +19,12 @@ namespace BladeTrail
         internal event Action<FieldSlime> FoeKilled;
         // A succubus has begun to swat at the player.
         public event Action<FieldSlime> Swung;
+        // One of them has been brought down, and where.
+        public event Action<SlimeKind, Vector3> Fell;
+        // Called up by hand, one at a time, instead of filling the ground.
+        public bool Summoned { get; private set; }
+        // How many charms the queen throws at once, fanned out.
+        public int Volley = 1;
         public bool Running { get; private set; }
         public bool PlayerHidden { get; private set; }
         internal bool Owns(FieldSlime actor) => pool.Contains(actor);
@@ -32,14 +40,16 @@ namespace BladeTrail
         sealed class Charm
         {
             public Transform t; public Light glow; public FieldSlime owner;
-            public Vector3 velocity; public float born; public bool flying;
+            public Vector3 velocity; public float born, size = 1; public bool flying;
         }
         readonly List<Charm> charms = new List<Charm>(6);
         GameObject charmArt;
 
-        public void Build(SlimeKind kind, Vector3 middle, float size, int population, float respawn, float clearing, SlimeStats settings)
+        // `grown` above 1 makes it the queen's ground: one of her, that many times the size, called up with Summon.
+        public void Build(SlimeKind kind, Vector3 middle, float size, int population, float respawn, float clearing, SlimeStats settings, float grown = 1)
         {
             Kind = kind; centre = middle; radius = size; limit = population; interval = respawn; keepOut = clearing; stats = settings;
+            Summoned = grown > 1.01f;
             stats.Validate();
             var art = Resources.Load<GameObject>(ResourcePath + (kind == SlimeKind.Golem ? "Golem" : "Succubus"));
             if (!art)
@@ -54,6 +64,7 @@ namespace BladeTrail
                 root.transform.SetParent(transform, false);
                 var actor = root.AddComponent<FieldSlime>();
                 actor.ConfigureFoe(this, art);
+                if (Summoned) actor.Enthrone(grown);
                 pool.Add(actor);
             }
             if (kind == SlimeKind.Succubus) charmArt = Resources.Load<GameObject>(ResourcePath + "Charm");
@@ -72,6 +83,24 @@ namespace BladeTrail
         // Foes stay on their own ground and off the thing in its middle.
         public bool CanStand(Vector3 p, float body) => Inside(p, body + .6f) && !HuntMap.NearPillar(centre, p, body);
 
+        // Stands the queen at a place. Nothing happens if she is already there.
+        public FieldSlime Summon(Vector3 at)
+        {
+            if (!Running || !Summoned || pool.Count == 0 || pool[0].Alive) return null;
+            pool[0].gameObject.SetActive(false);
+            pool[0].SpawnFoe(Kind, at, stats, stats.health, Player);
+            return pool[0];
+        }
+
+        // Sends her away without a death: she is simply gone.
+        public void Dismiss()
+        {
+            foreach (var a in pool) if (a) { if (a.Alive) a.Despawn(); else a.gameObject.SetActive(false); }
+            foreach (var c in charms) Drop(c);
+        }
+
+        public void DropCharms() { foreach (var c in charms) Drop(c); }
+
         public void Begin(Transform player)
         {
             End();
@@ -82,7 +111,8 @@ namespace BladeTrail
         public void End()
         {
             Running = false; Player = null;
-            foreach (var a in pool) if (a && a.Alive) a.Despawn();
+            // A queen who has fallen may still be standing there: she goes too.
+            foreach (var a in pool) if (a) { if (a.Alive) a.Despawn(); else a.gameObject.SetActive(false); }
             foreach (var c in charms) Drop(c);
         }
 
@@ -106,30 +136,36 @@ namespace BladeTrail
             if (!Running) return;
             nextBirth = Mathf.Max(nextBirth, Time.time + interval);
             foreach (var c in charms) if (c.flying && c.owner == actor) Drop(c);
+            Fell?.Invoke(actor.Kind, where);
             FoeKilled?.Invoke(actor);
         }
 
         public void Cast(FieldSlime a)
         {
             if (!Running || PlayerHidden || !a.Alive || a.State != SlimeState.Attack || !charmArt) return;
-            Charm c = null;
-            foreach (var old in charms) if (!old.flying) { c = old; break; }
-            if (c == null)
-            {
-                if (charms.Count >= 12) return;
-                var go = Instantiate(charmArt, transform);
-                go.name = "Charm";
-                foreach (var r in go.GetComponentsInChildren<Renderer>()) r.shadowCastingMode = ShadowCastingMode.Off;
-                c = new Charm { t = go.transform, glow = go.GetComponentInChildren<Light>() };
-                charms.Add(c);
-            }
             // Out of the hand she throws with, where she has one.
-            var body = a.GetComponentInChildren<FoeBody>();
-            if (!body || !body.Palm(out Vector3 from)) from = a.transform.position + a.transform.forward * .6f + Vector3.up * 2.05f;
-            Vector3 to = Target() - from;
-            c.owner = a; c.flying = true; c.born = Time.time;
-            c.velocity = to.normalized * CharmSpeed;
-            c.t.position = from; c.t.gameObject.SetActive(true);
+            var body = a.Body;
+            if (!body || !body.Palm(out Vector3 from)) from = a.transform.position + (a.transform.forward * .6f + Vector3.up * 2.05f) * a.Grown;
+            int count = a.Boss ? Mathf.Clamp(Volley, 1, 5) : 1;
+            for (int i = 0; i < count; i++)
+            {
+                Charm c = null;
+                foreach (var old in charms) if (!old.flying) { c = old; break; }
+                if (c == null)
+                {
+                    if (charms.Count >= 12) return;
+                    var go = Instantiate(charmArt, transform);
+                    go.name = "Charm";
+                    foreach (var r in go.GetComponentsInChildren<Renderer>()) r.shadowCastingMode = ShadowCastingMode.Off;
+                    c = new Charm { t = go.transform, glow = go.GetComponentInChildren<Light>() };
+                    charms.Add(c);
+                }
+                Vector3 to = Quaternion.Euler(0, (i - (count - 1) * .5f) * 17f, 0) * (Target() - from);
+                c.owner = a; c.flying = true; c.born = Time.time; c.size = a.Boss ? 1.9f : 1;
+                c.velocity = to.normalized * CharmSpeed;
+                c.t.position = from; c.t.gameObject.SetActive(true);
+                if (c.glow) c.glow.range = 4f * c.size;
+            }
         }
 
         Vector3 Target() => Player.position + Vector3.down * .45f;
@@ -145,7 +181,7 @@ namespace BladeTrail
             // The ground fills up one at a time, away from where the player stands.
             // It fills at once when the meadow wakes; after that the dead come back one at a time.
             if (alive >= limit) filled = true;
-            if (alive < limit && now >= nextBirth)
+            if (!Summoned && alive < limit && now >= nextBirth)
             {
                 nextBirth = now + (filled ? interval : .25f);
                 for (int i = 0; i < 24; i++)
@@ -173,10 +209,13 @@ namespace BladeTrail
                 c.t.position += c.velocity * dt;
                 c.t.rotation = Quaternion.LookRotation(c.velocity) * Quaternion.Euler(0, 0, now * 260);
                 float beat = 1 + .16f * Mathf.Sin(now * 14);
-                c.t.localScale = Vector3.one * beat;
-                if (c.glow) c.glow.intensity = 1.6f * beat;
+                // It draws in as it closes on the eyes, so it lands as a touch and not as a wall of light.
+                float touch = CharmReach * (.6f + .4f * c.size), gap = (c.t.position - Target()).magnitude;
+                float close = Mathf.Lerp(.3f, 1f, Mathf.InverseLerp(touch, touch + 2.6f, gap));
+                c.t.localScale = Vector3.one * (beat * c.size * close);
+                if (c.glow) c.glow.intensity = 1.6f * beat * Mathf.Sqrt(c.size) * close;
                 bool spent = now - c.born > CharmLife || c.t.position.y < .05f || !InField(c.t.position);
-                if (!spent && (c.t.position - Target()).sqrMagnitude < CharmReach * CharmReach)
+                if (!spent && gap < touch)
                 {
                     var owner = c.owner;
                     Drop(c);

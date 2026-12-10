@@ -137,7 +137,7 @@ namespace BladeTrail
             if(ware==null)return;
             string bonus="공격력 +"+(ware.edge-100)+"%";
             fx.Sound("ForgeDone",.8f);
-            if(ware==Purifier)Bought(ware.title+" 완성  ·  "+bonus+"  ·  북동 골짜기의 오망성 봉인이 이 활에 깨어납니다",4.5f);
+            if(ware==Purifier)Bought(ware.title+" 완성  ·  "+bonus+"  ·  북동 골짜기의 오망성 앞에서 활의 빛을 비추면 봉인이 깨어납니다",5f);
             else Bought(ware.title+" 완성  ·  "+bonus,2.6f);
         }
 
@@ -209,13 +209,15 @@ namespace BladeTrail
         {
             get{var w=Purifier;return Archer && !game.HasPurifier && w!=null && game.Jelly>=w.jelly && game.Cores>=w.cores;}
         }
-        // What an archer still lacks before the star in the hollow answers, in words; null when nothing.
+        // What an archer still lacks before the star in the hollow answers, in words; null when nothing:
+        // the bow of cleansing, and then its light shown to the star (TrailWalker.Rite).
         // A swordsman walks it as before, and so does the developer's run.
-        string SealLack(){return !Archer || game.HasPurifier || game.Unlimited?null:"정화의 활이 있어야 깨어납니다";}
+        string SealLack(){return !Archer || game.Unlimited?null:!game.HasPurifier?"정화의 활이 있어야 깨어납니다":sealWoken?null:RiteHow;}
         // How far along that bow is, for the goal shown while standing in the hollow without it.
         string sealProgress;int sealProgressKey=-1;
         string SealProgress()
         {
+            if(game.HasPurifier)return RiteHow;
             var w=Purifier;
             if(w==null)return "대장간의 정화의 활이 필요합니다";
             int key=game.Jelly*1000003+game.Cores*1009+game.Gold;
@@ -266,7 +268,7 @@ namespace BladeTrail
                 }
             }
             forge.Sell(ware,Archer&&bow?bow.gameObject:relic);
-            if(cleansing)Bought(ware.title+"을 얻었습니다  ·  "+bonus+"  ·  북동 골짜기의 오망성 봉인이 이 활에 깨어납니다",4.5f);
+            if(cleansing)Bought(ware.title+"을 얻었습니다  ·  "+bonus+"  ·  북동 골짜기의 오망성 앞에서 활의 빛을 비추면 봉인이 깨어납니다",5f);
             else Bought(ware.title+" 구매  ·  "+bonus);
         }
 

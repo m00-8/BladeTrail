@@ -88,7 +88,7 @@ namespace BladeTrail
         {
             imbueBlock.Clear();
             imbueBlock.SetFloat(FrontId, Front(change)); imbueBlock.SetFloat(HeatId, heat); imbueBlock.SetFloat(RearId, rear);
-            imbueBlock.SetFloat(FlowId, ImbueFlow[look]); imbueBlock.SetColor(BurnId, ImbueBurn[look]); imbueBlock.SetColor(CoreId, ImbueCore[look]);
+            imbueBlock.SetFloat(FlowId, ImbueFlow[look]); imbueBlock.SetColor(BurnId, Dye(ImbueBurn[look])); imbueBlock.SetColor(CoreId, Dye(ImbueCore[look]));
             r.SetPropertyBlock(imbueBlock);
         }
 
@@ -238,7 +238,7 @@ namespace BladeTrail
         {
             windLight.enabled = strength > .01f;
             windLight.transform.position = arrow.TransformPoint(0, 0, ArrowPoint * .7f);
-            windLight.color = colour; windLight.range = range; windLight.intensity = strength;
+            windLight.color = Dye(colour); windLight.range = range; windLight.intensity = strength;
         }
 
         // A point on the bow's arrow, kept out past the bow hand: `least` of the way along it or more.

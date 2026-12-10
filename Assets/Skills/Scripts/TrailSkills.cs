@@ -49,6 +49,8 @@ namespace BladeTrail
             public float rim, lit;
             public Vector3 from, to, velocity, spin; public Color colour;
             public bool busy;
+            // Earth, dust or air (TrailSkills.Archer's Haze): the bow of cleansing leaves its colour alone.
+            public bool dull;
             // Turned to face the way it flies every frame, so a stretched spark streaks along its path.
             public bool align;
             // Drawn in to the head of the arrow on the string wherever it is now (gatherTo), or to a spot
@@ -112,7 +114,7 @@ namespace BladeTrail
 
         void Paint(Transform t, Color c, float soft = 1)
         {
-            block.SetColor(Tint, c); block.SetFloat(Soft, soft); block.SetFloat(RimId, 0); block.SetFloat(LitId, 0);
+            block.SetColor(Tint, Dye(c)); block.SetFloat(Soft, soft); block.SetFloat(RimId, 0); block.SetFloat(LitId, 0);
             t.GetComponent<MeshRenderer>().SetPropertyBlock(block);
         }
 
@@ -213,7 +215,7 @@ namespace BladeTrail
             p.puff = 0;
             p.busy = true; p.start = Time.time + delay; p.life = Mathf.Max(.01f, life);
             p.from = from; p.to = to; p.colour = colour; p.velocity = Vector3.zero; p.spin = Vector3.zero; p.align = false; p.home = false; p.onto = null;
-            p.fade = 1.5f; p.gravity = 0; p.soft = 1; p.rim = 0; p.lit = 0;
+            p.fade = 1.5f; p.gravity = 0; p.soft = 1; p.rim = 0; p.lit = 0; p.dull = false;
             p.t.SetPositionAndRotation(at, facing); p.t.localScale = from;
             p.t.gameObject.SetActive(delay <= 0);
             if (delay <= 0) Tone(p, 0);
@@ -222,14 +224,14 @@ namespace BladeTrail
 
         void Tone(Piece p, float progress)
         {
-            var c = p.colour; c.a *= Mathf.Pow(1 - progress, p.fade);
+            var c = Dye(p.colour, p.dull); c.a *= Mathf.Pow(1 - progress, p.fade);
             block.SetColor(Tint, c); block.SetFloat(Soft, p.soft); block.SetFloat(PuffId, p.puff); block.SetFloat(RimId, p.rim); block.SetFloat(LitId, p.lit);
             p.r.SetPropertyBlock(block);
         }
 
         void Glow(Vector3 at, Color colour, float intensity, float range, float life)
         {
-            flash.transform.position = at; flash.color = colour; flash.range = range;
+            flash.transform.position = at; flash.color = Dye(colour); flash.range = range;
             flashPeak = intensity; flashStart = Time.time; flashLife = life; flash.intensity = intensity; flash.enabled = true;
         }
 
@@ -521,7 +523,7 @@ namespace BladeTrail
                     if (waveArcher ? !Pierced(before, foot, foot.y + s.Crown, step, waveWidth + s.HitRadius) : !Crossed(before, foot, step, waveWidth + s.HitRadius)) continue;
                     waveHit.Add(s);
                     Vector3 at = s.transform.position + Vector3.up * s.AimHeight;
-                    if (HitSlime(s, wavePower)) { WaveBite(at, s.HitRadius); WaveHeard(at); }
+                    if (waveArcher ? Smite(s, wavePower, PierceHead(s, stopped), 0) : HitSlime(s, wavePower)) { WaveBite(at, s.HitRadius); WaveHeard(at); }
                     // The great blade flings what it cuts through on and away from its lane.
                     if (waveGreat && s.Alive)
                     {
@@ -535,7 +537,7 @@ namespace BladeTrail
                 && (waveArcher ? Pierced(before, g.position, g.position.y + 2.8f, step, waveWidth + 1f) : Crossed(before, g.position, step, waveWidth + 1f)))
             {
                 waveHitGuardian = true;
-                int dealt = waveGreat && Sunder != null ? Sunder(wavePower) : HitGuardian(wavePower);
+                int dealt = waveArcher ? SmiteGuardian(wavePower, PierceBossHead(stopped), false, 0) : waveGreat && Sunder != null ? Sunder(wavePower) : HitGuardian(wavePower);
                 if (dealt > 0)
                 {
                     WaveBite(g.position + Vector3.up * 1.35f, .8f); WaveHeard(g.position + Vector3.up * 1.35f);

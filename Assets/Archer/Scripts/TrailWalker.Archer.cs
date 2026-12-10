@@ -70,8 +70,12 @@ namespace BladeTrail
         void Archery()
         {
             if(!bow)return;
+            // The winged bow is held canted at a desk, so that its wings stand clear of the aim.
+            if(desk)desk.Cant=game.HasPurifier?12f:0;
             // The bow is with the smith: there is nothing to draw.
             if(BowAway){if(wasPulling){Slacken();charge=0;}return;}
+            // The bow of cleansing gives out its light when it is called on (TrailWalker.Rite.cs).
+            Rite();
             archery.Guardian=game.Area==Zone.Guardian && boss.activeSelf?boss.transform:null;
             bool pull=rig.Held && rig.Bow && rig.Pulling;
             if(!pull)
@@ -101,8 +105,8 @@ namespace BladeTrail
             charge=focused?1:Mathf.Min(.99f,draw);
             archery.Preview(draw>=WarriorRun.MinimumDraw,draw);
         }
-        // An arrow through a foe's head does this many times the harm. Skills are not counted: they are
-        // not aimed at a head.
+        // An arrow through a foe's head does this many times the harm, a plain one or a skill's
+        // (TrailSkills.Head.cs).
         public const float HeadBonus=2f;
         // Set while a headshot's number is being written, so it is written as one (Struck).
         bool headBlow;

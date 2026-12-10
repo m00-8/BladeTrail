@@ -77,6 +77,9 @@ namespace BladeTrail
         // A ware's look put onto a weapon. Every part with the same mesh takes the ware's materials; the
         // fittings the ware wears on a part are hung on the weapon's part of the same name in place of
         // any it had; and a bow's string takes the colour of the ware's.
+        // The last bow is not the camp bow with things added: its grip and its limbs are of another shape.
+        // So a bow's own parts are matched by their names as well, and take the ware's shape with its
+        // materials; whatever was fitted to the old shape goes with it. A sword has no part of those names.
         public static void Dress(Transform look, Transform weapon, Fit what = Fit.All)
         {
             if (!look || !weapon) return;
@@ -85,22 +88,22 @@ namespace BladeTrail
             {
                 var skin = shown.GetComponent<MeshRenderer>();
                 if (!skin || !shown.sharedMesh || shown.name == Fitting) continue;
-                bool limb = shown.name.EndsWith("Limb");
+                bool limb = shown.name.EndsWith("Limb"), ofBow = limb || shown.name == "Riser";
                 bool wood = (what & (limb ? Fit.Limbs : Fit.Riser)) != 0, fittings = (what & (limb ? Fit.LimbFittings : Fit.RiserFittings)) != 0;
                 foreach (var part in parts)
                 {
-                    if (part.sharedMesh != shown.sharedMesh || part.name == Fitting) continue;
+                    if (!part || part.name == Fitting) continue;
+                    bool same = part.sharedMesh == shown.sharedMesh;
+                    if (!same && !(ofBow && part.name == shown.name)) continue;
                     var r = part.GetComponent<MeshRenderer>();
-                    if (r && wood) r.sharedMaterials = skin.sharedMaterials;
-                    if (!fittings || part.name != shown.name) continue;
-                    for (int i = part.transform.childCount - 1; i >= 0; i--)
+                    if (wood)
                     {
-                        var old = part.transform.GetChild(i);
-                        if (old.name != Fitting) continue;
-                        // Gone from the part at once, whenever the object itself is cleared away.
-                        old.gameObject.SetActive(false); old.SetParent(null, false);
-                        if (Application.isPlaying) Destroy(old.gameObject); else DestroyImmediate(old.gameObject);
+                        if (!same) { part.sharedMesh = shown.sharedMesh; Strip(part.transform); same = true; }
+                        if (r) r.sharedMaterials = skin.sharedMaterials;
                     }
+                    // Fittings lie on the shape they were made for.
+                    if (!fittings || !same || part.name != shown.name) continue;
+                    Strip(part.transform);
                     foreach (Transform fitting in shown.transform)
                     {
                         if (fitting.name != Fitting) continue;
@@ -115,6 +118,19 @@ namespace BladeTrail
                 if (shown.name != "Cord" || !shown.sharedMaterial) continue;
                 foreach (var line in weapon.GetComponentsInChildren<LineRenderer>(true)) line.sharedMaterial = shown.sharedMaterial;
                 break;
+            }
+        }
+
+        // Whatever is fitted to a part is taken off it.
+        static void Strip(Transform part)
+        {
+            for (int i = part.childCount - 1; i >= 0; i--)
+            {
+                var old = part.GetChild(i);
+                if (old.name != Fitting) continue;
+                // Gone from the part at once, whenever the object itself is cleared away.
+                old.gameObject.SetActive(false); old.SetParent(null, false);
+                if (Application.isPlaying) Destroy(old.gameObject); else DestroyImmediate(old.gameObject);
             }
         }
 

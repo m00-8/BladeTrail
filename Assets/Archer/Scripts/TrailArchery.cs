@@ -113,7 +113,7 @@ namespace BladeTrail
         }
 
         // The guardian's head: the joint of that name in its body, or where a helmet would be.
-        bool GuardianHead(out Vector3 at, out float size)
+        internal bool GuardianHead(out Vector3 at, out float size)
         {
             at = default; size = .3f;
             if (!Guardian) return false;
@@ -156,6 +156,15 @@ namespace BladeTrail
             arc.sharedMaterial = headed ? fx.Red : struck ? fx.Gold : fx.Mint;
             arc.enabled = true;
             Mark(marked, skullAt, skullSize, headed);
+        }
+
+        // Rings the head of the foe a skill is aimed at while it is drawn (the walker's SkillSight), as
+        // Preview does for a plain arrow but without the arc: pale on the body, red through the head.
+        internal void Ring(bool show, ArrowHit met)
+        {
+            Vector3 at = default; float size = 0; bool marked = false;
+            if (show) marked = met.Slime ? met.Slime.HeadAim(out at, out size) : met.Guardian && GuardianHead(out at, out size);
+            Mark(marked, at, size, met.Head);
         }
 
         public void Loose(float draw, int power, bool focused)

@@ -60,6 +60,8 @@ namespace BladeTrail
             public Transform host; public Vector3 hostPoint; public Quaternion hostTurn;
             // A blow of the rain it carries down onto one foe, or none.
             public FieldSlime target; public bool targetGuardian; public int strike;
+            // What that blow gains for going through the head (TrailSkills.Head.cs), or nothing.
+            public int skull;
             // Where it was loosed from. Burning (TrailSkills.Blaze.cs): the size of the blaze at its head
             // (0 for a plain shaft), its colour, and when it stopped and began to cool (below 0 in flight).
             public Vector3 from;
@@ -178,7 +180,7 @@ namespace BladeTrail
             var f = Spare();
             if (f.heat > 0) Douse(f);
             f.velocity = velocity; f.gravity = gravity; f.ground = ground; f.life = life; f.storm = storm; f.age = 0; f.kick = .75f; f.blast = false;
-            f.host = null; f.target = null; f.targetGuardian = false; f.strike = 0;
+            f.host = null; f.target = null; f.targetGuardian = false; f.strike = 0; f.skull = 0;
             f.from = nock; f.blaze = 0; f.area = 0; f.rain = false; f.warm = 0; f.shed = 1.2f;
             Wear(f, 0);
             f.start = Time.time + delay; f.state = Nocked;
@@ -360,8 +362,8 @@ namespace BladeTrail
             if (f.strike > 0) dealt = Deliver(f);
             else if (f.storm)
             {
-                if (slime && HitSlime != null && stormHit.Add(slime)) dealt = HitSlime(slime, stormPower);
-                else if (guardian && HitGuardian != null && !stormHitGuardian) { stormHitGuardian = true; dealt = HitGuardian(stormPower) > 0; }
+                if (slime && HitSlime != null && stormHit.Add(slime)) dealt = Smite(slime, stormPower, slime == stormSkull ? Bonus(stormPower) : 0, 1);
+                else if (guardian && HitGuardian != null && !stormHitGuardian) { stormHitGuardian = true; dealt = SmiteGuardian(stormPower, stormSkullBoss ? Bonus(stormPower) : 0, false, 1) > 0; }
             }
             Thud(point, dealt || f.blast || f.blaze > 0, f.velocity.normalized);
             if (f.blaze > 0)
@@ -378,7 +380,7 @@ namespace BladeTrail
         Piece Haze(Mesh mesh, Vector3 at, Quaternion facing, Vector3 from, Vector3 to, Color colour, float life, float delay = 0, float puff = 1)
         {
             var p = Emit(mesh, at, facing, from, to, colour, life, delay);
-            p.r.sharedMaterial = puff > 0 ? cloud : dust; p.puff = puff;
+            p.r.sharedMaterial = puff > 0 ? cloud : dust; p.puff = puff; p.dull = true;
             // Puffs are fuller in the middle than strips are.
             if (puff > 0) p.soft = .7f;
             if (delay <= 0) Tone(p, 0);
@@ -578,9 +580,9 @@ namespace BladeTrail
             if (f.strike <= 0) return false;
             int power = f.strike; f.strike = 0;
             bool dealt = false;
-            if (f.target) { if (f.target.Alive && HitSlime != null) dealt = HitSlime(f.target, power); }
-            else if (f.targetGuardian && HitGuardian != null) dealt = HitGuardian(power) > 0;
-            f.target = null; f.targetGuardian = false;
+            if (f.target) { if (f.target.Alive && HitSlime != null) dealt = Smite(f.target, power, f.skull, 2); }
+            else if (f.targetGuardian && HitGuardian != null) dealt = SmiteGuardian(power, f.skull, false, 2) > 0;
+            f.target = null; f.targetGuardian = false; f.skull = 0;
             return dealt;
         }
 
@@ -597,6 +599,8 @@ namespace BladeTrail
             waveGreat = false; waveRange = WaveRange; waveWidth = WaveWidth; waveSize = 1;
             wavePos = nock; waveDir = dir; waveGone = 0; waveTrail = 0;
             wavePower = power; waveHit.Clear(); waveHitGuardian = false;
+            // Through whose head it was aimed, and where it left the string (TrailSkills.Head.cs).
+            TakeAim(out pierceSkull, out pierceSkullBoss); pierceNock = nock;
             waveBlade.gameObject.SetActive(false); waveCross.gameObject.SetActive(false);
             pierceGround = feet.y; pierceLast = nock; pierceDust = .5f; pierceRing = 2.2f; pierceBeat = 0;
             if (pierce != null && pierce.state == Carried) Rest(pierce);
@@ -806,6 +810,7 @@ namespace BladeTrail
             reach = Mathf.Clamp(reach, 4f, 40f);
             stormAim = nock + dir * reach; stormLow = stormAim.y - feet.y < 2.5f; stormFeet = feet.y;
             stormHit.Clear(); stormHitGuardian = false; stormPower = power; stormFrom = nock;
+            TakeAim(out stormSkull, out stormSkullBoss);
             if (stormLead != null && stormLead.state == Flying) Split(stormLead.body.position);
             // It is seen to go on alone a good way before it bursts, and the fan still has room to open
             // out before the aimed spot; never so close that the burst is in the archer's eyes.
@@ -900,13 +905,13 @@ namespace BladeTrail
                     if (d.sqrMagnitude > r * r) continue;
                     stormHit.Add(s);
                     Vector3 at = s.transform.position + Vector3.up * s.AimHeight;
-                    if (HitSlime(s, stormPower)) { Thud(at, true, d); Hear("Smite", at, .75f, 18f); }
+                    if (Smite(s, stormPower, s == stormSkull ? Bonus(stormPower) : 0, 1)) { Thud(at, true, d); Hear("Smite", at, .75f, 18f); }
                 }
             var g = Guardian != null ? Guardian() : null;
             if (!stormHitGuardian && g && g.gameObject.activeInHierarchy && HitGuardian != null)
             {
                 Vector3 d = g.position - point; d.y = 0;
-                if (d.sqrMagnitude <= (radius + 1.1f) * (radius + 1.1f)) { stormHitGuardian = true; HitGuardian(stormPower); }
+                if (d.sqrMagnitude <= (radius + 1.1f) * (radius + 1.1f)) { stormHitGuardian = true; SmiteGuardian(stormPower, stormSkullBoss ? Bonus(stormPower) : 0, false, 1); }
             }
         }
 
@@ -923,12 +928,8 @@ namespace BladeTrail
         // as it bursts, on a shaft sent at that foe.
         public void Rain(Vector3 aim, Vector3 feet, Vector3 nock, int power)
         {
-            Vector3 ahead = aim; ahead.y = 0;
-            if (ahead.sqrMagnitude < 1e-4f) { ahead = nock - feet; ahead.y = 0; }
-            ahead = ahead.sqrMagnitude < 1e-4f ? Vector3.forward : ahead.normalized;
             // Never straight up or straight down.
-            float pitch = Mathf.Clamp(Mathf.Asin(Mathf.Clamp(aim.normalized.y, -1f, 1f)) * Mathf.Rad2Deg, -75f, 75f) * Mathf.Deg2Rad;
-            Vector3 shot = (ahead * Mathf.Cos(pitch) + Vector3.up * Mathf.Sin(pitch)) * RainShot;
+            Vector3 shot = RainLoose(aim, feet, nock, out Vector3 ahead);
             float flight = Arch(nock + shot.normalized * Shaft, shot, RainGravity, feet.y, out Vector3 target);
             // Never on the archer's own feet: the middle is at least a few strides out.
             Vector3 flat = target - feet; flat.y = 0;
@@ -937,6 +938,10 @@ namespace BladeTrail
             // One still in the air bursts now, over its own circle.
             if (rainLead != null) RainBurst(rainLead.body.position + rainLead.body.forward * rainLead.length);
             rainGround = feet.y; rainTarget = target; rainFeet = feet; rainAhead = ahead; rainFrom = nock; rainPower = power;
+            // The foe whose head its arch comes down through takes the rain's worth over again (TrailSkills.Head.cs).
+            TakeAim(out _, out _);
+            bool onHead = RainSight(aim, feet, nock, out FieldSlime met, out bool metBoss, out bool metHead) && metHead;
+            rainSkull = onHead ? met : null; rainSkullBoss = onHead && metBoss;
             rainLead = Loose(nock, shot, RainGravity, rainGround, 0, flight + 1.5f, false, .25f, .02f);
             Kindle(rainLead, .95f, Gold, .32f, .14f, true);
             // It is the arrow drawn on the string, and goes as the light it was changed into.
@@ -1017,12 +1022,15 @@ namespace BladeTrail
                     f.from = rainFrom; f.warm = 1;
                     f.blaze = 1.5f; f.rain = true;
                     if (aim || aimBoss) { f.target = aim; f.targetGuardian = aimBoss; f.strike = w == RainWaves - 1 ? last : share; }
+                    // The first blow it brings the one it was aimed at through the head carries the headshot.
+                    if (w == 0 && (aim ? aim == rainSkull : aimBoss && rainSkullBoss)) f.skull = Bonus(rainPower);
                     Foreglow(spot, .45f, delay + fall - .45f);
                 }
             }
             // The burst: a star of light, a ring of it opening out flat over the circle, rays and sparks
             // thrown out and down. High up and out in front, its glare is cut down only when it went off
             // close to the archer.
+            rainSkull = null; rainSkullBoss = false;
             float near = Mathf.Clamp01((Vector3.Distance(at, rainFrom) - 2f) / 8f), glare = Mathf.Lerp(.4f, 1f, near);
             Vector3 down = (Vector3.down + ahead * .05f).normalized;
             Flare(at, 1.7f * glare, Gold, .12f);

@@ -1,0 +1,85 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!1 &8025458866291430910
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 5741620751767969504}
+  - component: {fileID: 3380114340949935251}
+  - component: {fileID: 251310170782593953}
+  m_Layer: 0
+  m_Name: PF_Healer
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!4 &5741620751767969504
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 8025458866291430910}
+  serializedVersion: 2
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: 0, y: 0, z: 0}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children: []
+  m_Father: {fileID: 0}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!114 &3380114340949935251
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 8025458866291430910}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: e2ebb37e508c24a46a799a57d7efdb11, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::BladeTrail.Healer.HealerController
+  cfg: {fileID: 11400000, guid: d51ef22f4918d7f469ca17948b9731d5, type: 2}
+  xrOrigin: {fileID: 0}
+  head: {fileID: 0}
+  rightInteractor: {fileID: 0}
+  leftInteractor: {fileID: 0}
+  rightPinkyEdge: {fileID: 0}
+  leftPinkyEdge: {fileID: 0}
+  orbVisualPrefab: {fileID: 6840650864149635399, guid: dc0b719a376ac2e4fb31a732bcd6c4d8, type: 3}
+  slashVisualPrefab: {fileID: 7362382029723795263, guid: f3cb6651e18fe384abb8a157269cae2a, type: 3}
+  spearVisualPrefab: {fileID: 1264004841750022516, guid: d99fd3ea526d073439e179c1b19948c8, type: 3}
+  pendantPrefab: {fileID: 7461365014508690882, guid: 98e1c562337a60148af78968a6d2a369, type: 3}
+  barrierPrefab: {fileID: 1171601321137787611, guid: c6f18d4f0c3e4024dbc450dae3d80f98, type: 3}
+  healBeamPrefab: {fileID: 0}
+  trailMaterial: {fileID: 2100000, guid: 44354f671db2d8f4ea0b1c79c3b3e966, type: 2}
+--- !u!114 &251310170782593953
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 8025458866291430910}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: aca0ac5db33da3d46bbd3bc49f78ce1f, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::BladeTrail.Healer.HealerHandAuraSetup
+  healer: {fileID: 3380114340949935251}
+  rightHandModel: {fileID: 0}
+  leftHandModel: {fileID: 0}
+  material: {fileID: 2100000, guid: 70ebcf3ae5afe0843badb2c9ed8e72d9, type: 2}
+  maskMaterial: {fileID: 2100000, guid: 84de6c6ea1664bf4aac66a4e42b0559b, type: 2}
+  depthMaterial: {fileID: 2100000, guid: 658961fc611d7d745af4074c5c6d0b75, type: 2}
+  veilMaterial: {fileID: 2100000, guid: 76a2871ccbc6ae3429b7d06dc0a6e935, type: 2}
+  veilDepthMaterial: {fileID: 2100000, guid: 9b3ab794b2501ab4caa8ee416ab8a8f3, type: 2}
+  streakMaterial: {fileID: 2100000, guid: 33926c6f8d2125243adeb4653b2d84aa, type: 2}
+  smoothMeshR: {fileID: 4300000, guid: 2d317174619c9954aa4d35435da4fc5a, type: 2}
+  smoothMeshL: {fileID: 4300000, guid: 38b932b803d1758428a424de0d890711, type: 2}
+  findTimeout: 5

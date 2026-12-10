@@ -1,0 +1,118 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!1 &7461365014508690882
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 7844429015255998012}
+  - component: {fileID: 4588461353890842672}
+  m_Layer: 0
+  m_Name: PF_HealerPendant
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!4 &7844429015255998012
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 7461365014508690882}
+  serializedVersion: 2
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: 0, y: 0, z: 0}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children:
+  - {fileID: 5621896600457902292}
+  m_Father: {fileID: 0}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!135 &4588461353890842672
+SphereCollider:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 7461365014508690882}
+  m_Material: {fileID: 0}
+  m_IncludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_ExcludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_LayerOverridePriority: 0
+  m_IsTrigger: 0
+  m_ProvidesContacts: 0
+  m_Enabled: 1
+  serializedVersion: 3
+  m_Radius: 0.08
+  m_Center: {x: 0, y: 0, z: 0}
+--- !u!1 &7820869751186887689
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 5621896600457902292}
+  - component: {fileID: 3213199146815520222}
+  m_Layer: 0
+  m_Name: Visual
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!4 &5621896600457902292
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 7820869751186887689}
+  serializedVersion: 2
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: 0, y: 0, z: 0}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children: []
+  m_Father: {fileID: 7844429015255998012}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!114 &3213199146815520222
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 7820869751186887689}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 43e88859270c6d64d9e6fde1eff1cfc3, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::BladeTrail.Healer.HealerPendantVisual
+  plateMesh: {fileID: 4300000, guid: abb4388238999e1478203ec412b3af07, type: 2}
+  haloMesh: {fileID: 4300000, guid: af7a9c8bce7eef146999d7c60a12848c, type: 2}
+  bodyMaterial: {fileID: 2100000, guid: 9cd5ea3a87ec0e54e94abdf4b4b9599d, type: 2}
+  gemMaterial: {fileID: 2100000, guid: 9af6c49cca9b5814e878dee152174481, type: 2}
+  cordMaterial: {fileID: 2100000, guid: d303f5222a8061e4a9df5036a20b16d4, type: 2}
+  haloMaterial: {fileID: 2100000, guid: 2ebaaa6366abceb49895562b0c5df135, type: 2}
+  haloMaskMaterial: {fileID: 2100000, guid: 2e508c3d38a464546ac9038d3c5cae8a, type: 2}
+  raysMaterial: {fileID: 2100000, guid: 3a5256a0f0c2993458030a1736183cb7, type: 2}
+  radiance: 0
+  haloSize: 1
+  haloGain: 1
+  rayGain: 1
+  wrapHaloGrow: 0.25
+  leakGain: 1
+  armShadow: 0.75
+  armShadowRound: {x: 3, y: 5.5}
+  cordLeftEnd: {x: -0.03, y: 0.0767, z: -0.002}
+  cordRightEnd: {x: 0.03, y: 0.0767, z: -0.002}

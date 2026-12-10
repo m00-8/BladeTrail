@@ -1,0 +1,67 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!1 &1264004841750022516
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 5319757287240657034}
+  - component: {fileID: 82686106696192554}
+  m_Layer: 0
+  m_Name: PF_HealerSpear
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!4 &5319757287240657034
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1264004841750022516}
+  serializedVersion: 2
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: 0, y: 0, z: 0}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children: []
+  m_Father: {fileID: 0}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!114 &82686106696192554
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1264004841750022516}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 7bfabb6f1e3086541ac2a9a2fd12d2d9, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::BladeTrail.Healer.HealerSpearVisual
+  head: 1
+  length: 1.2
+  center: 0.18
+  shaftRadius: 0.011
+  headLength: 0.17
+  finThickness: 0.004
+  bodyMaterial: {fileID: 2100000, guid: 472a5ced0e037d44e81bee1a2ef8c6cd, type: 2}
+  haloMaterial: {fileID: 2100000, guid: 0194cbea6b196424f98e8d3bcb21c45b, type: 2}
+  threadMaterial: {fileID: 2100000, guid: 58ccf312024137344b37b839bfea2a76, type: 2}
+  trailMaterial: {fileID: 2100000, guid: d2e0e70d6df9a0d4fbae7f2a70158e89, type: 2}
+  trailTime: 0.25
+  trailWidth: 0.06
+  haloRadius: {x: 0.07, y: 0.11}
+  haloAlpha: {x: 0.24, y: 0.36}
+  fade: 1
+  stage3Body: {x: 1.5, y: 1.15}
+  stage3Glow: {x: 1.5, y: 1.6}
+  stage3Cover: 1.4
+  stage3Cream: 0.6
+  stage3Threads: {x: 1.5, y: 1.3}
+  stage3Trail: 1.5

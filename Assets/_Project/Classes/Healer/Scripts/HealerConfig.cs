@@ -146,6 +146,15 @@ namespace BladeTrail.Healer
         public float crossTimeoutMul = 1.7f;
         [Tooltip("켜면 순서를 건너뛴 점에 닿았을 때 처음으로 돌아간다 (예전 규칙). 끄면 건너뛴 점은 무시하고 다음 차례 점만 본다")]
         public bool crossStrictOrder = false;
+        [Tooltip("12/10 기획 \"빛손상태일때 은근 슬쩍 성호 지점들 조금씩 빛나게\": 빛손(성호를 그을 수 있는 상태)일 때 네 점 자리에 옅은 빛 점을 띄운다")]
+        public bool crossHint = true;
+        [Tooltip("빛 점을 판정 점보다 앞으로 띄우는 거리(m). 얼굴·몸에 묻히지 않게. crossDepthSlack 안이어야 그 자리가 판정에 들어간다")]
+        public float crossHintAhead = 0.12f;
+        [Tooltip("빛 점 지름(m)")]
+        public float crossHintSize = 0.04f;
+        [Tooltip("빛 점 세기 (0~1). 다음에 그을 점은 crossHintNext배")]
+        public float crossHintAlpha = 0.16f;
+        public float crossHintNext = 1.8f;
 
         [Header("기도와 힐")]
         public float prayerWindow = 5f;

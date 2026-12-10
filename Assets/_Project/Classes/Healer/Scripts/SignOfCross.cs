@@ -91,6 +91,93 @@ namespace BladeTrail.Healer
 
         void ResetCross() { index = 0; }
 
+        // ---------- 12/10 성호 자리 옅은 빛 점 ----------
+        // 빛손으로 성호를 그을 수 있을 때만 네 점 자리에 옅게 뜬다. 다음에 그을 점이 조금 더 밝고, 이미 그은 점은 꺼진다
+        Transform[] hints;
+        Material[] hintMats;
+        float[] hintNow;
+        static Texture2D hintDot;
+        static Mesh hintQuad;
+
+        void LateUpdate()
+        {
+            var cfg = Cfg;
+            if (!cfg || !healer.Head || !healer.Pendant) return;
+            var hand = healer.DominantHand;
+            bool on = cfg.crossHint && hand && hand.IsLit && hand.Stage >= cfg.crossMinStage && !healer.HealOnCooldown
+                      && !healer.Pendant.PrayerCharged && !(healer.Ult && healer.Ult.Busy);
+            if (hints == null && (!on || !BuildHints())) return;
+            Vector3 eye = healer.Head.position;
+            Vector3 ahead = HeadYaw() * Vector3.forward * cfg.crossHintAhead;
+            float k = 1f - Mathf.Exp(-8f * Time.deltaTime);
+            for (int i = 0; i < hints.Length; i++)
+            {
+                float target = !on || i < index ? 0f : i == index ? cfg.crossHintAlpha * cfg.crossHintNext : cfg.crossHintAlpha;
+                hintNow[i] = Mathf.Lerp(hintNow[i], target, k);
+                bool show = hintNow[i] > 0.004f;
+                if (hints[i].gameObject.activeSelf != show) hints[i].gameObject.SetActive(show);
+                if (!show) continue;
+                Vector3 p = PointWorld(i) + ahead;
+                hints[i].SetPositionAndRotation(p, Quaternion.LookRotation(p - eye));
+                hints[i].localScale = Vector3.one * cfg.crossHintSize * (i == index ? 1.25f : 1f);
+                float pulse = 0.85f + 0.15f * Mathf.Sin(Time.time * 2.2f + i * 1.3f);
+                hintMats[i].SetColor("_TintColor", new Color(1f, 0.86f, 0.5f, Mathf.Clamp01(hintNow[i] * pulse)));
+            }
+        }
+
+        bool BuildHints()
+        {
+            var src = healer.trailMaterial;   // 가산 혼합 파티클 머티리얼 (PF_Healer에 들어 있어 빌드에도 셰이더가 있다)
+            if (!src || !src.HasProperty("_TintColor")) return false;
+            if (!hintDot)
+            {
+                const int n = 64;
+                hintDot = new Texture2D(n, n, TextureFormat.RGBA32, false) { wrapMode = TextureWrapMode.Clamp, name = "CrossHintDot" };
+                var px = new Color[n * n];
+                for (int y = 0; y < n; y++)
+                    for (int x = 0; x < n; x++)
+                    {
+                        float r = new Vector2(x - (n - 1) * 0.5f, y - (n - 1) * 0.5f).magnitude / (n * 0.5f);
+                        float a = Mathf.Clamp01(1f - r);
+                        px[y * n + x] = new Color(1f, 1f, 1f, a * a);
+                    }
+                hintDot.SetPixels(px);
+                hintDot.Apply();
+            }
+            if (!hintQuad)
+            {
+                hintQuad = new Mesh { name = "CrossHintQuad" };
+                hintQuad.vertices = new[] { new Vector3(-0.5f, -0.5f), new Vector3(0.5f, -0.5f), new Vector3(-0.5f, 0.5f), new Vector3(0.5f, 0.5f) };
+                hintQuad.uv = new[] { new Vector2(0, 0), new Vector2(1, 0), new Vector2(0, 1), new Vector2(1, 1) };
+                hintQuad.triangles = new[] { 0, 2, 1, 2, 3, 1 };
+                hintQuad.RecalculateBounds();
+            }
+            int count = Mathf.Min(Cfg.crossPoints.Length, Cfg.crossRadii.Length);
+            hints = new Transform[count];
+            hintMats = new Material[count];
+            hintNow = new float[count];
+            for (int i = 0; i < count; i++)
+            {
+                var go = new GameObject("CrossHint" + i);
+                go.transform.SetParent(transform, false);
+                go.AddComponent<MeshFilter>().sharedMesh = hintQuad;
+                var mr = go.AddComponent<MeshRenderer>();
+                mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                mr.receiveShadows = false;
+                hintMats[i] = new Material(src) { name = "CrossHint", mainTexture = hintDot };
+                hintMats[i].SetColor("_TintColor", Color.clear);
+                mr.sharedMaterial = hintMats[i];
+                go.SetActive(false);
+                hints[i] = go.transform;
+            }
+            return true;
+        }
+
+        void OnDestroy()
+        {
+            if (hintMats != null) foreach (var m in hintMats) if (m) Destroy(m);
+        }
+
         void OnDrawGizmosSelected()
         {
             if (!healer || !healer.Head || !Cfg) return;

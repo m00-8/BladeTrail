@@ -51,6 +51,7 @@ namespace BladeTrail.Healer.Dev
                 yield return SpearShot($"m{mode}_spear");
             }
             rig.SetTeamGlove(0);
+            yield return CrossHintShot();
             Finish();
         }
 
@@ -92,6 +93,33 @@ namespace BladeTrail.Healer.Dev
             for (int i = 0; i < 3; i++) yield return null;
             yield return rig.Move(h, h.rest, 0.3f);
             yield return new WaitForSeconds(1.2f);
+        }
+
+        // 빛손을 켜고 성호 자리 빛 점을 1인칭으로 (정면 · 내려다봄)
+        IEnumerator CrossHintShot()
+        {
+            var h = rig.R;
+            rig.ResetAll();
+            rig.SetPitch(0f);
+            yield return rig.Move(h, new Vector3(0.28f, -0.3f, 0.35f), 0.2f);
+            h.gripToggle = true;
+            yield return new WaitForSeconds(rig.healer.cfg.stage1 + 0.8f);
+            int shown = 0;
+            foreach (var t in rig.healer.GetComponentsInChildren<Transform>(false)) if (t.name.StartsWith("CrossHint")) shown++;
+            Debug.Log($"[GripLook] cross_hint: 빛손 {(rig.healer.RightHand.IsLit ? "O" : "X")}, 보이는 빛 점 {shown}개");
+            Shoot(rig.head, "cross_hint_fp.png");
+            rig.SetPitch(40f);
+            yield return new WaitForSeconds(0.2f);
+            Shoot(rig.head, "cross_hint_down.png");
+            extra.fieldOfView = 50f;
+            var yaw = Quaternion.Euler(0f, rig.head.transform.eulerAngles.y, 0f);
+            Vector3 at = rig.head.transform.position + Vector3.down * 0.15f;
+            extra.transform.position = at + yaw * new Vector3(0.5f, 0.05f, 0.9f);
+            extra.transform.rotation = Quaternion.LookRotation(at - extra.transform.position);
+            Shoot(extra, "cross_hint_front.png");
+            h.gripToggle = false;
+            rig.SetPitch(15f);
+            yield return new WaitForSeconds(0.3f);
         }
 
         // 보이는 장갑의 엄지 방향 (손 모델 좌표: 오른손 -X, 왼손 +X)

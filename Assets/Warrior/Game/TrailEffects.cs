@@ -86,12 +86,23 @@ namespace BladeTrail
             var t=Root("Prism",p);t.localPosition=pos;t.localScale=size;t.gameObject.AddComponent<MeshFilter>().sharedMesh=gem;
             var r=t.gameObject.AddComponent<MeshRenderer>();r.sharedMaterial=mat;r.shadowCastingMode=ShadowCastingMode.Off;return t;
         }
-        public GameObject CreatePotion()
+        Mesh redVial;
+        // The belt vial as it is (blue), or a copy with its glass and liquid turned red.
+        public GameObject CreatePotion(string name="Moonwater • potion",bool red=false)
         {
-            var t=Root("Moonwater • potion",null);
+            var t=Root(name,null);
             var body=t.gameObject.AddComponent<Rigidbody>();body.isKinematic=true;body.useGravity=false;
             var c=t.gameObject.AddComponent<SphereCollider>();c.radius=.065f;
             var art=GameObject.Find("Valley vial");
+            if(art && red)
+            {
+                art=Instantiate(art);art.name="Valley vial red";
+                var filter=art.GetComponentInChildren<MeshFilter>();
+                // The valley's vial mesh cannot be read at runtime, so the red one is built in the editor and loaded here.
+                if(!redVial)redVial=Resources.Load<Mesh>("TrailCamp/VialRed");
+                if(filter && redVial)filter.sharedMesh=redVial;
+                else Debug.LogWarning("Blade Trail: red vial mesh missing (Resources/TrailCamp/VialRed).");
+            }
             if(art)
             {
                 art.transform.SetParent(t,false);

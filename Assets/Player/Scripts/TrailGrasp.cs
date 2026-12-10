@@ -1,0 +1,111 @@
+using System.Collections.Generic;
+using UnityEngine;
+
+namespace BladeTrail
+{
+    // Finishes a glove's "Grip". The clip on its own leaves the thumb pointing straight down beside
+    // the fist, so while the hand is closed the thumb is folded across the fingertips instead. Round
+    // the grip of a bow the clip's fist is too small and the fingers would sink into the leather, so
+    // there every joint is set to lie on the grip: the knuckles close, the fingers open round it and
+    // the thumb comes round the other side, below the arrow. It runs after the glove's own animation
+    // and adds to whatever pose that left.
+    [DisallowMultipleComponent]
+    public sealed class TrailGrasp : MonoBehaviour
+    {
+        // Set while the hand is closed.
+        public bool Held;
+        // Set while the hand is closed round the grip of the bow.
+        public bool Tight;
+
+        sealed class Joint { public Transform bone; public Quaternion hold, grasp, wrote, under; }
+        readonly List<Joint> joints = new List<Joint>();
+        float held, tight;
+
+        // Degrees away from the clip, per joint from the knuckle outwards. A negative X curls further.
+        // Measured against the grip of the bow as TrailDesktop holds it; they go with its numbers.
+        static readonly string[] Fingers = { "Index", "Middle", "Ring", "Pinky" };
+        static readonly float[,] Round = { { -14f, 11f, 3f }, { -17f, 12f, 9f }, { -8.5f, 22.5f, 8f }, { 12.5f, 30.5f, 20.5f } };
+        static readonly Vector3[] ThumbHeld = { new Vector3(1f, 7f, 2f), new Vector3(-38f, 2f, 2f), new Vector3(-11f, 0f, 1f) };
+        static readonly Vector3[] ThumbRound = { new Vector3(-5.5f, 3f, -12f), new Vector3(30.5f, 2f, -.5f), new Vector3(5f, 0f, 0f) };
+
+        // The palm on the grip of a bow, in the bow's own space, that the joints above are measured
+        // against: knuckles up the bow, the back of the hand outward, the hand turned round degrees
+        // about the bow from its arrow (between MinRound and MaxRound the fingers fit), the leather in
+        // the palm and the index finger just under the arrow pass. side is -1 for the left hand and
+        // 1 for the right, its mirror image. TrailDesktop sets the bow hand from it, and in the headset
+        // the glove that holds the bow is set from it.
+        public const float MinRound = 18f, MaxRound = 40f;
+        public static Quaternion BowTurn(float round, int side)
+        {
+            return Quaternion.Euler(0, -side * round, -side * 90f);
+        }
+        public static Vector3 BowPalm(Quaternion turn, int side)
+        {
+            return new Vector3(0, 0, .0075f) - turn * new Vector3(-side * .0215f, -.0327f, -.0044f);
+        }
+
+        float bowBlend;
+        static readonly Vector3 WristOffset=new Vector3(0,0,-.075f);
+
+        // Adjust the rendered glove only. Tracking, ray and direct-interactor transforms
+        // stay in the controller's native grip frame.
+        public void TrackedPose(XRHandCalibration calibration,bool left,Quaternion bowInPalm)
+        {
+            int side=left?-1:1;
+            Quaternion neutral=calibration.Glove(left);
+            bowBlend=Mathf.MoveTowards(bowBlend,Tight?1f:0f,Time.unscaledDeltaTime/.12f);
+            if(bowBlend==0)
+            {
+                transform.SetLocalPositionAndRotation(neutral*WristOffset,neutral);
+                return;
+            }
+            Quaternion trim=neutral*Quaternion.Inverse(Quaternion.Euler(0,0,-side*90f));
+            Quaternion round=trim*BowTurn(22,side);
+            var at=bowInPalm*(BowPalm(round,side)+round*WristOffset);
+            float k=Mathf.SmoothStep(0,1,bowBlend);
+            transform.SetLocalPositionAndRotation(Vector3.Lerp(neutral*WristOffset,at,k),
+                Quaternion.Slerp(neutral,bowInPalm*round,k));
+        }
+
+        void Start()
+        {
+            foreach (var bone in GetComponentsInChildren<Transform>(true))
+            {
+                // Names read "Index.02.L".
+                string[] parts = bone.name.Split('.');
+                if (parts.Length != 3 || parts[1].Length != 2 || parts[1][0] != '0') continue;
+                int joint = parts[1][1] - '1';
+                if (joint < 0 || joint > 2) continue;
+                // The two gloves are mirror images: a curl about X is the same on both, the rest flips.
+                float side = parts[2] == "L" ? -1f : 1f;
+                Vector3 hold = Vector3.zero, grasp;
+                int finger = System.Array.IndexOf(Fingers, parts[0]);
+                if (parts[0] == "Thumb") { hold = ThumbHeld[joint]; grasp = ThumbRound[joint]; }
+                else if (finger >= 0) grasp = new Vector3(Round[finger, joint], 0, 0);
+                else continue;
+                joints.Add(new Joint
+                {
+                    bone = bone, wrote = bone.localRotation, under = bone.localRotation,
+                    hold = Quaternion.Euler(hold.x, hold.y * side, hold.z * side),
+                    grasp = Quaternion.Euler(grasp.x, grasp.y * side, grasp.z * side)
+                });
+            }
+        }
+
+        void LateUpdate()
+        {
+            held = Mathf.MoveTowards(held, Held ? 1 : 0, Time.deltaTime * 8f);
+            tight = Mathf.MoveTowards(tight, Tight ? 1 : 0, Time.deltaTime * 8f);
+            foreach (var joint in joints)
+            {
+                // A clip that has stopped no longer writes the bone: what is there is then our own pose
+                // from the last frame, and the pose under it is the one to add to.
+                Quaternion now = joint.bone.localRotation;
+                if (now != joint.wrote) joint.under = now;
+                Quaternion more = Quaternion.Slerp(Quaternion.Slerp(Quaternion.identity, joint.hold, held), joint.grasp, tight);
+                joint.wrote = joint.under * more;
+                joint.bone.localRotation = joint.wrote;
+            }
+        }
+    }
+}

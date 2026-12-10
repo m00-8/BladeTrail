@@ -96,11 +96,12 @@ namespace BladeTrail
             {
                 var b=batches[i];
                 float dx=p.x-b.centre.x, dz=p.z-b.centre.z;
-                bool visible=p.z<=b.endZ && (b.rangeSq==0 || dx*dx+dz*dz<=b.rangeSq);
+                // The valley is put away once the player is deep in the hall.
+                bool visible=HuntMap.Nave(p)<=b.endZ && (b.rangeSq==0 || dx*dx+dz*dz<=b.rangeSq);
                 if (b.mesh && b.mesh.enabled!=visible) b.mesh.enabled=visible;
             }
-            float blend=Mathf.SmoothStep(0,1,Mathf.InverseLerp(79.5f,90,p.z));
-            float entranceLight=Mathf.SmoothStep(0,1,Mathf.InverseLerp(60f,71f,p.z));
+            float blend=Mathf.SmoothStep(0,1,Mathf.InverseLerp(79.5f,90,HuntMap.Nave(p)));
+            float entranceLight=Mathf.SmoothStep(0,1,Mathf.InverseLerp(60f,71f,HuntMap.Nave(p)));
             if (amber) { amber.enabled=entranceLight>0; amber.intensity=3.25f*entranceLight; }
             if (blue) { blue.enabled=entranceLight>0; blue.intensity=2.85f*entranceLight; }
             if (Mathf.Abs(inside-blend)<.001f) return;
@@ -170,18 +171,18 @@ namespace BladeTrail
             RenderSettings.ambientMode=AmbientMode.Trilight;
             RenderSettings.fog=true;
             RenderSettings.fogMode=FogMode.ExponentialSquared;
-            amber=Lamp("Nave • amber entrance",new Vector3(-3.15f,3.85f,96.7f),new Color(1,.80f,.59f),3.25f);
+            amber=Lamp("Nave • amber entrance",HuntMap.Hall(-3.15f,3.85f,96.7f),new Color(1,.80f,.59f),3.25f);
             amber.range=13.5f;
             amber.type=LightType.Spot;
             amber.spotAngle=98f;
             amber.innerSpotAngle=62f;
-            amber.transform.LookAt(new Vector3(0,1.65f,100.5f));
-            blue=Lamp("Apse • moonlit stone",new Vector3(3.10f,4.35f,104.4f),new Color(.59f,.75f,1),2.85f);
+            amber.transform.LookAt(HuntMap.Hall(0,1.65f,100.5f));
+            blue=Lamp("Apse • moonlit stone",HuntMap.Hall(3.10f,4.35f,104.4f),new Color(.59f,.75f,1),2.85f);
             blue.range=12.5f;
             blue.type=LightType.Spot;
             blue.spotAngle=105f;
             blue.innerSpotAngle=66f;
-            blue.transform.LookAt(new Vector3(0,1.95f,101.2f));
+            blue.transform.LookAt(HuntMap.Hall(0,1.95f,101.2f));
         }
 
         float R(float a,float b) => Mathf.Lerp(a,b,(float)random.NextDouble());

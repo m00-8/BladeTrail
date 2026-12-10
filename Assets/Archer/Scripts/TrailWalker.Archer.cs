@@ -56,7 +56,7 @@ namespace BladeTrail
         void ArcherMood()
         {
             if(desk)desk.Bloom(Archer && game.Chosen);
-            bool on=Archer && game.Chosen && !game.Finished && (game.Area==Zone.Guardian && boss && boss.activeSelf || CourtMusic);
+            bool on=Archer && game.Chosen && !game.Finished && CourtMusic;
             // The queen's court has music of its own: voices and bowed strings, nothing struck in a row.
             fx.Music(CourtMusic?"Court":"Hall",on?(CourtMusic?.5f:.42f):0,on?2.5f:1.6f);
         }
@@ -76,7 +76,8 @@ namespace BladeTrail
             if(BowAway){if(wasPulling){Slacken();bowCharge=0;}return;}
             // The bow of cleansing gives out its light when it is called on (TrailWalker.Rite.cs).
             Rite();
-            archery.Guardian=game.Area==Zone.Guardian && boss.activeSelf?boss.transform:null;
+            archery.Guardian=guardian.Vulnerable?boss.transform:null;
+            archery.Watchmen=throne.Guards;
             bool pull=rig.Held && rig.Bow && rig.Pulling;
             if(!pull)
             {
@@ -141,12 +142,12 @@ namespace BladeTrail
                 bool open=game.Exposed;
                 // Doubled before its armour has its say, so a helmet struck still tells from a breastplate.
                 headed=hit.Head;
-                int dealt=game.Shoot(game.Forged(headed?Mathf.RoundToInt(hit.Power*HeadBonus):hit.Power));
+                int raw=game.Forged(headed?Mathf.RoundToInt(hit.Power*HeadBonus):hit.Power);
+                int dealt=hit.Knight?HitWatchman(hit.Knight,raw):game.Shoot(raw);
                 if(dealt<=0)return;
                 headBlow=headed;
-                StruckGuardian(dealt,open && (headed || hit.Focused || hit.Power>=14));
+                if(!hit.Knight)StruckGuardian(dealt,open && (headed || hit.Focused || hit.Power>=14));
                 headBlow=false;
-                animationSignal=false;
                 text=!open?(headed?"헤드샷!  ·  투구에 막혔습니다 — 빈틈을 노리세요":"갑옷에 막혔습니다  ·  빈틈을 노리세요"):headed?"헤드샷!  ·  빈틈 명중  ·  피해 2배":hit.Focused?"집중 사격  ·  별빛 화살":hit.Power>=14?"빈틈 명중  ·  강한 화살":"빈틈 명중";
             }
             else

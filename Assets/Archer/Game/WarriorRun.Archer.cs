@@ -7,7 +7,7 @@ namespace BladeTrail
         // Arrows always reach the guardian. Only an opening takes the full draw; armour turns the rest.
         public int Shoot(int power)
         {
-            if(Class!=Role.Archer || Area!=Zone.Guardian || power<=0)return 0;
+            if(Class!=Role.Archer || !IgrisAwake || Life<=0 || Area!=Zone.Guardian || power<=0)return 0;
             bool open=Exposed;
             int amount=open?power:Math.Max(1,power/3);
             Hits++;

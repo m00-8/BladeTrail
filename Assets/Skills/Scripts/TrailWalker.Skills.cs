@@ -15,12 +15,12 @@ namespace BladeTrail
             pops=stage.gameObject.AddComponent<TrailDamage>();pops.Build(eye);
             skills=stage.gameObject.AddComponent<TrailSkills>();skills.Build(foes,bow && bow.arrow?bow.arrow.gameObject:null);
             skills.HitSlime=SkillHitSlime;skills.HitGuardian=SkillHitGuardian;skills.Sunder=SkillSunderGuardian;
-            skills.Guardian=()=>boss?boss.transform:null;
+            skills.Guardian=()=>CourtSkillTarget()?.transform;
             skills.Sound=(key,where)=>fx.At(key,where);
             skills.Loud=(key,where,volume,reach,pitch)=>fx.At(key,where,volume,reach,pitch);
             // The archer's blows are felt through the view, less the further off they go.
             skills.Shake=(where,amount)=>{if(Archer)rig.Shake(amount*Mathf.Lerp(1f,.3f,Mathf.InverseLerp(8f,45f,Vector3.Distance(where,head.position))));};
-            if(archery){archery.Skills=skills;skills.GuardianHead=archery.GuardianHead;}
+            if(archery){archery.Skills=skills;skills.GuardianHead=CourtSkillSkull;}
         }
 
         int owed=-1; float owedAt,owedFrom;
@@ -213,6 +213,8 @@ namespace BladeTrail
         int SkillSunderGuardian(int power)
         {
             if(game.Area!=Zone.Guardian || !boss.activeSelf)return 0;
+            var target=CourtSkillTarget();
+            if(target && target.IsGuard)return HitWatchman(target,game.Forged(power));
             int amount=game.Sunder(game.Forged(power));
             if(amount<=0)return 0;
             bool headed=Archer && skills.Headed;Vector3 skull=skills.HeadAt;float skullSize=skills.HeadSize;int which=skills.HeadSkill;
@@ -223,9 +225,9 @@ namespace BladeTrail
             // A win is wound up in Update with every other ending.
             if(game.Area!=Zone.Won)
             {
-                Note("수문장 자세 붕괴  ·  "+WarriorRun.BrokenFor.ToString("0.#")+"초 동안 빈틈",1.6f);
+                Note("이그리트 자세 붕괴  ·  "+WarriorRun.BrokenFor.ToString("0.#")+"초 동안 빈틈",1.6f);
                 Vector3 back=boss.transform.position-Feet;back.y=0;
-                ShoveGuardian((back.sqrMagnitude>.01f?back.normalized:Facing*Vector3.forward)*GuardianThrown);
+                throne.BreakStance((back.sqrMagnitude>.01f?back.normalized:Facing*Vector3.forward)*GuardianThrown);
                 Time.timeScale=.12f;slowEnd=Now+.1f;
             }
             rig.Buzz(true,1f,.3f);rig.Buzz(false,1f,.3f);
@@ -238,7 +240,6 @@ namespace BladeTrail
         // guardian it breaks is thrown a long way back and slides to a stop before it comes on again.
         const float RecoilTime=.32f,RecoilDesk=.6f,RecoilVR=.35f,GuardianThrown=4.5f;
         float recoilLeft,recoilReach; Vector3 recoilDir;
-        Vector3 bossShove; float bossShovedUntil;
         void Recoil(Vector3 back,float reach)
         {
             back.y=0;
@@ -256,19 +257,6 @@ namespace BladeTrail
             Vector3 moved=next-here;moved.y=0;
             transform.position+=moved;
         }
-        void ShoveGuardian(Vector3 push){push.y=0;bossShove+=push;bossShovedUntil=Now+1.2f;}
-        // Each frame the guardian slides on by what is left of its throw, kept inside the nave.
-        void GuardianSlide()
-        {
-            if(bossShove.sqrMagnitude<1e-4f){bossShove=Vector3.zero;return;}
-            Vector3 step=bossShove*(1-Mathf.Exp(-7f*Time.deltaTime));
-            bossShove-=step;
-            Vector3 next=idleBoss+step;
-            next.x=Mathf.Clamp(next.x,-11.5f,11.5f);
-            next.z=HuntMap.HallTurn-Mathf.Clamp(HuntMap.Nave(next),90f,113f);
-            idleBoss=next;
-        }
-
         bool SkillHitSlime(FieldSlime victim,int power)
         {
             if(!game.InField || game.Finished || !victim || !victim.Alive)return false;
@@ -287,9 +275,17 @@ namespace BladeTrail
             return true;
         }
 
+        bool CourtSkillSkull(out Vector3 at,out float size){
+            var target=CourtSkillTarget();at=default;size=.29f;
+            if(!target || !target.Skull)return false;
+            at=target.Skull.position;return true;
+        }
+        GuardianTarget CourtSkillTarget()=>game.Area==Zone.Guardian?(guardian.Vulnerable?guardian:throne.Aim(Feet,Facing*Vector3.forward,48)):null;
         int SkillHitGuardian(int power)
         {
             if(game.Area!=Zone.Guardian || !boss.activeSelf)return 0;
+            var target=CourtSkillTarget();
+            if(target && target.IsGuard)return HitWatchman(target,game.Forged(power));
             int amount=game.Blast(game.Forged(power));
             if(amount<=0)return 0;
             bool headed=Archer && skills.Headed;Vector3 skull=skills.HeadAt;float skullSize=skills.HeadSize;int which=skills.HeadSkill;
@@ -300,11 +296,18 @@ namespace BladeTrail
             return amount;
         }
 
+        int HitWatchman(GuardianTarget guard,int damage)
+        {
+            int before=guard.Health;if(!guard.TakeDamage(damage))return 0;
+            int dealt=before-guard.Health;Struck(guard.transform,guard.transform.position,2.15f,dealt,guard.Health,guard.Maximum,dealt>=20);return dealt;
+        }
         void ShowJobDamage(ICombatTarget target,CombatResult hit)
         {
             if(target is FieldSlime victim && victim)
                 Struck(victim.Alive?victim.transform:null,victim.transform.position,victim.Crown,
                     hit.Damage,hit.Remaining,victim.Maximum,hit.Damage>=20,hit.Origin);
+            else if(target is GuardianTarget guard && guard.IsGuard)
+                Struck(guard.transform,guard.transform.position,2.15f,hit.Damage,hit.Remaining,guard.Maximum,hit.Damage>=20,hit.Origin);
             else if(ReferenceEquals(target,guardian))StruckGuardian(hit.Damage,hit.Damage>=20,hit.Origin);
         }
 

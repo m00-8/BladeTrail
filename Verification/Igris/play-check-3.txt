@@ -1,0 +1,8 @@
+0.00 s  PASS both rogue daggers equipped at camp
+0.00 s  Unity 6000.3.21f1; GPU Intel(R) Arc(TM) B390 GPU; device Desktop; scene MountainPass; audio rate 48000
+0.00 s  Field objectives advanced for court fixture. Scenario 1 uses player immortality for complete choreography coverage.
+0.33 s  PASS seated king rejects direct, skill, sunder and poison binding
+9.01 s  FrameTiming CPU/GPU median ms 9.18/0.49
+9.01 s  Interactive editor wall frame time mean/max ms 8.34/14.36 samples 961
+9.01 s  Editor allocated baseline/end MiB 534/536; render batches 137; triangles 2254433
+9.01 s  PASS both guards and immunity restored after restart

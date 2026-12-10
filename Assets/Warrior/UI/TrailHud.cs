@@ -18,7 +18,10 @@ namespace BladeTrail
         Camera view;
         bool stereo;
         RectTransform sheet, top, bottom, result, toast, rival, guide, controlsPanel;
-        RectTransform healthFill, foeFill, focusFill;
+        RectTransform healthFill, foeFill, focusFill, royalPanel, royalFill;
+        Text royalHp;
+        int royalLast=-1;
+        bool royalLayout;
         Image pulse, curtain, healthLight, foeLight;
         Text placeText, hpText, goalText, foeText, foeHpText, focusText, itemText, helpText;
         Text toastText, outcome, resultReason, retry;
@@ -78,7 +81,7 @@ namespace BladeTrail
 
             brief=Panel(top,"Trial briefing",0,180,594,90,Night);
             Label(brief,"Trial",0,20,554,35,24,Gold).text="입문 시험";
-            Label(brief,"Mission",0,-17,562,39,24,Paper).text="슬라임 들판을 지나 수문장을 쓰러뜨리세요.";
+            Label(brief,"Mission",0,-17,562,39,24,Paper).text="슬라임 들판을 지나 왕좌의 이그리트를 쓰러뜨리세요.";
             Active(brief,false);
 
             rival = Panel(top, "Opponent", 441, statusY, 264, statusHeight, Ink);
@@ -86,6 +89,13 @@ namespace BladeTrail
             foeText = Label(rival, "Name", -31, 9, 169, 38, 22, Paper, TextAnchor.MiddleLeft);
             foeHpText = Label(rival, "Opponent HP", 81, 9, 70, 38, 20, Gold, TextAnchor.MiddleRight);
             foeFill = Meter(rival, "Vitality", 0, -18, 232, 7, Blood, out foeLight);
+
+            royalPanel=Panel(top,"핏빛의 기사 이그리트",0,statusY,504,62,new Color32(32,20,31,235));
+            Label(royalPanel,"Name",-53,9,342,34,23,Gold,TextAnchor.MiddleLeft).text="핏빛의 기사 이그리트";
+            royalHp=Label(royalPanel,"Royal health",150,9,138,32,19,Paper,TextAnchor.MiddleRight);
+            royalFill=Meter(royalPanel,"Blood oath",0,-15,464,8,new Color32(207,64,78,255),out _);
+            foreach(float threshold in new[]{.35f,.7f})Plate(royalPanel,"Phase boundary",-232+464*threshold,-15,2,13,Gold);
+            Active(royalPanel,false);
 
             bottom = Rect(sheet, "Controls", 0, 0, Width, Height);
             if (stereo)
@@ -156,7 +166,7 @@ namespace BladeTrail
                 HuntMap.InQuarry(at)?"골렘 채석장":HuntMap.InHollow(at)?"매혹의 골짜기":
                 HuntMap.InMeadow(at)?"슬라임 들판":HuntMap.OnGateRoad(at)?"남쪽 순례길":"세 갈래 길";
             outcome.text=score.IsTrial?(score.Passed?"입문 시험 통과":"입문 시험 실패"):"반복 테스트 종료";
-            resultReason.text=score.IsTrial?(score.Passed?"관문을 지키던 수문장을 쓰러뜨렸습니다.":zone+"에서 쓰러졌습니다."):zone+" 연습을 마쳤습니다.";
+            resultReason.text=score.IsTrial?(score.Passed?"흑요석 왕좌의 이그리트를 쓰러뜨렸습니다.":zone+"에서 쓰러졌습니다."):zone+" 연습을 마쳤습니다.";
             Active(records,score.IsTrial);
             if(score.IsTrial)
             {
@@ -184,12 +194,20 @@ namespace BladeTrail
         {
             if (!sheet) return;
             Active(top,!InputCaptured);Active(bottom,!InputCaptured);Active(brief,showBrief);
-            Active(toast,!InputCaptured && !string.IsNullOrEmpty(message));
             Set(placeText, chapter); Set(goalText, objective); Set(helpText, controls);
             Set(toastText, message);
-            Active(guide, !string.IsNullOrEmpty(objective));
             bool hostile = enemyMax > 0 && !string.IsNullOrEmpty(enemyName);
-            Active(rival, hostile);
+            bool royal=hostile && enemyName=="핏빛의 기사 이그리트";
+            if(royalLayout!=royal){
+                royalLayout=royal;
+                guide.anchoredPosition=new Vector2(0,royal?(stereo?247:279):(stereo?326:347));
+                toast.anchoredPosition=new Vector2(0,royal?(stereo?159:200):(stereo?VrToastY:256));
+            }
+            Active(guide,!string.IsNullOrEmpty(objective) && (!royal || objective!=enemyName));
+            Active(toast,!InputCaptured && !string.IsNullOrEmpty(message) && (!royal || (message!=objective && message!=enemyName)));
+            Active(royalPanel,royal);
+            if(royal && royalLast!=enemyHp){royalLast=enemyHp;Bar(royalFill,(float)enemyHp/enemyMax);royalHp.text=enemyHp+" / "+enemyMax;}
+            Active(rival, hostile && !royal);
             if (hostile)
             {
                 Set(foeText, enemyName);

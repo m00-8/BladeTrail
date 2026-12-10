@@ -5,6 +5,12 @@ namespace BladeTrail
     {
         WarriorRun run;
         bool hasHitboxes;
+        int guardHealth;
+        public Transform Skull {get;private set;}
+        public bool IsGuard { get; private set; }
+        public int Maximum=>IsGuard?350:WarriorRun.IgrisHealth;
+        public event System.Action<GuardianTarget> Wounded;
+        public void BindGuard(WarriorRun session){IsGuard=true;guardHealth=350;Bind(session);}
 
         public void Bind(WarriorRun session)
         {
@@ -20,9 +26,9 @@ namespace BladeTrail
             body.useGravity=false;
             var bones=GetComponentsInChildren<Transform>(true);
             Transform Bone(string name)=>System.Array.Find(bones,t=>t.name==name);
-            var pelvis=Bone("Pelvis");
+            var pelvis=Bone("Pelvis") ?? Bone("Hips");
             var chest=Bone("Chest");
-            var head=Bone("Head");
+            var head=Skull=Bone("Head");
             if(!pelvis || !chest || !head)
             {
                 AddVolume(transform,1f,1.95f,.32f);
@@ -46,10 +52,17 @@ namespace BladeTrail
         }
         public Transform Location=>transform;
         public int Generation=>1;
-        public int Health=>run?.Life??0;
-        public bool Vulnerable=>run!=null && run.Area==WarriorRun.Zone.Guardian && run.Exposed;
-        internal bool TakePeriodicDamage(int amount)=>run!=null && run.ApplyGuardianDamage(amount);
-        internal bool TakeSkillDamage(int amount)=>run!=null && run.Blast(amount)>0;
-        public bool TakeDamage(int amount)=>Vulnerable && run.DamageGuardian(amount);
+        public int Health=>IsGuard?guardHealth:run?.Life??0;
+        public bool Vulnerable=>run!=null && run.Area==WarriorRun.Zone.Guardian && (IsGuard?guardHealth>0:run.Exposed);
+        internal bool TakePeriodicDamage(int amount)=>IsGuard?TakeDamage(amount):Vulnerable && run.ApplyGuardianDamage(amount);
+        internal bool TakeSkillDamage(int amount)=>IsGuard?TakeDamage(amount):Vulnerable && run.Blast(amount)>0;
+        public bool TakeDamage(int amount)
+        {
+            if(!Vulnerable || amount<=0)return false;
+            if(!IsGuard)return run.DamageGuardian(amount);
+            guardHealth=Mathf.Max(0,guardHealth-amount);
+            if(guardHealth==0)run.CountCourtGuard();
+            Wounded?.Invoke(this);return true;
+        }
     }
 }

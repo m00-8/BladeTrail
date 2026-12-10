@@ -7,9 +7,7 @@ from PIL import Image, ImageOps, ImageFilter
 
 out=Path("Assets/BladeTrail/Boss/Gatekeeper/Resources/IgrisCourt")
 out.mkdir(parents=True,exist_ok=True)
-ref=Image.open(sorted(Path("UserSettings/IgrisRefs").glob("*.png"))[0]).convert("RGB")
-if ref.width/ref.height<1.65:
-    ref=Image.open(sorted(Path("UserSettings/IgrisRefs").glob("*.png"))[-1]).convert("RGB")
+from palace_surface import marble, glass, standard, decorate
 rng=np.random.default_rng(4531)
 S=256
 atlas=Image.new("RGB",(4*S,2*S))
@@ -21,12 +19,10 @@ def grain(base,noise):
     fine=rng.normal(0,noise,(S,S))
     cloudy=np.array(Image.fromarray(rng.integers(0,255,(18,18),dtype=np.uint8)).resize((S,S),Image.Resampling.BICUBIC))/255-.5
     return Image.fromarray(np.clip(np.array(base)[None,None,:]+fine[:,:,None]+cloudy[:,:,None]*noise*4,0,255).astype('uint8'))
-tile(STONE,grain((76,82,99),5));tile(GOLD,grain((198,152,88),8));tile(VELVET,grain((119,25,48),7))
-tile(TILE,grain((92,100,118),8))
-# The supplied painting provides the moonlit glazing and the embroidered heraldry.
-tile(SKY,ref.crop((788,4,886,220)))
-tile(CREST,ref.crop((466,10,558,283)))
-tile(METAL,grain((53,58,72),4));tile(FIRE,grain((255,199,102),3))
+tile(STONE,grain((63,68,91),5));tile(GOLD,grain((154,119,79),8));tile(VELVET,grain((103,20,42),7))
+tile(TILE,marble(S,rng))
+tile(SKY,glass(S));tile(CREST,standard(S))
+tile(METAL,grain((53,58,72),4));tile(FIRE,grain((255,89,59),3))
 atlas.save(out/'CourtAtlas.png')
 groups={}; group=None; pivot=np.zeros(3)
 def part(name,at=(0,0,0)):
@@ -90,9 +86,9 @@ for j,z in enumerate(np.arange(-18.2,16,1.32)):
     for i in range(-8,9):
         x=i*1.75+.875*(j%2)
         box(x,.012,z,1.739,.06,1.309,TILE,rng.uniform(.70,1.02))
-for x in (-13.55,13.55):box(x,8,0,.6,16.5,34,STONE,.69)
-box(0,9,15.42,27.8,18,.65,STONE,.61)
-box(0,16.65,-.5,28,.7,34,STONE,.52)
+for x in (-13.55,13.55):box(x,11.5,0,.6,23.5,34,STONE,.69)
+box(0,11.5,15.42,27.8,23,.65,STONE,.61)
+box(0,22.65,-.5,28,.7,34,STONE,.52)
 for z in [-12,-5,2,9,14.4]:
     for s in [-1,1]:
         x=s*11.1
@@ -105,7 +101,7 @@ for z in [-12,-5,2,9,14.4]:
         for i in range(12):
             u=i/12;v=(i+1)/12
             rod((s*11.1*(1-u**1.6),9.6+6.5*u,z),(s*11.1*(1-v**1.6),9.6+6.5*v,z),.115,METAL)
-for x,w,h in [(-4.5,1.18,10.6),(0,1.95,12.4),(4.5,1.18,10.6)]:
+for x,w,h in [(-7.1,1.28,12.6),(7.1,1.28,12.6)]:
     window(x,14.91,3.1,w,h)
 for x in [-9,-7.1,7.1,9]:
     lathe(x,14.45,[(.15,.6),(.42,.68),(.62,.43),(10.8,.37),(11,.54),(11.3,.47)],STONE,10)
@@ -142,7 +138,7 @@ for i,(x,z) in enumerate([(-7.7,13.7),(7.7,13.7),(-11.4,4),(11.4,4),(-11.4,-7),(
     part('Banner'+str(i),(x,11.5,z));rod((x-1.25,11.55,z),(x+1.25,11.55,z),.08,GOLD)
     for j in range(16):
         def cloth(k,u):
-            return V(x+(k-.5)*2.2,11.5-u*(5.95+.48*(1-abs(k*2-1))+.17*cos(k*19)),
+            return V(x+(k-.5)*2.2,11.5-u*(6.15+1.1*(1-abs(k*2-1))+.68*cos(k*51)+.29*sin(k*83)),
                      z+.086*sin(k*21)-.23*u*u)
         a=j/16;b=(j+1)/16
         face([cloth(a,1),cloth(b,1),cloth(b,0),cloth(a,0)],CREST,1.36,[(a,0),(b,0),(b,1),(a,1)])
@@ -173,6 +169,7 @@ for i,x in enumerate((-9.4,9.4)):
     lathe(x,z+.03,[(4.58,.21),(4.86,.23),(5.09,.11),(5.25,.01)],METAL,7,1.1,.52)
     part('Pinnacle'+str(i),(x,3,6.8))
     lathe(x,6.8,[(0,.58),(.38,.55),(.64,.40),(2.85,.32),(3.05,.52),(3.33,.40),(4.15,.025)],STONE,8)
+decorate(part,V,face,box,rod,lathe,arch,STONE,GOLD,METAL,SKY)
 with (out/'Nave.icourt').open('wb') as f:
     f.write(struct.pack('<i',len(groups)))
     for name,(verts,indices,p) in groups.items():

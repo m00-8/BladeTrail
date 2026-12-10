@@ -1,0 +1,48 @@
+0.00 s  PASS both rogue daggers equipped at camp
+0.00 s  Unity 6000.3.21f1; GPU Intel(R) Arc(TM) B390 GPU; device Desktop; scene MountainPass; audio rate 48000
+0.00 s  Field objectives advanced for court fixture. Scenario 1 uses player immortality for complete choreography coverage.
+0.04 s  PASS seated king rejects direct, skill, sunder and poison binding
+0.04 s  ACT Guards HP 3600 hazard slots 20
+0.83 s  Guard 0 Overhead
+2.08 s  PASS stealth entered
+3.17 s  PASS dagger input revealed rogue
+4.17 s  Guard 0 Sweep
+6.13 s  Guard 1 Rush
+8.13 s  Guard 0 Rush
+10.29 s  Guard 1 Double
+13.29 s  Guard 0 Double
+16.29 s  Guard 1 Overhead
+20.58 s  Guard 1 Sweep
+21.42 s  PASS rogue poison bound to a living court target
+26.00 s  PASS west guard dead; east independent; seated visor awakened
+30.42 s  Frames Guards 364
+30.42 s  ACT Awakening HP 3600 hazard slots 20
+39.33 s  Frames Awakening 107
+39.33 s  ACT Phase1 HP 3600 hazard slots 20
+39.33 s  PASS phase 1 active at 3600
+41.00 s  CAST Crescent phase 1
+45.79 s  CAST ShadowRush phase 1
+50.08 s  CAST Dominion phase 1
+64.96 s  Frames Phase1 308
+64.96 s  ACT Phase2 HP 2520 hazard slots 20
+64.96 s  PASS phase 2 active at 2520
+66.00 s  CAST Shades phase 2
+70.79 s  CAST Brand phase 2
+75.92 s  CAST Transfer phase 2
+92.83 s  Frames Phase2 334
+92.83 s  ACT Phase3 HP 1252 hazard slots 20
+92.83 s  PASS phase 3 active at 1252
+93.88 s  CAST Judgement phase 3
+98.75 s  CAST Oath phase 3
+119.38 s  Frames Phase3 319
+119.38 s  ACT Victory HP 0 hazard slots 20
+123.50 s  PASS victory handed to trial result
+123.50 s  PASS both guards performed all four legacy attacks
+123.50 s  PASS all eight rites observed
+123.50 s  PASS rogue direct/periodic 359, shadow 19, guard events 66, boss events 312
+123.50 s  PASS minimum guard separation 1.60 m
+123.50 s  PASS maximum hand-to-hilt separation 0.00 mm
+123.50 s  PASS peak active attack marks 3 of 20
+123.50 s  PASS royal spell mesh pool peak 32/48; skipped 0
+123.50 s  Editor allocated baseline/end MiB 563/559 (includes capture)
+123.50 s  Frames Victory 50

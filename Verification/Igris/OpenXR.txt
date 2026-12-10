@@ -1,0 +1,20 @@
+Isolated MountainPass / OpenXR mock runtime
+Running stereo display; render passes 1
+Stage Guards phase 0 HP 100 head (0.00, 1.62, -84.00) time 0.6599546
+MountainPass selected TrailXR; guards 350/350; ward True
+Stage Duel phase 1 HP 100 head (0.00, 1.62, -84.00) time 10.77636
+Stereo cast Crescent; pooled visual peak 5
+Stereo cast ShadowRush; pooled visual peak 8
+Stage Duel phase 1 HP 100 head (0.00, 1.62, -84.00) time 20.78401
+Stereo cast Dominion; pooled visual peak 8
+Awakening completed; Igris HP 3600
+Stereo cast Shades; pooled visual peak 20
+Stereo cast Brand; pooled visual peak 20
+Stage Duel phase 2 HP 100 head (0.00, 1.62, -84.00) time 30.79314
+Stereo cast Transfer; pooled visual peak 20
+Phase 2 in XR
+Stereo cast Judgement; pooled visual peak 32
+Stage Duel phase 3 HP 100 head (0.00, 1.62, -84.00) time 40.80077
+Stereo cast Oath; pooled visual peak 32
+Phase 3; first-pass eye parameters 2
+PASS XR trial result True

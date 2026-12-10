@@ -41,7 +41,7 @@ namespace BladeTrail
         float giantLength, giantHeat, giantCool;
         int giantState = Free;
         Vector3 giantVelocity, giantSunk;
-        float giantAge, giantUntil, giantGround, giantGone, giantTrench, giantSpark, giantShock; int giantPower, giantGuardianPower;
+        float giantAge, giantUntil, giantGround, giantGone, giantTrench, giantSpark, giantShock, giantRing; int giantPower, giantGuardianPower, giantVee;
         Transform giantHost; Vector3 giantHostPoint; Quaternion giantHostTurn;
         // Where it was loosed from: a blow that lands close to the archer keeps its glare and its dust
         // out of their eyes.
@@ -114,10 +114,10 @@ namespace BladeTrail
             {
                 float a = i < 6 ? Random.Range(-55f, 55f) : Random.Range(0f, 360f), d = i * time / 16f, reach = Random.Range(2.6f, 4.8f);
                 Vector3 way = Quaternion.AngleAxis(a, Vector3.up) * ahead;
-                var c = Emit(needle, feet + way * .4f + Vector3.up * .025f, Quaternion.LookRotation(way), new Vector3(.03f, .01f, reach * .25f), new Vector3(.07f, .01f, reach), Alpha(Ember, .45f), time - d + 1.4f, d);
+                var c = Emit(needle, feet + way * .4f + Vector3.up * Skim, Quaternion.LookRotation(way), new Vector3(.03f, .01f, reach * .25f), new Vector3(.07f, .01f, reach), Alpha(Ember, .45f), time - d + 1.4f, d);
                 c.soft = .8f; c.fade = .5f;
                 // The ones ahead glow from inside as the draw comes to its end.
-                if (i < 6) { var g = Emit(needle, feet + way * .6f + Vector3.up * .03f, Quaternion.LookRotation(way), new Vector3(.03f, .01f, reach * .3f), new Vector3(.08f, .01f, reach * .85f), Alpha(Ember, .8f), time * .5f + .9f, time * .5f); g.fade = .8f; g.soft = .8f; }
+                if (i < 6) { var g = Emit(needle, feet + way * .6f + Vector3.up * (Skim + .005f), Quaternion.LookRotation(way), new Vector3(.03f, .01f, reach * .3f), new Vector3(.08f, .01f, reach * .85f), Alpha(Ember, .8f), time * .5f + .9f, time * .5f); g.fade = .8f; g.soft = .8f; }
             }
             for (int i = 0; i < 26; i++)
             {
@@ -143,6 +143,13 @@ namespace BladeTrail
                 var s = Haze(orb, at, Quaternion.LookRotation(-way), new Vector3(.08f, .08f, .5f), new Vector3(.12f, .12f, 1.8f), Alpha(Air, .5f), (r - 1.8f) / speed, d);
                 s.velocity = -way * speed; s.fade = 1.2f;
             }
+            // The power drawn in is cut on the ground in fine rings closing on the feet, one after another,
+            // each brighter than the last.
+            for (int i = 0; i < 4; i++)
+            {
+                var closing = Emit(Hair, feet + Vector3.up * (Skim + .01f), Quaternion.identity, Vector3.one * (6.6f - i * .5f), Vector3.one * 1.1f, Alpha(Color.Lerp(Ember, Gold, i / 3f), .4f + .12f * i), .55f, time * (.12f + .2f * i));
+                closing.soft = .8f; closing.fade = 1.4f;
+            }
             // Its sound, the earth grinding under a power rising for as long as the draw, is its Charge.
         }
 
@@ -156,7 +163,7 @@ namespace BladeTrail
             giantStart = GreatStart * .6f;
             giantFrom = nock;
             giantHit.Clear(); giantHitGuardian = false; giantPower = power; giantGuardianPower = guardianPower; giantGround = feet.y; giantGone = 0; giantAge = 0;
-            giantTrench = .4f; giantSpark = 1.5f; giantShock = 1.2f;
+            giantTrench = .4f; giantSpark = 1.5f; giantShock = 1.2f; giantRing = 7f; giantVee = 0;
             giantVelocity = dir * GiantSpeed; giantHost = null;
             giant.SetPositionAndRotation(nock, Quaternion.LookRotation(dir));
             Grow(0);
@@ -176,6 +183,13 @@ namespace BladeTrail
             Boom(nock + dir * 5f, dir, 2.2f, Alpha(Daylight, .8f), .22f);
             Boom(nock + dir * 9f, dir, 3f, Alpha(Gold, .65f), .28f, .05f);
             Boom(nock + dir * 14f, dir, 3.6f, Alpha(Gold, .45f), .3f, .12f);
+            // Each ring doubled by a hairline outside it, a star of fine rays across the flare, and thin
+            // lines of light thrown on ahead of the shaft in a narrow cone.
+            HairBoom(nock + dir * 5.4f, dir, 3.4f, Alpha(Daylight, .6f), .26f, .02f);
+            HairBoom(nock + dir * 9.5f, dir, 4.5f, Alpha(Gold, .5f), .32f, .08f);
+            HairBoom(nock + dir * 14.6f, dir, 5.3f, Alpha(Gold, .38f), .36f, .15f);
+            Star(nock + dir * 3.8f, 2f, Alpha(Daylight, .85f), .12f);
+            Lance(nock + dir * 3.6f, dir, 12, 6.5f, 13f, Gold, .26f);
             var torn = Haze(orb, nock + dir * 5f, Quaternion.LookRotation(dir), new Vector3(.2f, .2f, 1f), new Vector3(.9f, .9f, 6f), Alpha(Air, .5f), .3f);
             torn.velocity = dir * 16f; torn.fade = 1.4f;
             Sparks(nock + dir * 2.6f, 16, 10f, dir);
@@ -350,6 +364,16 @@ namespace BladeTrail
             // The air ahead of the point is struck aside in a cone of light lines trailing off it.
             giantShock -= moved;
             for (int k = 0; giantShock <= 0 && k < 6; k++) { giantShock += .5f; Shock(giant.position + way * giantLength, way); }
+            // Every few strides it breaks the air again: a ring of light with a hairline outside it, left
+            // hanging where it was struck, so its whole way is strung with them.
+            giantRing -= moved;
+            if (giantRing <= 0)
+            {
+                giantRing += 4.5f;
+                Vector3 broke = giant.position + way * giantLength * .8f;
+                Boom(broke, way, 2.3f, Alpha(Gold, .55f), .3f);
+                HairBoom(broke, way, 3.6f, Alpha(Daylight, .5f), .4f, .03f);
+            }
             // The head runs so hot through the air it sheds sparks behind it.
             giantSpark -= moved;
             if (giantSpark <= 0)
@@ -386,13 +410,15 @@ namespace BladeTrail
             flat = flat.sqrMagnitude < 1e-4f ? Vector3.forward : flat.normalized;
             Vector3 side = Vector3.Cross(Vector3.up, flat), low = new Vector3(at.x, giantGround + .1f, at.z);
             // The heat of the head scorches a line along the bottom of it.
-            if (strength > .4f) { var burn = Emit(needle, low - Vector3.up * .06f - flat * .4f, Quaternion.LookRotation(flat), new Vector3(.12f, .01f, 1f), new Vector3(.18f, .01f, 1.1f), Alpha(Ember, .7f * strength), 1.1f); burn.fade = .9f; burn.soft = .8f; }
+            if (strength > .4f) { var burn = Emit(needle, low - Vector3.up * .005f - flat * .4f, Quaternion.LookRotation(flat), new Vector3(.12f, .01f, 1f), new Vector3(.18f, .01f, 1.1f), Alpha(Ember, .7f * strength), 1.1f); burn.fade = .9f; burn.soft = .8f; }
+            // Its wake cut in the ground in fine lines of fire, opening out behind it.
+            if (strength > .3f && (giantVee++ & 1) == 0) Vee(low + Vector3.up * .01f, flat, 3.4f, 4.4f, Alpha(Ember, .75f * strength), .7f, true);
             for (int s = -1; s <= 1; s += 2)
             {
-                var q = Haze(orb, low + side * s * .5f, Quaternion.identity, new Vector3(.5f, .3f, .5f), new Vector3(2.4f, 1.8f, 2.4f) * Mathf.Lerp(.6f, 1f, strength), Alpha(Earth, .7f * strength), 1.1f);
+                var q = Haze(orb, low + side * s * .5f, Quaternion.identity, new Vector3(.5f, .3f, .5f), new Vector3(1.8f, 1.3f, 1.8f) * Mathf.Lerp(.6f, 1f, strength), Alpha(Earth, .5f * strength), 1.1f);
                 q.velocity = side * s * 4.5f + Vector3.up * 1.5f; q.fade = 1f;
             }
-            var p = Haze(orb, low + Vector3.up * .3f, Quaternion.identity, new Vector3(.6f, .3f, .6f), new Vector3(2.6f, 1.4f, 2.6f), Alpha(Earth, .7f * strength), 1.2f);
+            var p = Haze(orb, low + Vector3.up * .3f, Quaternion.identity, new Vector3(.6f, .3f, .6f), new Vector3(2f, 1.1f, 2f), Alpha(Earth, .5f * strength), 1.2f);
             p.velocity = flat * 6f + Vector3.up * .6f; p.fade = 1.1f;
             if (strength > .5f) Rocks(low, 2, 3f, 5.5f, .13f, 1.2f);
         }
@@ -502,13 +528,29 @@ namespace BladeTrail
             if (core > .8f) Shell(ground, core, .7f, Alpha(Daylight, .8f), .3f);
             Shockwave(ground, 20f * big, Alpha(Daylight, .95f), .42f);
             Shockwave(ground, 13f * big, Alpha(Fire, .85f), .6f, .07f);
+            // Cut fine over all of it: hairlines racing out past the rings one after another, the ground
+            // scored in a great star of thin rays with a finer one turning inside it, a star of fine rays
+            // across the flare, and round the pillar blades of light standing up in three tiers, the inner
+            // the tallest, each a breath after the one inside it. None of the tiers reaches the archer.
+            Hairline(ground, 26f * big, Alpha(Daylight, .7f), .5f, .03f);
+            Hairline(ground, 17f * big, Alpha(Gold, .6f), .66f, .11f);
+            Hairline(ground, 9.5f * big, Alpha(Gold, .5f), .85f, .22f);
+            Score(ground, Mathf.Min(13f * big, Mathf.Max(3f, room - 3.5f)), Alpha(Gold, .9f), .75f).spin = new Vector3(0, 14f, 0);
+            Score(ground, Mathf.Min(7f * big, Mathf.Max(2f, room - 3.5f)), Alpha(Daylight, .85f), .5f, .03f).spin = new Vector3(0, -22f, 0);
+            Star(hit, 7.5f * glare, Alpha(Daylight, .9f), .16f);
+            float tier = Mathf.Min(2.4f * big, room - 2.6f);
+            if (tier > .6f) Crown(ground, tier, 10f * glare, Alpha(Daylight, .95f), .5f, .03f, true);
+            tier = Mathf.Min(5f * big, room - 2.2f);
+            if (tier > 1.2f) Crown(ground, tier, 5.5f * big, Alpha(Gold, .85f), .62f, .1f, true);
+            tier = Mathf.Min(8f * big, room - 1.8f);
+            if (tier > 2f) Crown(ground, tier, 2.8f * big, Alpha(Fire, .75f), .74f, .17f, true);
             // A pillar of light standing up in a broad glow of gold; close in, only a slim one.
             Pillar(ground, 20f, 3.4f * glare * soft, Gold, .7f);
             if (near > .3f) Emit(beam, ground, Quaternion.identity, new Vector3(8f, 9f, 8f) * glare, new Vector3(2.5f * glare, 22f, 2.5f * glare), Alpha(Gold, .3f * near), .6f).fade = 1.4f;
             Rays(hit, Mathf.RoundToInt(12 + 10 * near), 7.5f * big, Gold, .36f, body ? way : Vector3.zero);
             Tongues(ground, 12, 6f * big, .5f);
             // A wave of light runs out across the ground.
-            var wave = Emit(disc, ground + Vector3.up * .06f, Quaternion.identity, Vector3.one * 1f, Vector3.one * 15f * big, Alpha(Fire, .35f), .42f);
+            var wave = Emit(disc, ground + Vector3.up * Skim, Quaternion.identity, Vector3.one * 1f, Vector3.one * 15f * big, Alpha(Fire, .35f), .42f);
             wave.soft = 1.2f; wave.fade = 1.5f;
             if (body)
             {
@@ -516,7 +558,7 @@ namespace BladeTrail
             }
             Crater(ground, 2.6f, true);
             // The crater is left molten, with cracks of fire racing out of it that glow on after.
-            var molten = Emit(disc, ground + Vector3.up * .04f, Quaternion.identity, Vector3.one * .6f, Vector3.one * 3.6f, Alpha(Ember, .9f), 2.8f);
+            var molten = Emit(disc, ground + Vector3.up * (Skim - .005f), Quaternion.identity, Vector3.one * .6f, Vector3.one * 3.6f, Alpha(Ember, .9f), 2.8f);
             molten.soft = .9f; molten.fade = .9f;
             Cracks(ground, 16, 7.5f * big, 2.8f, giantFrom);
             // The earth bursts up in a dome just after the light, climbs in a column, each lump faster than
@@ -524,22 +566,22 @@ namespace BladeTrail
             // streaks of it are flung out all round.
             var earth = Haze(orb, ground + Vector3.up * .3f, Quaternion.identity, new Vector3(1.6f, 1f, 1.6f) * big, new Vector3(7.5f, 3.8f, 7.5f) * big, Alpha(Dirt, .6f), 1.2f, .05f);
             earth.velocity = Vector3.up * .8f; earth.fade = .8f;
-            for (int k = 0; k < 6; k++)
+            for (int k = 0; k < 4; k++)
             {
                 Vector3 jitter = new Vector3(Random.Range(-.4f, .4f), 0, Random.Range(-.4f, .4f)) * big;
                 float rise = Random.Range(5f, 11f) * big, wide = Random.Range(1.6f, 2.4f) * big;
                 var lump = Haze(orb, ground + Vector3.up * .5f * big + jitter, Quaternion.identity, new Vector3(.5f, .9f, .5f) * wide, new Vector3(1.2f, 2.4f, 1.2f) * wide, Alpha(k % 3 == 0 ? Soil : Dirt, .6f), Random.Range(1.3f, 1.8f), .05f + k * .025f);
                 lump.velocity = Vector3.up * rise + jitter * 1.5f; lump.gravity = rise * .55f; lump.fade = .8f;
             }
-            for (int k = 0; k < 7; k++)
+            for (int k = 0; k < 5; k++)
             {
-                float a = k * Mathf.PI * 2 / 7 + Random.Range(-.3f, .3f);
+                float a = k * Mathf.PI * 2 / 5 + Random.Range(-.3f, .3f);
                 Vector3 out_ = new Vector3(Mathf.Cos(a), 0, Mathf.Sin(a));
                 var head = Haze(orb, ground + Vector3.up * 3.5f * big, Quaternion.identity, Vector3.one * 1.2f * big, new Vector3(3.6f, 2.4f, 3.6f) * big, Alpha(Dirt, .55f), 2f, .2f);
                 head.velocity = (Vector3.up * 3.2f + out_ * 2.6f) * big; head.fade = .9f;
             }
             Jets(ground, 18, 13f * big, 1.6f * big);
-            DustRing(ground, 22, 13f, 1.6f, .95f, giantFrom);
+            DustRing(ground, 16, 13f, 1.6f, .95f, giantFrom);
             Haze(orb, ground + Vector3.up * .1f, Quaternion.identity, new Vector3(1f, .2f, 1f), new Vector3(16f, .6f, 16f) * big, Alpha(Earth, .55f), .9f).fade = 1.6f;
             Haze(orb, ground + Vector3.up * .06f, Quaternion.identity, new Vector3(.8f, .15f, .8f), new Vector3(11f, .4f, 11f) * big, Alpha(Soil, .5f), .75f, .07f).fade = 1.5f;
             // Rocks broken out of the crater and thrown out in arcs.

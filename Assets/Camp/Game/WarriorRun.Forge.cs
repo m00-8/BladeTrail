@@ -14,12 +14,16 @@ namespace BladeTrail
 
         public bool CanBuy(Role role,int tier,int price) => Chosen && !Finished && role==Class && tier>Tier && Gold>=price;
         // The better weapons also take what the harder grounds yield.
-        public bool Buy(Role role,int tier,int price,int edge,int cores=0,int gems=0)
+        public bool Buy(Role role,int tier,int price,int edge,int cores=0,int gems=0,int jelly=0)
         {
-            if(!CanBuy(role,tier,price) || price<0 || edge<100 || cores<0 || gems<0 || Cores<cores || Gems<gems) return false;
-            Gold-=price; Cores-=cores; Gems-=gems; Tier=tier; Edge=edge;
+            if(!CanBuy(role,tier,price) || price<0 || edge<100 || cores<0 || gems<0 || jelly<0 || Cores<cores || Gems<gems || Jelly<jelly) return false;
+            Gold-=price; Cores-=cores; Gems-=gems; Jelly-=jelly; Tier=tier; Edge=edge;
             return true;
         }
+        // The archer's last bow, forged from what the slimes and the golems leave: the bow of cleansing,
+        // the one thing the seal in the hollow answers to.
+        public const int PurifierTier=2;
+        public bool HasPurifier => Class==Role.Archer && Tier>=PurifierTier;
         // The weapon's edge, the wielder's level and an elixir of might all scale a blow.
         public int Forged(int amount) => amount<=0?0:(int)(((long)amount*Edge*Might*Boost+500000)/1000000);
     }

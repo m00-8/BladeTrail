@@ -8,6 +8,8 @@ namespace BladeTrail
     {
         readonly List<FieldSlime> foes=new List<FieldSlime>(16);
         HuntGround quarry,hollow;
+        // The hollow's own weather, and the queen who is called up out of its floor.
+        HollowMood dusk;HollowBoss court;
         float charmUntil=-9;Vector3 charmSource;
         public const float CharmTime=.5f,CharmPull=5.5f;
         // A swat sends the player sliding back: this fast at first, slowing, about a fifth of it in metres.
@@ -23,15 +25,69 @@ namespace BladeTrail
             quarry=stage.gameObject.AddComponent<HuntGround>();
             quarry.Build(SlimeKind.Golem,HuntMap.Quarry,HuntMap.Radius,6,6f,HuntMap.MonolithRadius+1.4f,
                 new SlimeStats{health=420,detection=13,abandon=30,leash=60,speed=1.25f,attackRange=3.1f,attackCooldown=2.4f});
-            // Succubi: frail beside a golem, quick, and they fight from a distance.
+            // The hollow has one thing in it: the succubus queen, who is not there until the star in its floor is walked (HollowBoss).
             hollow=stage.gameObject.AddComponent<HuntGround>();
-            hollow.Build(SlimeKind.Succubus,HuntMap.Hollow,HuntMap.Radius,5,7f,HuntMap.AltarRadius+1.2f,
-                new SlimeStats{health=260,detection=17,abandon=34,leash=60,speed=3.1f,attackRange=14f,attackCooldown=2.7f});
+            hollow.Build(SlimeKind.Succubus,HuntMap.Hollow,HuntMap.Radius,1,7f,HuntMap.AltarRadius+1.2f,
+                new SlimeStats{health=HollowBoss.Health,detection=40,abandon=80,leash=80,speed=2.5f,attackRange=14f,attackCooldown=2.6f},HollowBoss.Size);
             quarry.PlayerHit+=OnSlimeHit;hollow.PlayerHit+=OnSwat;
             hollow.Charmed+=OnCharm;
             hollow.Swung+=a=>fx.At("Swat",a.transform.position+Vector3.up*1.7f,.95f,18);
             // The hollow darkens the day for whoever walks into it.
-            stage.gameObject.AddComponent<HollowMood>().Begin(head);
+            dusk=stage.gameObject.AddComponent<HollowMood>();dusk.Begin(head);
+            court=stage.gameObject.AddComponent<HollowBoss>();
+            court.Feet=()=>Feet;court.Say=(text,seconds)=>Note(text,seconds);
+            court.Sound=(key,at,volume,reach,pitch)=>fx.At(key,at,volume,reach,pitch);
+            court.Shake=OnCourtShake;court.Strike=OnCourtStrike;
+            // The star answers an archer only once they carry the bow of cleansing.
+            court.Lacking=SealLack;court.Earning=SealProgress;court.Bearing=()=>game.HasPurifier?"정화의 활":null;
+            court.Build(hollow,skills,dusk);
+        }
+
+        // Whose health the bar shows: the queen for the whole of her fight, whichever way the player is looking.
+        FieldSlime BarFoe=>court && court.Queen?court.Queen:targetSlime;
+        string CourtGoal=>court && game.InField && !game.Finished && (court.Fighting || HuntMap.InHollow(Feet))?court.Goal+RehearsalKeys:"";
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+        // The developer's run jumps the queen's fight to its turning points: 8 her next spell that ends
+        // everything, 9 her rage, 0 the fight from its start.
+        string RehearsalKeys=>game.Unlimited && court.State==HollowBoss.Stage.Fight && !court.Dooming?"\n개발자 모드  ·  8 매혹의 종언   9 분노   0 처음부터":"";
+        void Rehearsal()
+        {
+            var k=UnityEngine.InputSystem.Keyboard.current;
+            if(k==null || !Application.isFocused || !court || !game.InField || game.Finished)return;
+            int what=k.digit8Key.wasPressedThisFrame || k.numpad8Key.wasPressedThisFrame?0:k.digit9Key.wasPressedThisFrame || k.numpad9Key.wasPressedThisFrame?1:k.digit0Key.wasPressedThisFrame || k.numpad0Key.wasPressedThisFrame?2:-1;
+            if(what>=0)court.Rehearse(what);
+        }
+#else
+        const string RehearsalKeys="";
+#endif
+        bool CourtMusic=>court && court.Fighting && game.InField && !game.Finished;
+
+        // The ground shaking under something of hers: less the further off it was.
+        void OnCourtShake(Vector3 at,float amount)
+        {
+            float far=(at-head.position).magnitude,near=Mathf.Clamp01(1.15f-far/46f);
+            rig.Shake(amount*near);
+            // A headset is never shaken: there the hands feel it.
+            float gain=Mathf.Clamp01(.2f+amount)*near;
+            if(gain>.02f){rig.Buzz(true,gain,.14f);rig.Buzz(false,gain,.14f);}
+        }
+
+        // A blow from the queen's court: how much, where from, how hard it throws the player back, and
+        // whether a dash carries them through it.
+        void OnCourtStrike(int damage,Vector3 from,float push,bool dodge)
+        {
+            if(!game.InField || game.Finished)return;
+            if(dodge && Now-recentDash<.54f){Note("회피!",.5f);return;}
+            var result=game.ReceiveSlimeHit(damage);
+            float hard=Mathf.Clamp01(damage/24f);
+            fx.Sound(result==WarriorRun.Outcome.Death?"Lose":"Hurt");hud.Flash(true);
+            rig.Buzz(true,.4f+.4f*hard,.2f);rig.Buzz(false,.4f+.4f*hard,.2f);rig.Shake(.25f+.4f*hard);
+            if(result==WarriorRun.Outcome.Death){field.End();EndHunt();return;}
+            if(push<=0)return;
+            Vector3 away=Feet-from;away.y=0;
+            if(away.sqrMagnitude<.01f)away=-(Facing*Vector3.forward);
+            shove=away.normalized*push;charmUntil=-9;
+            rig.CancelInput();
         }
 
         // The golems and the succubi are out for as long as the hunt goes on, whatever the meadow is doing.
@@ -79,14 +135,14 @@ namespace BladeTrail
         {
             if(!game.InField || game.Finished)return;
             if(Now-recentDash<.54f){Note("매혹 회피",.6f);return;}
-            var result=game.ReceiveSlimeHit(8);
+            var result=game.ReceiveSlimeHit(caster.Boss?10:8);
             fx.Sound(result==WarriorRun.Outcome.Death?"Lose":"Hurt");hud.Flash(true);
             rig.Buzz(true,.5f,.2f);rig.Buzz(false,.5f,.2f);
             if(result==WarriorRun.Outcome.Death){field.End();EndHunt();return;}
             if(Now<charmUntil)return;
             charmUntil=Now+CharmTime;charmSource=caster.transform.position;
             rig.CancelInput();
-            Note("매혹!  ·  서큐버스 쪽으로 끌려갑니다",.8f);
+            Note(caster.Boss?"매혹!  ·  여왕 쪽으로 끌려갑니다":"매혹!  ·  서큐버스 쪽으로 끌려갑니다",.8f);
         }
 
         // The back of her hand: it hurts a little, breaks whatever the hands were doing and throws the player back from her.
@@ -94,7 +150,7 @@ namespace BladeTrail
         {
             if(!game.InField || game.Finished || !foe.Alive)return;
             if(Now-recentDash<.54f){Note("쳐내기 회피",.6f);return;}
-            var result=game.ReceiveSlimeHit(8);
+            var result=game.ReceiveSlimeHit(foe.Boss?14:8);
             fx.Sound(result==WarriorRun.Outcome.Death?"Lose":"Hurt");fx.Sound("Shove",.85f);hud.Flash(true);
             rig.Buzz(true,.7f,.24f);rig.Buzz(false,.7f,.24f);rig.Shake(.5f);
             if(result==WarriorRun.Outcome.Death){field.End();EndHunt();return;}
@@ -104,7 +160,7 @@ namespace BladeTrail
             // Knocked out of her reach, and out of her charm with it.
             charmUntil=-9;
             rig.CancelInput();
-            Note("서큐버스가 쳐냈습니다  ·  가까이 가면 밀려납니다",.9f);
+            Note(foe.Boss?"여왕이 쳐냈습니다  ·  가까이 가면 밀려납니다":"서큐버스가 쳐냈습니다  ·  가까이 가면 밀려납니다",.9f);
         }
 
         // Flat distance from the feet to a foe's skin.

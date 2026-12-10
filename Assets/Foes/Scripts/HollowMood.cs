@@ -21,7 +21,11 @@ namespace BladeTrail
         Color skyWas, horizonWas, earthWas, airWas, sunWas; float thickWas, powerWas;
         Transform veil; Material veilLook; Mesh dome;
         Transform heart, gateSeal; Vector3 heartRest; Quaternion sealRest;
-        Renderer floorSeal; MaterialPropertyBlock breath; float sealGlow;
+        Renderer floorSeal; MaterialPropertyBlock breath; float sealGlow, turned;
+        // What the queen's court (HollowBoss) does to the shrine: how far the heart has risen out of its
+        // claws, how fast it turns, whether it is there at all, and how hard the seal in the floor burns.
+        [System.NonSerialized] public float HeartRise, HeartSpin = 1, SealPower = 1;
+        [System.NonSerialized] public bool HeartShown = true;
 
         public void Begin(Transform viewer)
         {
@@ -119,13 +123,15 @@ namespace BladeTrail
             float now = Time.time;
             if (heart)
             {
-                heart.localPosition = heartRest + Vector3.up * (Mathf.Sin(now * .9f) * .12f);
-                heart.localRotation = Quaternion.Euler(0, now * 24, 0);
+                if (heart.gameObject.activeSelf != HeartShown) heart.gameObject.SetActive(HeartShown);
+                turned = Mathf.Repeat(turned + Time.deltaTime * 24 * HeartSpin, 360);
+                heart.localPosition = heartRest + Vector3.up * (Mathf.Sin(now * .9f) * .12f + HeartRise);
+                heart.localRotation = Quaternion.Euler(0, turned, 0);
             }
             if (gateSeal) gateSeal.localRotation = sealRest * Quaternion.Euler(0, now * 9, 0);
             if (floorSeal)
             {
-                breath.SetFloat(Glow, sealGlow * (.74f + .26f * Mathf.Sin(now * 1.15f)));
+                breath.SetFloat(Glow, sealGlow * SealPower * (.74f + .26f * Mathf.Sin(now * (1.15f + .9f * Mathf.Max(0, SealPower - 1)))));
                 floorSeal.SetPropertyBlock(breath);
             }
             if (!eye) return;

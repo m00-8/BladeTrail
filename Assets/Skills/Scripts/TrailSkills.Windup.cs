@@ -326,6 +326,13 @@ namespace BladeTrail
                 var p = Haze(orb, at, Quaternion.identity, new Vector3(.8f, .3f, .8f), new Vector3(.25f, .12f, .25f), Alpha(Earth, .5f), left, d);
                 p.velocity = inward / left * .8f; p.fade = .6f;
             }
+            // Fine rings cut on the ground closing on the feet as it is drawn: one for the storm, two for
+            // the rain (the ultimate's Brace has four).
+            for (int i = 0; i < (rain ? 2 : 1); i++)
+            {
+                var closing = Emit(Hair, feet + Vector3.up * (Skim + .01f), Quaternion.identity, Vector3.one * (rain ? 5.4f : 4.2f), Vector3.one * .9f, Alpha(fire, .45f), .5f, time * (.3f + .35f * i));
+                closing.soft = .8f; closing.fade = 1.4f;
+            }
         }
 
         // ---------------------------------------------------------------- 2: the storm

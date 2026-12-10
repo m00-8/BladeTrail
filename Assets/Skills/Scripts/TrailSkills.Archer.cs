@@ -74,6 +74,8 @@ namespace BladeTrail
             // How it lands: a blazing blow of this size (0 for none), the storm's blast round it this wide,
             // and for the rain the ground left burning round it.
             public float blaze, area; public bool rain;
+            // How far it has still to go before it sheds its next ring of light (TrailSkills.Blaze.cs).
+            public float shed;
         }
         readonly List<Flight> flights = new List<Flight>(96);
         GameObject arrowModel; Material dust, cloud, wakeLine;
@@ -81,7 +83,7 @@ namespace BladeTrail
         Vector3 stormFrom;
         // The storm's lead shaft until it bursts into the fan, and what the fan is sent at.
         Flight stormLead; float stormSplit = -1, stormFeet; Vector3 stormAim; bool stormLow;
-        Flight pierce; Vector3 pierceLast; float pierceDust, pierceGround, pierceRing;
+        Flight pierce; Vector3 pierceLast; float pierceDust, pierceGround, pierceRing; int pierceBeat;
         float rainGround;
         // The rain's shaft on its way up until it bursts, when, and what it bursts over.
         Flight rainLead; float rainBurst = -1; Vector3 rainTarget, rainFeet, rainAhead, rainFrom; int rainPower;
@@ -177,7 +179,7 @@ namespace BladeTrail
             if (f.heat > 0) Douse(f);
             f.velocity = velocity; f.gravity = gravity; f.ground = ground; f.life = life; f.storm = storm; f.age = 0; f.kick = .75f; f.blast = false;
             f.host = null; f.target = null; f.targetGuardian = false; f.strike = 0;
-            f.from = nock; f.blaze = 0; f.area = 0; f.rain = false; f.warm = 0;
+            f.from = nock; f.blaze = 0; f.area = 0; f.rain = false; f.warm = 0; f.shed = 1.2f;
             Wear(f, 0);
             f.start = Time.time + delay; f.state = Nocked;
             f.body.SetPositionAndRotation(nock, Quaternion.LookRotation(velocity));
@@ -546,8 +548,11 @@ namespace BladeTrail
         // there only looked like a stain).
         void Foreglow(Vector3 ground, float fall, float delay)
         {
-            var p = Emit(disc, ground + Vector3.up * .03f, Quaternion.identity, Vector3.one * .1f, Vector3.one * .75f, Alpha(Fire, .4f), fall, delay);
+            var p = Emit(disc, ground + Vector3.up * Skim, Quaternion.identity, Vector3.one * .1f, Vector3.one * .75f, Alpha(Fire, .4f), fall, delay);
             p.soft = .9f; p.fade = 0;
+            // And a hairline closes in on the spot as it comes.
+            var mark = Emit(Hair, ground + Vector3.up * (Skim + .02f), Quaternion.identity, Vector3.one * 1.6f, Vector3.one * .42f, Alpha(Gold, .6f), fall, delay);
+            mark.soft = .8f; mark.fade = 0;
         }
 
         // A shaft in a foe sits a little way in and goes where the foe goes.
@@ -593,21 +598,27 @@ namespace BladeTrail
             wavePos = nock; waveDir = dir; waveGone = 0; waveTrail = 0;
             wavePower = power; waveHit.Clear(); waveHitGuardian = false;
             waveBlade.gameObject.SetActive(false); waveCross.gameObject.SetActive(false);
-            pierceGround = feet.y; pierceLast = nock; pierceDust = .5f; pierceRing = .9f;
+            pierceGround = feet.y; pierceLast = nock; pierceDust = .5f; pierceRing = 2.2f; pierceBeat = 0;
             if (pierce != null && pierce.state == Carried) Rest(pierce);
             pierce = Loose(nock, dir, 0, feet.y, 0, 9, false, .26f, .07f);
             pierce.state = Carried; pierce.kick = 1.3f;
             if (threads == null)
             {
-                threads = new TrailRenderer[2];
-                for (int k = 0; k < 2; k++) threads[k] = Wake(transform, "Skill • wind " + (k + 1));
+                threads = new TrailRenderer[3];
+                for (int k = 0; k < threads.Length; k++) threads[k] = Wake(transform, "Skill • wind " + (k + 1));
             }
-            foreach (var t in threads) { t.time = .3f; t.widthMultiplier = .06f; }
+            foreach (var t in threads) { t.time = .38f; t.widthMultiplier = .045f; }
             Wind(nock, dir);
             foreach (var t in threads) { t.Clear(); t.emitting = true; }
             Breath(nock, dir, 1.7f, true);
             Jet(nock, dir, 0, 1.4f);
             Blow(feet, dir, 1.2f);
+            // The air broken a few strides out, cut fine: hairlines struck across its way one after another,
+            // each wider than the last, and thin lines of wind thrown on ahead round the shaft. All of it
+            // out past the bow, none of it across the archer's eyes.
+            for (int k = 0; k < 3; k++)
+                HairBoom(nock + dir * (3.4f + k * 2.4f), dir, .9f + k * .55f, Alpha(Flash, .6f - k * .12f), .22f + k * .04f, .02f + k * .035f);
+            WindLines(nock + dir * 3f, dir, 6, .4f, 3.4f, .22f, Alpha(Flash, .6f));
             // Each skill is let go with a sound of its own, bigger from 1 to 4 (Tools/ArcherSfx.js).
             Hear("PierceLoose", nock, .8f, 18f);
         }
@@ -620,8 +631,8 @@ namespace BladeTrail
             Vector3 lift = Vector3.Cross(way, side), middle = nock + way * Shaft * .6f;
             for (int k = 0; k < threads.Length; k++)
             {
-                float a = waveGone * 2.5f + k * Mathf.PI;
-                threads[k].transform.position = middle + (side * Mathf.Cos(a) + lift * Mathf.Sin(a)) * .12f;
+                float a = waveGone * 2.5f + k * Mathf.PI * 2 / threads.Length;
+                threads[k].transform.position = middle + (side * Mathf.Cos(a) + lift * Mathf.Sin(a)) * .15f;
             }
         }
 
@@ -642,9 +653,15 @@ namespace BladeTrail
             pierceRing -= step;
             if (pierceRing <= 0)
             {
-                pierceRing += 2.4f;
-                var air = Haze(ring, at + waveDir * Shaft * .5f, Quaternion.LookRotation(waveDir) * Quaternion.Euler(90, 0, 0), Vector3.one * .18f, Vector3.one * 1.05f, Alpha(Air, .45f), .3f, 0, 0);
-                air.fade = 1.3f;
+                pierceRing += 1.9f;
+                // Arcs of torn air turning round it, one way and then the other, a hairline of light struck
+                // inside them and thin lines of air trailing back off it. Smaller close to the bow.
+                float open = Mathf.Lerp(.55f, 1f, Mathf.InverseLerp(2f, 9f, waveGone));
+                Vector3 broke = at + waveDir * Shaft * .5f;
+                Swirl(broke, waveDir, .22f, 1.55f * open, Alpha(Air, .62f), .34f, pierceBeat % 2 == 0 ? 260f : -260f);
+                HairBoom(broke, waveDir, 1.05f * open, Alpha(Flash, .5f), .26f, 0, .18f);
+                WindLines(broke, -waveDir, 3, .2f, 1.8f * open, .18f, Alpha(Flash, .5f));
+                pierceBeat++;
             }
         }
 
@@ -658,13 +675,16 @@ namespace BladeTrail
             flat = flat.sqrMagnitude < 1e-4f ? Vector3.zero : flat.normalized;
             Vector3 low = new Vector3(at.x, pierceGround + .12f, at.z), side = flat == Vector3.zero ? Vector3.right : Vector3.Cross(Vector3.up, flat);
             float size = Mathf.Lerp(.6f, 1f, strength);
-            var p = Haze(orb, low, Quaternion.identity, new Vector3(.4f, .12f, .4f), new Vector3(2.3f, .95f, 2.3f) * size, Alpha(Chalk, .7f * strength), 1f);
+            var p = Haze(orb, low, Quaternion.identity, new Vector3(.4f, .12f, .4f), new Vector3(1.7f, .7f, 1.7f) * size, Alpha(Chalk, .5f * strength), 1f);
             p.velocity = flat * 2.5f + Vector3.up * .5f; p.fade = 1f;
             for (int s = -1; s <= 1; s += 2)
             {
-                var q = Haze(orb, low + side * s * .5f, Quaternion.identity, new Vector3(.3f, .1f, .3f), new Vector3(1.3f, .45f, 1.3f) * size, Alpha(Chalk, .55f * strength), .7f);
+                var q = Haze(orb, low + side * s * .5f, Quaternion.identity, new Vector3(.3f, .1f, .3f), new Vector3(1f, .35f, 1f) * size, Alpha(Chalk, .4f * strength), .7f);
                 q.velocity = side * s * 3.2f + Vector3.up * .3f; q.fade = 1f;
             }
+            // The air it parts scores the ground under it in a fine wake: two thin lines of pale dust
+            // opening out behind it.
+            if (flat != Vector3.zero) Vee(low - Vector3.up * .01f, flat, 1.7f * size, 2.6f * size, Alpha(Chalk, .9f * strength), .45f, false);
         }
 
         // The piercing shot's lane follows the shaft up and down: a foe is in it if it stands within
@@ -719,8 +739,13 @@ namespace BladeTrail
             normal = normal.sqrMagnitude > 1e-4f ? normal.normalized : Vector3.up;
             Quaternion flat = Quaternion.FromToRotation(Vector3.up, normal);
             Haze(orb, at + normal * .1f, Quaternion.identity, Vector3.one * .12f, Vector3.one * 2.4f, Alpha(Flash, .95f), .14f).fade = 2f;
-            var shock = Emit(thinRing, at + normal * .06f, flat, Vector3.one * .3f, Vector3.one * 5.5f, Alpha(Flash, .7f), .32f);
-            shock.soft = .7f; shock.fade = 1.3f;
+            var shock = Emit(FineRing, at + normal * (normal.y > .7f ? Skim + .01f : .06f), flat, Vector3.one * .3f, Vector3.one * 6.2f, Alpha(Flash, .7f), .32f);
+            shock.soft = 1.1f; shock.fade = 1.3f;
+            // Cut fine: a hairline racing out past the ring, the face it struck scored in a star of thin
+            // white rays, and a crown of thin blades of pale light thrown up out of it.
+            Hairline(at, 8.2f, Alpha(Flash, .6f), .42f, .04f, .06f, normal);
+            Score(at, 4.4f, Alpha(Flash, .85f), .44f, 0, normal);
+            Crown(at, .5f, 2.4f, Alpha(Flash, .9f), .3f, .02f, false, normal);
             var column = Haze(orb, at + normal * .35f, flat, new Vector3(.35f, .45f, .35f), new Vector3(1.4f, 2.8f, 1.4f), Alpha(Chalk, .55f), .7f);
             column.velocity = normal * 2.2f; column.fade = 1.2f;
             Haze(orb, at + normal * .06f, flat, new Vector3(.6f, .12f, .6f), new Vector3(4.4f, .4f, 4.4f), Alpha(Chalk, .5f), .6f).fade = 1.2f;
@@ -750,6 +775,10 @@ namespace BladeTrail
             Thud(inside + waveDir * reach, false, waveDir);
             var air = Haze(ring, inside + waveDir * reach, Quaternion.LookRotation(waveDir) * Quaternion.Euler(90, 0, 0), Vector3.one * .3f, Vector3.one * 2.2f, Alpha(Air, .6f), .3f, 0, 0);
             air.velocity = waveDir * 6f; air.fade = 1.2f;
+            // Cut fine where it comes out: a hairline torn off across its way and thin white lines thrown on
+            // ahead of it in a narrow cone.
+            HairBoom(inside + waveDir * reach, waveDir, 1.8f, Alpha(Flash, .7f), .24f, 0, .2f);
+            Lance(inside + waveDir * reach, waveDir, 7, 2.8f, 15f, Flash, .2f);
         }
 
         // Past the end of its lane the shaft is let go to dip and plant itself a few strides on.
@@ -803,6 +832,10 @@ namespace BladeTrail
                 int k = i - StormArrows / 2;
                 float turn = k * (2 * StormFan / (StormArrows - 1)) + Random.Range(-2f, 2f);
                 Vector3 v = Fan(at, turn, 1 + Random.Range(-.05f, .05f));
+                // The fan is drawn in light an instant before the shafts fill it: a hairline thrown on
+                // ahead along each one's way, the middle one whitest and longest.
+                var line = Emit(needle, head, Quaternion.LookRotation(v), new Vector3(.05f, .05f, .5f), new Vector3(.014f, .014f, k == 0 ? 6.5f : 5f), Alpha(k == 0 ? Daylight : Gold, .8f), .2f, Mathf.Abs(k) * .012f);
+                line.fade = 1.4f;
                 Flight f;
                 if (k == 0 && going)
                 {
@@ -825,10 +858,12 @@ namespace BladeTrail
                 f.area = Mathf.Min(1.4f + .055f * far, 2.8f) * (k == 0 ? 1.2f : 1f);
             }
             float near = Mathf.Clamp01((Vector3.Distance(head, stormFrom) - 2f) / 8f), glare = Mathf.Lerp(.35f, 1f, near);
-            Flare(head, 1.3f * glare, Gold, .1f);
+            Flare(head, 1.5f * glare, Gold, .1f);
+            Star(head, 2.7f * glare, Alpha(Daylight, .9f), .12f);
             // The air broken where it bursts: a ring of light struck across the way, opening out.
-            Boom(head + way * .6f, way, 1.6f * glare, Alpha(Daylight, .75f), .16f);
-            Rays(head, 8, 1.8f, Gold, .18f, way);
+            Boom(head + way * .6f, way, 2.1f * glare, Alpha(Daylight, .75f), .16f);
+            HairBoom(head + way * 1.1f, way, 3.3f * glare, Alpha(Gold, .6f), .24f, .03f);
+            Rays(head, 10, 2.5f, Gold, .18f, way);
             Sparks(head, 16, 10f, way);
             Glow(head, Fire, 3f, 9f, .2f);
             Hear("Split", head, .95f, 30f);
@@ -990,9 +1025,19 @@ namespace BladeTrail
             // close to the archer.
             float near = Mathf.Clamp01((Vector3.Distance(at, rainFrom) - 2f) / 8f), glare = Mathf.Lerp(.4f, 1f, near);
             Vector3 down = (Vector3.down + ahead * .05f).normalized;
-            Flare(at, 1.4f * glare, Gold, .12f);
-            Boom(at, down, 2.6f * glare, Alpha(Daylight, .7f), .26f);
-            Rays(at, 10, 2.2f, Gold, .2f, down);
+            Flare(at, 1.7f * glare, Gold, .12f);
+            Boom(at, down, 3.4f * glare, Alpha(Daylight, .7f), .26f);
+            // Cut fine: hairlines opening out wide over the circle one after another, a star of thin rays
+            // across the flare, and the rim of the circle the rain falls in drawn on the ground in a
+            // hairline for as long as it falls.
+            HairBoom(at, down, 5.4f * glare, Alpha(Gold, .6f), .36f, .04f);
+            HairBoom(at, down, 7.4f * glare, Alpha(Gold, .38f), .46f, .1f);
+            Star(at, 3.3f * glare, Alpha(Daylight, .9f), .14f);
+            Vector3 rim = new Vector3(target.x, rainGround, target.z);
+            var edge = Hairline(rim, R, Alpha(Gold, .5f), RainDrop + n * (step - leave) + .25f, 0, .93f);
+            edge.fade = .6f; edge.soft = 1.5f;
+            Hairline(rim, R * .96f, Alpha(Daylight, .45f), .45f, .02f).soft = 1.3f;
+            Rays(at, 14, 3.2f, Gold, .22f, down);
             Sparks(at, 18, 9f, down);
             Glow(at, Fire, 3f, 10f, .22f);
             Hear("Split", at, .95f, 30f);

@@ -780,7 +780,8 @@ namespace BladeTrail
             turn.rightHandTurnInput.manualValue=Vector2.zero;
             smoothTurn.rightHandTurnInput.manualValue=Vector2.zero;
             if (turnMode.WasPressedThisFrame()) SetSmoothTurning(!SmoothTurning);
-            if(WearsDaggers && !Application.isFocused)return;
+            // A worn headset is focus enough: the editor window behind it need not be in front.
+            if(WearsDaggers && !Application.isFocused && !UnityEngine.XR.XRSettings.isDeviceActive)return;
             if(RestartRequested()){Restart();return;}
             if (!Lab && ValleyWalk.Finished)
             {

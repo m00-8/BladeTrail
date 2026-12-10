@@ -87,7 +87,9 @@ namespace BladeTrail
         protected void Button(JobButton button,bool pressed) => ButtonChanged?.Invoke(button,pressed);
         public virtual bool Tracks(XRNodeHint node) => true;
         public enum XRNodeHint { Head, Left, Right }
-        protected bool CanTake(JobEquipment item) => item && item.available && (!Host || Host.CanEquip(item));
+        // Set while a job that carries nothing (the healer) is being played: no other job's equipment comes off the rack.
+        [System.NonSerialized] public bool Barehanded;
+        protected bool CanTake(JobEquipment item) => item && item.available && !Barehanded && (!Host || Host.CanEquip(item));
         protected bool PotionLeft=true;
         public JobHand? PotionHand => PotionHeld ? (PotionLeft ? JobHand.Left : JobHand.Right) :
             ManaHeld ? (ManaLeft ? JobHand.Left : JobHand.Right) : (JobHand?)null;

@@ -351,8 +351,20 @@ namespace BladeTrail
             if(manaVial.activeSelf!=blue && !rig.ManaHeld){manaVial.SetActive(blue);if(blue)rig.ReturnMana();}
             PoseHands();
         }
+        // Until a job is taken there is no figure under the eyes, only the hands: the opening is nobody's yet.
+        bool figureShown=true;
+        void Figure()
+        {
+            rig.Barehanded=HealerPlaying;
+            bool show=game.Chosen && !TrailOpening.Running;
+            if(show==figureShown)return;
+            figureShown=show;
+            if(ranger)foreach(var part in ranger.GetComponentsInChildren<Renderer>(true))part.enabled=show;
+            if(body)foreach(var part in body.GetComponentsInChildren<Renderer>(true))part.enabled=show;
+        }
         void PoseHands()
         {
+            Figure();
             // A hand whose bow is with the smith holds nothing.
             bool empty=rig.Bow && BowAway;
             bool l=rig.WeaponInHand(true)&&!empty||ShieldHeld(true)||rig.ArrowHand==0||(rig.PotionHeld&&Vector3.Distance(left.position,potion.transform.position)<.17f)||(rig.ManaHeld&&Vector3.Distance(left.position,manaVial.transform.position)<.17f)||(rig.Pulling&&!rig.LeftHeld);
@@ -485,7 +497,12 @@ namespace BladeTrail
                 {
                     bool best=result==Result.Perfect;
                     Note(best?"완벽 패링  ·  시간 감속":"패링 성공",.75f);
-                    fx.Sound(best?"Perfect":"Guard");rig.Buzz(rig.LeftHeld,.8f,.14f);if(shieldGuard){rig.Buzz(ShieldLeft,1f,.18f);OpenCounter();}hud.Flash(false);
+                    fx.Sound(best?"Perfect":"Guard");rig.Buzz(rig.LeftHeld,.8f,.14f);if(shieldGuard)
+                    {
+                        // Parried on the shield the guardian reels: back a step, stars over its head.
+                        rig.Buzz(ShieldLeft,1f,.18f);OpenCounter();
+                        if(boss){Vector3 back=Vector3.ProjectOnPlane(boss.transform.position-head.position,Vector3.up).normalized;ShoveGuardian(back*4f);Dazed(boss.transform,2.2f,3.1f,.55f);}
+                    }hud.Flash(false);
                     fx.Spark(head.position+face*new Vector3(0,-.06f,.87f));
                     if(best){Time.timeScale=.36f;slowEnd=Now+.42f;}
                     if(game.Attack==Pattern.None)TrailArt.Play(boss,"Idle");
@@ -670,7 +687,7 @@ namespace BladeTrail
             else if(game.InField && KeysNeeded && !KeysReady && KeyGoal.Length>0)goal=KeyGoal;
             if(field.repeatTest && game.InField && !game.Finished)
             {
-                help=vr?(KeysNeeded?"마석 2개 → 대장장이 강화 → 서큐버스 여왕 → 성문":"기본형 수에는 분열체가 포함됩니다   ·   성문 진행 비활성화"):
+                help=vr?(KeysNeeded?"마석 2개 → 대장장이 강화 → 보스 서큐버스 여왕   ·   성문 너머는 히든 보스":"기본형 수에는 분열체가 포함됩니다   ·   성문 진행 비활성화"):
                     "기본형 수에는 분열체가 포함됩니다   ·   R 재시작";
 #if UNITY_EDITOR || DEVELOPMENT_BUILD
                 if(desk)help="F2 개발 도구   ·   기본형 수에는 분열체가 포함됩니다";

@@ -16,7 +16,8 @@ namespace BladeTrail
         internal bool HealerPlaying => healer && healer.Ready && game.SelectedJob==JobId.Healer && !game.Finished;
 
         // 캠프에서 빈손일 때만 진열대 펜던트를 집을 수 있다
-        internal bool HealerCanPick => vr && rig && !rig.Held && !game.Finished && RigDriver.InCamp(Feet);
+        // 이미 다른 직업을 골랐으면 펜던트를 집을 수 없다 (겸직 방지)
+        internal bool HealerCanPick => vr && rig && !rig.Held && !game.Chosen && !game.Finished && RigDriver.InCamp(Feet);
         internal Transform HealerHead => head;
         // 팀 장갑(손 모델). 창·펜던트 쥐는 자세를 보이는 손에 맞추는 데 쓴다
         internal Transform HealerGlove(bool right)

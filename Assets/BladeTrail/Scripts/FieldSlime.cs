@@ -119,6 +119,20 @@ namespace BladeTrail
             if (State == SlimeState.Attack) { State = SlimeState.Chase; nextAttack = Time.time + stats.attackCooldown; }
         }
 
+        // Dazed by a parry: thrown back a little, and for that long it neither walks nor strikes.
+        // Nothing the player has dazes the queen.
+        float stunnedUntil;
+        public bool Stunned => Alive && Time.time < stunnedUntil;
+        public void Stun(float seconds, Vector3 push)
+        {
+            if (!Alive || Boss) return;
+            push.y = 0; knock += push;
+            stunnedUntil = Mathf.Max(stunnedUntil, Time.time + seconds);
+            if (State == SlimeState.Attack) State = SlimeState.Chase;
+            nextAttack = Mathf.Max(nextAttack, Time.time + seconds + .4f);
+            nextSwat = Mathf.Max(nextSwat, Time.time + seconds + .4f);
+        }
+
         // One frame of the slide. True while it is still sliding.
         bool Knocked()
         {
@@ -426,6 +440,13 @@ namespace BladeTrail
         void Update()
         {
             if (!Alive || !field.Running) return;
+            if (free && Time.time < stunnedUntil)
+            {
+                // Off the mesh it slides by hand, and stands where it stops.
+                transform.position += knock * Time.deltaTime;
+                knock = Vector3.MoveTowards(knock, Vector3.zero, KnockDrag * Time.deltaTime * Mathf.Max(1, knock.magnitude));
+                return;
+            }
             if (free) { FreeUpdate(); return; }
             if (!agent.isOnNavMesh) return;
             if (Knocked())
@@ -438,6 +459,7 @@ namespace BladeTrail
                 visual.localScale = Vector3.Scale(size, new Vector3(1 + flat, 1 - flat, 1 + flat));
                 return;
             }
+            if (Time.time < stunnedUntil) { if (agent.hasPath) agent.ResetPath(); nextPath = 0; return; }
             var player = field.Player;
             var p = player.position;
             float d = Distance(p, transform.position);

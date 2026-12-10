@@ -86,6 +86,67 @@ namespace BladeTrail
 
         void ShieldTint(Color glow){if(shieldGlow)shieldGlow.SetColor("_EmissionColor",glow);}
 
+        // ---------------------------------------------------------------- dazed
+
+        // Stars turning over the head of whatever a parry has dazed.
+        sealed class Daze { public Transform ring, over; public float until, lift, wide; }
+        readonly List<Daze> dazes=new List<Daze>();
+        Material starLook;
+
+        void Dazed(Transform over,float seconds,float lift,float wide)
+        {
+            Daze d=null;
+            foreach(var old in dazes)if(old.over==over || old.until<Now && d==null)d=old;
+            if(d==null)
+            {
+                if(!starLook)starLook=new Material(Shader.Find("Sprites/Default")){color=new Color(1f,.9f,.25f)};
+                d=new Daze{ring=new GameObject("Dazed • stars").transform};
+                for(int i=0;i<4;i++)
+                {
+                    // Two crossed slivers make a four-pointed star.
+                    var star=new GameObject("Star").transform;star.SetParent(d.ring,false);
+                    for(int k=0;k<2;k++)
+                    {
+                        var ray=GameObject.CreatePrimitive(PrimitiveType.Cube);Destroy(ray.GetComponent<Collider>());
+                        ray.transform.SetParent(star,false);ray.transform.localScale=new Vector3(.2f,.045f,.045f);ray.transform.localRotation=Quaternion.Euler(0,0,k*90);
+                        ray.GetComponent<MeshRenderer>().sharedMaterial=starLook;
+                    }
+                }
+                dazes.Add(d);
+            }
+            d.over=over;d.until=Now+seconds;d.lift=lift;d.wide=wide;d.ring.gameObject.SetActive(true);
+        }
+
+        void DazeStep()
+        {
+            foreach(var d in dazes)
+            {
+                if(!d.ring.gameObject.activeSelf)continue;
+                if(Now>=d.until || !d.over || !d.over.gameObject.activeInHierarchy){d.ring.gameObject.SetActive(false);continue;}
+                d.ring.position=d.over.position+Vector3.up*d.lift;
+                for(int i=0;i<d.ring.childCount;i++)
+                {
+                    float a=Now*4.2f+i*Mathf.PI*.5f;
+                    var star=d.ring.GetChild(i);
+                    star.localPosition=new Vector3(Mathf.Cos(a)*d.wide,Mathf.Sin(a*2)*.05f,Mathf.Sin(a)*d.wide);
+                    star.rotation=Quaternion.LookRotation(star.position-head.position)*Quaternion.Euler(0,0,Now*220f);
+                    star.localScale=Vector3.one*d.wide*2.2f;
+                }
+            }
+        }
+
+        // Thrown back and dazed. How tall it stands is read off what it is drawn with.
+        void Stagger(FieldSlime foe,float seconds,float push)
+        {
+            if(!foe || !foe.Alive || foe.Boss)return;
+            Vector3 away=Vector3.ProjectOnPlane(foe.transform.position-head.position,Vector3.up);
+            if(away.sqrMagnitude<.01f)away=Facing*Vector3.forward;
+            foe.Stun(seconds,away.normalized*push);
+            float top=1.2f;
+            foreach(var part in foe.GetComponentsInChildren<Renderer>())top=Mathf.Max(top,part.bounds.max.y-foe.transform.position.y);
+            Dazed(foe.transform,seconds,top+.3f,Mathf.Clamp(top*.22f,.25f,.6f));
+        }
+
         // A block opens the counter: the sword's next cut lands twice as hard.
         void OpenCounter()
         {
@@ -99,6 +160,7 @@ namespace BladeTrail
             if(!Shielded){if(shield && shield.gameObject.activeSelf)shield.gameObject.SetActive(false);shieldSeen=false;flight=0;if(rig)rig.ShieldFlying=false;return;}
             if(!shield)BuildShield();
             if(!shield.gameObject.activeSelf)shield.gameObject.SetActive(true);
+            DazeStep();
             Quaternion facing=Facing;
             float dt=Mathf.Max(Time.unscaledDeltaTime,1e-4f);
             if(!shieldTold){shieldTold=true;Note("방패는 등에 있습니다  ·  빈손을 어깨 뒤로 넘겨 그립",3.5f);}
@@ -153,8 +215,9 @@ namespace BladeTrail
             if(!victim.TakeDamage(BashDamage))return;
             StruckSlime(victim,victim.transform.position,before,most,BashDamage,false);
             Bounty(victim);
+            Stagger(victim,1.6f,3.5f);
             OpenCounter();
-            Note("방패 밀치기  ·  반격 기회",.7f);
+            Note("방패 밀치기  ·  기절  ·  반격 기회",.7f);
         }
 
         void ShieldFlight(float dt)
@@ -213,8 +276,9 @@ namespace BladeTrail
             if(to.sqrMagnitude>.01f && Vector3.Dot(to.normalized,Facing*Vector3.forward)<.3f)return false;
             rig.Buzz(ShieldLeft,.9f,.14f);fx.Sound("Guard");
             fx.Spark(shield.position);
+            Stagger(attacker,2.6f,5f);
             OpenCounter();
-            Note("방패로 막았습니다  ·  반격 기회",.8f);
+            Note("방패 패링  ·  적이 기절했습니다 — 반격 기회",.9f);
             return true;
         }
     }

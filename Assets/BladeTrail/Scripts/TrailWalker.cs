@@ -387,14 +387,6 @@ namespace BladeTrail
                 if(grasp)grasp.TrackedPose(xrHands,true,rig.BowInPalm(true));
                 if(graspR)graspR.TrackedPose(xrHands,false,rig.BowInPalm(false));
                 // Round the sword the fist lies along the hilt. See TrailWalker.Gloves.cs.
-                // A dagger is held in the fist as the rogue's grips were fitted: upright on the handle.
-                if(rig.WearsDaggers)for(int side=0;side<2;side++)
-                {
-                    var fist=side==0?handL:handR;
-                    if(!fist || !rig.WeaponInHand(side==0))continue;
-                    Quaternion flat=xrHands.Glove(side==0);
-                    fist.transform.SetLocalPositionAndRotation(flat*new Vector3(0,0,-.075f),flat);
-                }
                 if(rig.Held && rig.HeldItem && rig.HeldItem.job==JobId.Swordsman)
                 {
                     var fist=rig.LeftHeld?handL:handR;
@@ -634,7 +626,6 @@ namespace BladeTrail
             if(Archer && rig.Held && rig.Pulling)goal=focused?"집중 사격 준비 완료":draw>=WarriorRun.MinimumDraw?"놓아서 발사":"시위를 더 당기세요";
             if(!rig.Held && jobs.SelectedEquipment && !RigDriver.InCamp(Feet))
                 help=vr?(jobs.Selected==JobId.Swordsman?"왼쪽 허리 칼집에서 그립으로 다시 잡기":"어깨 뒤에서 그립으로 다시 잡기"):"F / G 키로 다시 장착";
-            hud.ShowJobControls(jobs.Active is RogueModule);
             if(HealerPlaying && !rig.Held)goal="힐러 · "+(game.Next>=0?"표시된 곳으로 이동하세요":"빛손으로 싸우세요");
             if(offerGoal!=null){goal=offerGoal;help=offerHelp;}
             if(vr && !XRSettings.isDeviceActive)goal="헤드셋을 착용하면 VR이 시작됩니다";

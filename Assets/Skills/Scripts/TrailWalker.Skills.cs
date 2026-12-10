@@ -65,7 +65,6 @@ namespace BladeTrail
             {
                 rogue.CastSkill(ask,new Pose(head.position,head.rotation));
                 hud.Flash(false);
-                if(Time.frameCount!=fieldNoticeFrame)Note(WarriorRun.SkillName(game.Class,ask),.9f);
                 return;
             }
             float wait=rig.SkillCast(ask);
@@ -331,10 +330,7 @@ namespace BladeTrail
 
         void ShowSkills()
         {
-            bool show=game.SkillsAvailable && rig.Held && !game.Finished;
-            var rogue=jobs.Active as RogueModule;
-            hud.ShowRogueSkills(rogue,game,show && rogue);
-            if(rogue)show=false;
+            bool show=game.SkillsAvailable && rig.Held && !game.Finished && game.SelectedJob!=JobId.Rogue;
             if(show)
                 for(int i=0;i<WarriorRun.SkillCount;i++)
                 {

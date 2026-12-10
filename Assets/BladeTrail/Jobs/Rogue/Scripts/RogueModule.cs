@@ -20,10 +20,12 @@ namespace BladeTrail
             internal bool accepted,hit;
             internal double next;
             internal readonly RogueShoulder shoulder=new RogueShoulder();
-            internal bool awaitingContact;
+            internal bool awaitingContact, swingStarted;
+            internal RogueSwing.Blade blade;
             internal void Reset(){swing.Reset();shoulder.Reset();accepted=hit=awaitingContact=false;}
         }
         readonly Dagger left=new Dagger(),right=new Dagger();
+        readonly RogueSkillGesture gesture = new RogueSkillGesture();
         readonly RogueWave[] waves={new RogueWave(),new RogueWave(),new RogueWave(),new RogueWave()};
         Vector3 tipInGrip,rootOffset;
         Quaternion rootRotation;
@@ -63,46 +65,13 @@ namespace BladeTrail
         public override JobId Id => JobId.Rogue;
         public override bool CombatReady => true;
         static double Now => Time.timeAsDouble;
-        int shownStealth=-1, shownClone, shownHits, shownStacks, shownDecay;
-        string status, pcControls, xrControls;
-        int shownBlades=-1;
-        public override string Hint { get { RefreshStatus();return status; } }
-
-        void RefreshStatus()
-        {
-            double now=Now;
-            var aim=Context.AimForStatus??Context.Aim;
-            var target=aim?.Invoke(RogueWave.Range);
-            var state=target==null?null:Find(target,target.Generation);
-            int count=state?.hits??0, stacks=state?.poison?.Stacks??0;
-            int decay=stacks>0?SecondsLeft(state.poison.End,now):0;
-            int stealth=hidden?SecondsLeft(revealedAt,now):0, echo=clone?SecondsLeft(cloneUntil,now):0;
-            int blades=Context.Rig.WeaponInHand(true)?1:0;
-            if(Context.Rig.WeaponInHand(false))blades+=2;
-            if(status!=null && shownBlades==blades && stealth==shownStealth && echo==shownClone && count==shownHits &&
-                stacks==shownStacks && decay==shownDecay)return;
-            shownBlades=blades;shownStealth=stealth;shownClone=echo;shownHits=count;shownStacks=stacks;shownDecay=decay;
-            status="적중 "+count+"/"+hitsRequired+" · 맹독 "+stacks+"/"+MaxStacks;
-            if(stacks>0)status+=" ("+decay+"초)";
-            if(stealth>0)status+=" · 은신 "+stealth+"초";
-            if(echo>0)status+=" · 분신 "+echo+"초";
-            status+=" · "+BladeLabel;
-            pcControls=AttackPrompt(false)+"  |  "+status;
-            xrControls=AttackPrompt(true)+"  |  "+status;
-        }
-        internal string BladeLabel=>shownBlades==3?"쌍검":shownBlades==2?"오른손 단검":shownBlades==1?"왼손 단검":"양손 수납";
-        internal (int hits,int stacks,int decay,int stealth,int echo) ReadHud()
-        {
-            RefreshStatus();return (shownHits,shownStacks,shownDecay,shownStealth,shownClone);
-        }
-        static int SecondsLeft(double end,double now)=>Mathf.Max(0,Mathf.CeilToInt((float)(end-now)));
-        public string Controls(bool xr){RefreshStatus();return xr?xrControls:pcControls;}
+        public string Controls(bool xr) => AttackPrompt(xr);
         public string AttackPrompt(bool xr)
         {
             if(Context?.Rig && !Context.Rig.CanUseWeapon)return xr?"같은 쪽 어깨 뒤에서 그립으로 단검 인출":"G 왼손 · F 오른손 단검 인출";
             return xr?"어느 손으로든 베기 · 찌르기":"좌클릭으로 교대 베기";
         }
-        public string DefensePrompt(bool xr) => Context?.Rig && !Context.Rig.CanUseWeapon?AttackPrompt(xr):xr?"오른쪽 스틱 아래로 은신":"2번 키로 은신";
+        public string DefensePrompt(bool xr) => Context?.Rig && !Context.Rig.CanUseWeapon?AttackPrompt(xr):xr?"양손을 양쪽 허리에 1.5초 유지":"2번 키";
 
         public override void Equip(JobEquipment item,JobHand hand,uint generation)
         {
@@ -117,7 +86,7 @@ namespace BladeTrail
                 : Vector3.up*.5f;
             rootRotation=Quaternion.Inverse(anchor.rotation)*item.transform.rotation;
             rootOffset=Quaternion.Inverse(anchor.rotation)*(item.transform.position-anchor.position);
-            right.Reset();left.Reset();
+            right.Reset();left.Reset();gesture.Reset();
             hands=hands??Context.HandRenderers?.Invoke();
         }
         public override void Input(JobButton button,bool pressed)
@@ -137,6 +106,7 @@ namespace BladeTrail
         }
         internal void ResetHand(bool onLeft)
         {
+            gesture.Reset();
             var dagger=onLeft?left:right;
             dagger.Reset();dagger.art?.RestEdge();
             if(Context.Rig.WeaponInHand(onLeft))dagger.shoulder.BeginDraw();
@@ -200,6 +170,8 @@ namespace BladeTrail
             var palm=frame.Palm;float side=onLeft?-1:1;
             var orientation=palm.rotation*frame.EquipmentRotation;
             var grip=palm.position;
+            dagger.swingStarted=false;
+            dagger.blade=new RogueSwing.Blade(grip,grip+orientation*tipInGrip);
             if(!drawn)
             {
                 var torso=Context.WornTorso;
@@ -209,7 +181,7 @@ namespace BladeTrail
                 float back=torso?torso.BackDepth:-.21f;
                 var local=new Vector3(side*.21f,-.23f,back-(onLeft?.108f:.062f));
                 grip=mount?mount.TransformPoint(local):frame.Head.position+facing*local;
-                // The rack grip is pitched for the wrist. Lay the model itself flat against the back.
+                // Lay the model flat against the back.
                 orientation=facing*Quaternion.FromToRotation(Vector3.up,new Vector3(-side*.68f,-.79f,0))*Quaternion.Inverse(rootRotation);
             }
             if(dagger.art)
@@ -231,6 +203,7 @@ namespace BladeTrail
             if(phase==RogueSwing.Phase.Idle)return;
             if(phase==RogueSwing.Phase.Start)
             {
+                dagger.swingStarted=motion==RogueShoulder.Motion.Free;
                 dagger.accepted=false;dagger.hit=false;
                 dagger.awaitingContact=now>=dagger.next && motion==RogueShoulder.Motion.ContactOnly;
                 if(!dagger.awaitingContact && now>=dagger.next)BeginCut(dagger,now);
@@ -306,8 +279,13 @@ namespace BladeTrail
             double now=Now;
             // Resolve the old stack's final tick and decay before any contact can renew it.
             AdvancePoison(now);
-            if(!Context.Rig.WearsDaggers || !Application.isFocused && !UnityEngine.XR.XRSettings.isDeviceActive)return;
+            if(!Context.Rig.WearsDaggers || !Application.isFocused && !UnityEngine.XR.XRSettings.isDeviceActive)
+            {
+                gesture.Reset();
+                return;
+            }
             Hand(left,true,frame,now);Hand(right,false,frame,now);
+            ReadSkillGesture(frame);
             if(hidden && (!frame.HeadTracked || now>=revealedAt))Reveal();
             if(clone)
             {
@@ -316,6 +294,22 @@ namespace BladeTrail
                 if(clone && effects && effects.Echo!=null)Hunt(frame,now,effects.Echo);
             }
             foreach(var wave in waves)if(wave.Active)wave.Step(this,Time.deltaTime);
+        }
+        void ReadSkillGesture(JobFrame frame)
+        {
+            var rig = Context.Rig;
+            if (frame.Desktop || !frame.HeadTracked || !frame.LeftTracked || !frame.RightTracked ||
+                !rig.CanRequestSkill || !rig.CanUseWeapon || rig.PotionHeld || rig.ManaHeld)
+            {
+                gesture.Reset();
+                return;
+            }
+            var body = Context.WornTorso ? Context.WornTorso.Frame() : null;
+            var toBody = body ? body.worldToLocalMatrix :
+                Matrix4x4.TRS(frame.Head.position, frame.Facing, Vector3.one).inverse;
+            int slot = gesture.Sample(frame.Time, left.blade.Transformed(toBody), right.blade.Transformed(toBody),
+                rig.WeaponInHand(true) && rig.WeaponInHand(false), left.swingStarted || right.swingStarted);
+            if (slot >= 0) rig.RequestSkill(slot);
         }
         void Hunt(JobFrame frame,double now,RogueDouble echo)
         {
@@ -420,7 +414,7 @@ namespace BladeTrail
         void CancelActions()
         {
             Reveal();
-            clone=false;left.Reset();right.Reset();quarry=pending=null;candidates.Clear();
+            clone=false;left.Reset();right.Reset();gesture.Reset();quarry=pending=null;candidates.Clear();
             foreach(var wave in waves)wave.Stop();
             left.art?.StopSlash();
         }

@@ -13,6 +13,8 @@ namespace BladeTrail
             internal Blade(Vector3 grip, Vector3 tip) { this.grip = grip; this.tip = tip; }
             internal Blade InWorld(Pose origin) => new Blade(origin.position + origin.rotation * grip,
                 origin.position + origin.rotation * tip);
+            internal Blade Transformed(Matrix4x4 matrix) =>
+                new Blade(matrix.MultiplyPoint3x4(grip), matrix.MultiplyPoint3x4(tip));
         }
 
         internal Blade From, To;

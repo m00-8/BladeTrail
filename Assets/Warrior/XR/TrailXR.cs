@@ -67,7 +67,9 @@ namespace BladeTrail
         }
         const int CampPhysicsLayer = 30;
         internal XRHandCalibration handCalibration = new XRHandCalibration();
-        public override Quaternion GripCorrection(bool left) => handCalibration.Equipment(left);
+        public override Quaternion GripCorrection(bool left) => WearsDaggers && WeaponInHand(left)
+            ? aimInGrip[left ? 0 : 1] * handCalibration.DaggerTrim(left)
+            : handCalibration.Equipment(left);
         readonly TeleportationAnchor[] anchors = new TeleportationAnchor[3];
         XRInteractionManager manager;
         TeleportationProvider teleporter;
@@ -811,9 +813,10 @@ namespace BladeTrail
                     smoothTurn.rightHandTurnInput.manualValue = new Vector2(r.x, 0);
             }
             else turn.rightHandTurnInput.manualValue=new Vector2(snap,0);
-            if(!waitForNeutral)RequestSkill(slot);
+            if(!WearsDaggers && !waitForNeutral)RequestSkill(slot);
             // Pressed in and let go it is the third skill; held in, the fourth. One press never fires both.
-            if (stickPress.WasPressedThisFrame()) { stickDown = Time.time; stickSpent = false; }
+            if (WearsDaggers) stickDown = -1;
+            else if (stickPress.WasPressedThisFrame()) { stickDown = Time.time; stickSpent = false; }
             if (stickDown >= 0)
             {
                 if (!stickPress.IsPressed()) { if (!stickSpent && !waitForNeutral) RequestSkill(2); stickDown = -1; }

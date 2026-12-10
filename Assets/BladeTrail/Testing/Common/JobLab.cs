@@ -22,8 +22,6 @@ namespace BladeTrail
         TrailGrasp leftGlove,rightGlove;
         Renderer[] gloveRenderers;
         Text display;
-        RogueHud rogueHud;
-        Material rogueOverlay;
         bool details=true;
         string feedback="";
         float nextDisplay;
@@ -92,7 +90,7 @@ namespace BladeTrail
             foreach(var item in host.equipment)if(item)item.ReturnToSlot();
             InitializeSession();feedback="연습 초기화";nextDisplay=0;
         }
-        void OnDestroy(){if(host && rig)EndSession();if(rogueOverlay)Destroy(rogueOverlay);}
+        void OnDestroy(){if(host && rig)EndSession();}
         void BuildDisplay()
         {
             var surface=new GameObject("연습 상태",typeof(RectTransform),typeof(Canvas));
@@ -124,7 +122,7 @@ namespace BladeTrail
                 if(run.Cast(skill))
                 {
                     caster.CastSkill(skill,new Pose(eye.transform.position,eye.transform.rotation));
-                    feedback=WarriorRun.SkillName(run.Class,skill);
+                    feedback="";
                 }
                 else feedback=run.SkillRefusal(skill);
             }
@@ -133,17 +131,7 @@ namespace BladeTrail
             var preview=host.Active as InputPreviewModule;
             string hint=rig.HoverItem?"선택 · "+rig.HoverItem.displayName:host.Active?host.Active.Hint:"장비를 바라보고 잡으세요";
             var rogue=host.Active as RogueModule;
-            if(rogue)
-            {
-                if(rogueHud==null)
-                {
-                    rogueOverlay=new Material(Resources.Load<Shader>("TrailHud/TrailOverlay"));
-                    rogueHud=new RogueHud(display.transform.parent,display.font,rogueOverlay,new Vector2(0,-665),590,!pc,1.26f);
-                }
-                rogueHud.Draw(rogue,run);
-                hint=rogue.AttackPrompt(!pc)+"   |   마력 "+run.Mana;
-            }
-            rogueHud?.Show(rogue);
+            if(rogue)hint=rogue.AttackPrompt(!pc)+"   |   마력 "+run.Mana;
             display.text=host.Selected.Label()+"   |   표적 "+target.Health+" / "+target.maximum+"\n"+hint+
                 (details?"\n"+feedback+"   |   장착 "+rig.GripGeneration+(preview?"   |   입력 "+preview.InputCount:""):"");
         }

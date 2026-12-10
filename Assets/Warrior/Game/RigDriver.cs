@@ -55,8 +55,8 @@ namespace BladeTrail
         // Key 7 with empty hands asks to turn the developer's run on or off. The walker takes it and clears it.
         [System.NonSerialized] public bool DeveloperRequest;
         // Outside the rogue's practice room, skills belong to the trail, not to the smith's lab.
-        protected bool CanRequestSkill => !Rooted && Host && Host.HasSkillLoadout && (!Lab || Host.Selected==JobId.Rogue);
-        protected void RequestSkill(int slot)
+        protected internal bool CanRequestSkill => !Rooted && Host && Host.HasSkillLoadout && (!Lab || Host.Selected==JobId.Rogue);
+        protected internal void RequestSkill(int slot)
         {
             // The rogue has three skills: the fourth input is refused before it can cost anything.
             if(Host && Host.Selected==JobId.Rogue && slot>=SkillControls.RogueSkills)return;

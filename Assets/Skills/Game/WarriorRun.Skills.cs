@@ -46,10 +46,11 @@ namespace BladeTrail
             if(!Chosen)return "직업을 먼저 선택하세요";
             if(!SkillsAvailable)return "";
             if(Unlimited)return null;
-            if(waits[skill]>0)return SkillName(Class,skill)+"  ·  "+waits[skill].ToString("0.0")+"초 뒤 사용 가능";
-            if(!SkillsFree && Mana<costs[skill])return SkillName(Class,skill)+"  ·  마력이 "+(costs[skill]-Mana)+" 부족합니다";
+            if(waits[skill]>0)return SkillNoticePrefix(skill)+waits[skill].ToString("0.0")+"초 뒤 사용 가능";
+            if(!SkillsFree && Mana<costs[skill])return SkillNoticePrefix(skill)+"마력이 "+(costs[skill]-Mana)+" 부족합니다";
             return null;
         }
+        string SkillNoticePrefix(int skill) => Class==Role.Rogue ? "" : SkillName(Class,skill)+"  ·  ";
         // The swordsman's skills cost no mana: only their rest.
         public bool SkillsFree => Class==Role.Swordsman;
         public bool Cast(int skill)

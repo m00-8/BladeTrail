@@ -33,8 +33,7 @@ namespace BladeTrail
         int lastHp = -1, lastPotions = -1, lastEnemyHp = -1, lastMax = -1, lastCharge = -1;
         float pulseLeft, fadeLeft, lastAspect = -1, lastFov = -1;
         float introControlsUntil;
-        bool controlsPinned, persistentJobControls;
-        public void ShowJobControls(bool visible){persistentJobControls=visible;}
+        bool controlsPinned;
         Color pulseColor;
 
         RectTransform fieldPanel;
@@ -413,26 +412,13 @@ namespace BladeTrail
 
         // The three skills along the bottom: the key, the name, and the cost or the seconds left.
         RectTransform skillBar, developerTag; readonly Text[] skillText = new Text[WarriorRun.SkillCount];
-        RogueHud rogueHud;
-        const float VrRogueSkillY=-245f, VrToastY=-203f;
-        internal void ShowRogueSkills(RogueModule rogue,WarriorRun run,bool visible)
-        {
-            if(stereo)
-            {
-                // Leave a gutter above the poison row and below it for the input guide.
-                float y=visible?VrRogueSkillY+(RogueHud.Height+toast.rect.height)*.5f+8f:VrToastY;
-                if(toast.anchoredPosition.y!=y)toast.anchoredPosition=new Vector2(0,y);
-            }
-            if(visible && rogueHud==null)
-                rogueHud=new RogueHud(bottom,type,ink,new Vector2(stereo?0:332,stereo?VrRogueSkillY:-332),stereo?714:500,stereo);
-            rogueHud?.Show(visible);
-            if(visible)rogueHud.Draw(rogue,run);
-        }
+        const float VrToastY=-203f;
         static readonly Color Spent = new Color(.62f, .66f, .68f, .9f);
         // In the developer's run a tag over the bar says so, and the skills show as free.
         public void ShowSkills(bool visible, string[] names, string[] keys, float[] waits, int mana, bool unlimited = false)
         {
             if (!sheet) return;
+            if (stereo && toast.anchoredPosition.y != VrToastY) toast.anchoredPosition = new Vector2(0, VrToastY);
             if (!skillBar)
             {
                 if (!visible) return;
@@ -559,7 +545,7 @@ namespace BladeTrail
                     controlsPinned = !controlsPanel.gameObject.activeSelf;
                     introControlsUntil = 0;
                 }
-                Active(controlsPanel, !InputCaptured && (persistentJobControls || controlsPinned || Time.unscaledTime < introControlsUntil));
+                Active(controlsPanel, !InputCaptured && (controlsPinned || Time.unscaledTime < introControlsUntil));
             }
             if (pulseLeft > 0)
             {

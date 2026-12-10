@@ -179,7 +179,8 @@ namespace BladeTrail
                 right.SetPositionAndRotation(center+f*pose.position,f*pose.rotation);
                 if(WearsDaggers)
                 {
-                    right.SetPositionAndRotation(v.position+f*new Vector3(.265f,-.28f,.42f),f*Quaternion.Euler(-8,-12,-16));
+                    left.rotation=f;
+                    right.SetPositionAndRotation(v.position+f*new Vector3(.265f,-.28f,.42f),f);
                 }
                 else if(Held && LeftHeld)
                 {

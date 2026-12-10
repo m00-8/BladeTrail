@@ -134,9 +134,12 @@ namespace BladeTrail.Healer
         {
             if (!rigReady || !walker) return;
             if (connected && chosen) walker.HealerKeep();
-            bool offer = !attaching && !walker.HealerPlaying && walker.HealerCanPick;
-            if (token && token.activeSelf != offer) token.SetActive(offer);
-            if (!offer || !token) return;
+            // 다른 장비를 잡아 직업이 바뀌면 힐러를 내려놓는다: 가슴 펜던트와 빛손이 사라지고 진열대 펜던트가 다시 놓인다
+            if (healer && healer.gameObject.activeSelf && !attaching && !walker.HealerSelected) PutAway();
+            // 진열대 펜던트는 힐러가 아닌 동안 늘 놓여 있다. 집는 것은 캠프에서 빈손일 때만
+            bool onRack = !attaching && !walker.HealerPlaying;
+            if (token && token.activeSelf != onRack) token.SetActive(onRack);
+            if (!onRack || !token || !walker.HealerCanPick) return;
 
             var head = walker.HealerHead;
             if (head)
@@ -152,7 +155,16 @@ namespace BladeTrail.Healer
             }
         }
 
-        // 힐러를 얹는다. 이미 얹혀 있으면 직업만 다시 힐러로 돌린다
+        void PutAway()
+        {
+            if (healer.Ult) healer.Ult.Cancel();
+            foreach (var hand in new[] { healer.RightHand, healer.LeftHand })
+                if (hand && hand.IsLit) hand.Consume();
+            healer.gameObject.SetActive(false);
+            Debug.Log("[Healer] 다른 직업으로 바뀌어 힐러를 내려놓았다 (진열대 펜던트를 다시 집으면 돌아온다)");
+        }
+
+        // 힐러를 얹는다. 내려놓았던 힐러면 다시 켠다
         IEnumerator Attach()
         {
             if (attaching) yield break;
@@ -164,6 +176,11 @@ namespace BladeTrail.Healer
                 if (!healer) { Debug.LogError("[Healer] PF_Healer에 HealerController가 없다"); attaching = false; yield break; }
                 healer.name = "PF_Healer";
                 healer.xrOrigin = origin;
+            }
+            else if (!healer.gameObject.activeSelf)
+            {
+                healer.gameObject.SetActive(true);
+                yield return null;
             }
             float giveUp = Time.unscaledTime + 8f;
             while (healer && !healer.Ready)

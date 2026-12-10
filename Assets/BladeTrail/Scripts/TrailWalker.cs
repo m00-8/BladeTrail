@@ -355,7 +355,6 @@ namespace BladeTrail
         bool figureShown=true;
         void Figure()
         {
-            rig.Barehanded=HealerPlaying;
             bool show=game.Chosen && !TrailOpening.Running;
             if(show==figureShown)return;
             figureShown=show;

@@ -93,7 +93,7 @@ namespace BladeTrail
             if(vr && camp && ware==null && rig.Hovered is CampApothecary.Ware hoveredFlask)flask=hoveredFlask;
             offered=ware!=null?(object)ware:flask;
             if(apothecary)apothecary.Focus(flask);
-            if(ware!=null)TradeWeapon(ware);
+            if(ware!=null){if(ware.arrows>0)TradeArrows(ware);else TradeWeapon(ware);}
             else if(flask!=null)TradePotion(flask);
             else {dwell=0;handAway=true;if(camp)Greet();}
         }

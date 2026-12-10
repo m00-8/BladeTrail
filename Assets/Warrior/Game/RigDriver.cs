@@ -34,13 +34,32 @@ namespace BladeTrail
         public bool Bow => HeldItem && HeldItem.job==JobId.Archer;
         public bool Pulling { get; protected set; }
         public Vector3 PullPoint { get; protected set; }
+        // The archer's arrow, taken from the quiver on the back before every draw: the hand that holds
+        // one (0 left, 1 right) or -1. A draw only starts with an arrow, so Pulling means one is on the
+        // string. The walker says whether the quiver has any left. A hand that reaches into an empty
+        // quiver, or takes the string without an arrow, raises a flag that the walker answers and clears.
+        [System.NonSerialized] public int ArrowHand = -1;
+        [System.NonSerialized] public bool ArrowsLeft = true, QuiverEmpty, NoArrow;
+        // Where the mouth of the quiver on the back is and which way it opens, in world space, while the
+        // walker can see the quiver. A rig that moves the hand by itself takes the arrow from there.
+        [System.NonSerialized] public bool QuiverSeen;
+        [System.NonSerialized] public Vector3 QuiverMouth, QuiverOut;
         public float Pace=1f;
         public bool Rooted;
         [System.NonSerialized] public int SkillRequest=-1;
+        // Key 7 with empty hands asks to turn the developer's run on or off. The walker takes it and clears it.
+        [System.NonSerialized] public bool DeveloperRequest;
         protected bool CanRequestSkill => !Lab && !Rooted && Host &&
             (Host.Selected==JobId.Swordsman || Host.Selected==JobId.Archer);
         public virtual float SkillCast(int skill) => 0f;
+        // A blow felt through the view, 0..1. Only the desktop archer's view trembles; a headset is never shaken.
+        public virtual void Shake(float amount) {}
+        // The turn the rig adds to the view while it acts a cast out (the draw, the kick). Where the
+        // player aims leaves it out, or the kick of the release would lift the shot it belongs to.
+        public virtual Quaternion ViewTurn => Quaternion.identity;
         public virtual Quaternion BowInPalm(bool left) => Quaternion.identity;
+        // How the sword lies in the hand, in the same way.
+        public virtual Quaternion SwordInPalm(bool left) { return Quaternion.identity; }
         public JobHost Host { get; internal set; }
         public bool Lab { get; internal set; }
         protected float MovementMultiplier => Host && Host.Active is IJobMovement movement ? movement.MovementMultiplier : 1f;
@@ -98,7 +117,7 @@ namespace BladeTrail
 
         public virtual void CancelInput()
         {
-            Charging=false; Pulling=false; SkillRequest=-1; RecallRequest=false; waitForNeutral=true;
+            Charging=false; Pulling=false; SkillRequest=-1; RecallRequest=false; waitForNeutral=true; ArrowHand=-1;
             InputCancelled?.Invoke();
         }
         public void Setup(Camera eye, Transform left, Transform right, GameObject relic,

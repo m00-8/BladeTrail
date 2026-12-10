@@ -71,6 +71,11 @@ namespace BladeTrail
         XRInteractionManager manager;
         TeleportationProvider teleporter;
         SnapTurnProvider turn;
+        // Smooth turning as an alternative to the 30 degree snap. Toggled with the left menu button (or T on a keyboard).
+        ContinuousTurnProvider smoothTurn;
+        InputAction turnMode;
+        const float SmoothTurnSpeed = 90f;
+        public bool SmoothTurning { get; private set; }
         XRDirectInteractor leftInteractor, rightInteractor;
         XRGrabInteractable bowGrab;
         const float ReleaseGuard=.45f;
@@ -110,6 +115,9 @@ namespace BladeTrail
         int destination = -1, directPhysicsMask;
         bool turnLatched, aiming, ready;
         Vector3 previousView;
+        // The stick walks; held at its rim, in any direction, it builds up to a run.
+        const float WalkSpeed = 2.65f, RunSpeed = 7.2f;
+        float run;
         bool observedView;
         float allowedWarpUntil;
         Vector3 warpTarget;
@@ -121,6 +129,9 @@ namespace BladeTrail
         readonly List<Stall> stalls = new List<Stall>();
         int wareLayer;
         InputAction recall;
+        // When the right stick was pressed in, -1 when it is out; and whether this press is used up.
+        const float UltimateHold = .55f;
+        float stickDown = -1; bool stickSpent;
         public override void Offer(object key, Transform node, float length, float lift)
         {
             var stall = new Stall { key = key, node = node, length = length, lift = lift };
@@ -426,6 +437,13 @@ namespace BladeTrail
             turn.debounceTime = 0.22f;
             turn.leftHandTurnInput.inputSourceMode = XRInputValueReader.InputSourceMode.Unused;
             turn.rightHandTurnInput.inputSourceMode = XRInputValueReader.InputSourceMode.ManualValue;
+            smoothTurn = node.AddComponent<ContinuousTurnProvider>();
+            smoothTurn.mediator = mediator;
+            smoothTurn.turnSpeed = SmoothTurnSpeed;
+            smoothTurn.enableTurnAround = false;
+            smoothTurn.leftHandTurnInput.inputSourceMode = XRInputValueReader.InputSourceMode.Unused;
+            smoothTurn.rightHandTurnInput.inputSourceMode = XRInputValueReader.InputSourceMode.ManualValue;
+            smoothTurn.enabled = false;
             node.SetActive(true);
             origin.RequestedTrackingOriginMode = XROrigin.TrackingOriginMode.Floor;
 
@@ -495,6 +513,8 @@ namespace BladeTrail
             advance = Read("Next location", L + "secondaryButton", true);
             stickPress=Read("Third skill", R+"thumbstickClicked", true);
             recall=Read("Scroll of return", L+"thumbstickClicked", true);
+            // The left menu button opens the options panel (TrailOptions), where the turn is chosen. T is a shortcut.
+            turnMode = Read("Turn mode", "<Keyboard>/t", true);
             foreach(var stall in stalls)MakeWare(stall);
             stalls.Clear();
             leftTrigger=Read("Left auxiliary",L+"triggerPressed",true);
@@ -655,7 +675,8 @@ namespace BladeTrail
             return local.z < -0.06f && local.y > -0.32f && local.y < 0.32f && Mathf.Abs(local.x) < 0.45f;
         }
 
-        void Sling()
+        // `carried` is set out of camp, where the weapon rides on the body and a hand can take it or put it away.
+        void Sling(bool carried)
         {
             for (int i = 0; i < 2; i++)
             {
@@ -663,11 +684,17 @@ namespace BladeTrail
                 if (!hand) continue;
                 bool holds = Held && ReferenceEquals(gripOwner, hand);
                 bool free = !Held && !hand.hasSelection;
-                bool near = Host && Host.SelectedEquipment && (holds || free) && OverShoulder(hand.transform);
+                // With the bow in the other hand, the quiver is there instead, wherever the archer stands.
+                bool quiver = Reaching(hand, i) && OverShoulder(hand.transform);
+                // The swordsman's sword lives in the scabbard at the hip, not on the back.
+                bool near = quiver || (carried && Host && Host.SelectedEquipment && (holds || free) &&
+                    (SwordClass ? AtScabbard(hand, holds) : OverShoulder(hand.transform)));
                 // A tick as the hand comes where the weapon can be taken or put away.
                 if (near && !behind[i]) Buzz(i == 0, 0.12f, 0.03f);
                 behind[i] = near;
-                if (!near || !hand.selectInput.ReadWasPerformedThisFrame() || Time.unscaledTime - releasedAt < ReleaseGuard) continue;
+                if (!near || !hand.selectInput.ReadWasPerformedThisFrame()) continue;
+                if (quiver) { DrawArrow(i); return; }
+                if (Time.unscaledTime - releasedAt < ReleaseGuard) continue;
                 if (holds) ReturnRelic();
                 else
                 {
@@ -733,6 +760,8 @@ namespace BladeTrail
             if(Pulling && stringHand)PullPoint=stringHand.position;
             MeasureAim();
             turn.rightHandTurnInput.manualValue=Vector2.zero;
+            smoothTurn.rightHandTurnInput.manualValue=Vector2.zero;
+            if (turnMode.WasPressedThisFrame()) SetSmoothTurning(!SmoothTurning);
             if(RestartRequested()){Restart();return;}
             if (!Lab && ValleyWalk.Finished)
             {
@@ -741,12 +770,20 @@ namespace BladeTrail
                 return;
             }
             ConstrainRoomWalk();
-            if(!Lab && !InCamp(head.position))Sling();
+            Sling(!Lab && !InCamp(head.position));
+            NockStep();
             CastStep();
+            SwordStep();
             var r = rightStick.ReadValue<Vector2>();
             var l = Vector2.ClampMagnitude(leftStick.ReadValue<Vector2>(),1f);
             if (Mathf.Abs(r.x) < NeutralThreshold) turnLatched = false;
-            if (!turnLatched && Mathf.Abs(r.x) > StickThreshold)
+            if (SmoothTurning)
+            {
+                // Sideways only, so a push up or down for a skill does not also spin the view.
+                if (Mathf.Abs(r.x) > NeutralThreshold && Mathf.Abs(r.x) > Mathf.Abs(r.y))
+                    smoothTurn.rightHandTurnInput.manualValue = new Vector2(r.x, 0);
+            }
+            else if (!turnLatched && Mathf.Abs(r.x) > StickThreshold)
             {
                 turn.rightHandTurnInput.manualValue = new Vector2(Mathf.Sign(r.x), 0);
                 turnLatched = true;
@@ -757,7 +794,18 @@ namespace BladeTrail
                 skillLatched=true;
                 if(Held && CanRequestSkill && !waitForNeutral)SkillRequest=r.y>0?0:1;
             }
-            if(Held && CanRequestSkill && !waitForNeutral && stickPress.WasPressedThisFrame())SkillRequest=2;
+            // Pressed in and let go it is the third skill; held in, the ultimate.
+            if (stickPress.WasPressedThisFrame()) { stickDown = Time.time; stickSpent = false; }
+            if (stickDown >= 0)
+            {
+                bool canCast = Held && CanRequestSkill && !waitForNeutral;
+                if (!stickPress.IsPressed()) { if (!stickSpent && canCast) SkillRequest = 2; stickDown = -1; }
+                else if (!stickSpent && Time.time - stickDown >= UltimateHold)
+                {
+                    stickSpent = true;
+                    if (canCast) SkillRequest = 3;
+                }
+            }
             if(!Lab && !Rooted && recall.WasPressedThisFrame())RecallRequest=true;
             bool inCamp = InCamp(head.position);
             if (pointer && pointer.gameObject.activeSelf != inCamp)
@@ -791,10 +839,15 @@ namespace BladeTrail
                 f=f.sqrMagnitude>.001f?f.normalized:transform.forward;
                 Vector3 side=Vector3.Cross(Vector3.up,f);
                 float dt=Mathf.Min(Time.unscaledDeltaTime,.08f);
-                Vector3 delta=(side*l.x+f*l.y)*2.65f*Pace*dt*MovementMultiplier;
+                float tilt=Mathf.Min(l.magnitude,1f);
+                bool rim=tilt>.9f;
+                run=Mathf.MoveTowards(run,rim?1f:0f,dt*(rim?3f:6f));
+                float speed=Mathf.Lerp(WalkSpeed,RunSpeed,run)*Pace*MovementMultiplier*Mathf.Min(tilt/.9f,1f);
+                Vector3 delta=(side*l.x+f*l.y)/tilt*speed*dt;
                 Vector3 start=head.position;
                 transform.position+=MoveOnGround(start,delta)-start;
             }
+            else run=0;
             previousView=head.position;
             UpdateHip();
         }
@@ -835,6 +888,25 @@ namespace BladeTrail
             }
         }
 
+        /// <summary>Switches between XRI Snap Turn (30 degrees) and Continuous Turn.</summary>
+        // For the options panel.
+        public float SnapAngle { get { return turn ? turn.turnAmount : 30f; } set { if (turn) turn.turnAmount = value; } }
+        public float SmoothTurnRate { get { return smoothTurn ? smoothTurn.turnSpeed : SmoothTurnSpeed; } set { if (smoothTurn) smoothTurn.turnSpeed = value; } }
+        public bool TurnReady { get { return ready && turn && smoothTurn; } }
+
+        public void SetSmoothTurning(bool on)
+        {
+            if (!ready) return;
+            SmoothTurning = on;
+            turn.enabled = !on;
+            smoothTurn.enabled = on;
+            turnLatched = true;
+            // One pulse for snap, a longer one for smooth, so the change can be felt without looking.
+            Buzz(true, 0.5f, on ? 0.25f : 0.08f);
+            Buzz(false, 0.5f, on ? 0.25f : 0.08f);
+            Debug.Log(on ? "[TrailXR] Turn mode: Continuous Turn" : "[TrailXR] Turn mode: Snap Turn (30 degrees)");
+        }
+
         void OnDestroy()
         {
             Application.onBeforeRender -= SyncTrackingHeight;
@@ -843,6 +915,7 @@ namespace BladeTrail
             leftStick?.Dispose();
             campAim?.Dispose();
             dashButton?.Dispose();
+            turnMode?.Dispose();
             rightStick?.Dispose();
             advance?.Dispose();
             restart?.Dispose();

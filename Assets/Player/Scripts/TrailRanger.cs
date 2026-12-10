@@ -311,7 +311,125 @@ namespace BladeTrail
                 if (!palm[i]) continue;
                 sleeve[i] = Part(i == 0 ? "Sleeve L" : "Sleeve R", Sleeve());
             }
+            quiver = Part("Quiver", QuiverKit());
+            quiver.gameObject.SetActive(false);
             Pose();
+        }
+
+        // ---------------------------------------------------------------- quiver
+
+        // The archer's quiver hangs on the right of the back from the strap, its mouth behind the right
+        // shoulder, leaning out a little to that side. The bow lies flat on the back with its grip beside
+        // the spine, next to the quiver, and leans as far the other way with its string outward (SlungBow):
+        // from behind the two make a V and never touch. The bow's upper tip stands at the left shoulder and
+        // the fletchings over the right one, where the hand reaches for them; the lower limb swings left,
+        // away from the foot of the quiver.
+        public static readonly Vector3 QuiverFoot = new Vector3(.045f, -.72f, -.297f), QuiverMouth = new Vector3(.14f, -.17f, -.311f);
+        // Where the bow rides on the back, in the same space: the middle of its grip and its turn.
+        public static readonly Vector3 SlungBow = new Vector3(-.04f, -.45f, -.27f);
+        public static readonly Quaternion SlungBowTurn = Quaternion.Euler(0, 0, 8) * Quaternion.Euler(0, 90, 0);
+        const int Sheaf = 9;
+        Transform quiver;
+        readonly List<GameObject> sheaf = new List<GameObject>();
+
+        public bool Quiver { set { if (quiver) quiver.gameObject.SetActive(value); } }
+        // The mouth of the quiver in the world, and which way the arrows come out of it.
+        public Vector3 QuiverMouthWorld => transform.TransformPoint(QuiverMouth);
+        public Vector3 QuiverOut => transform.TransformDirection(QuiverMouth - QuiverFoot).normalized;
+
+        TrailKit QuiverKit()
+        {
+            var kit = new TrailKit(Count);
+            Vector3 foot = QuiverFoot, mouth = QuiverMouth, axis = (mouth - foot).normalized;
+            float length = (mouth - foot).magnitude;
+            Vector3 middle = (foot + mouth) * .5f;
+            // Across the back and out from it, square to the quiver.
+            Vector3 across = Vector3.Cross(Vector3.forward, axis).normalized, outward = Vector3.Cross(axis, across).normalized;
+            if (outward.z > 0) outward = -outward;
+            System.Func<float, float> width = t => Mathf.Lerp(.049f, .058f, t);
+            // The leather body, a stiff cap of darker hide at the foot, and a flared collar at the mouth
+            // with a rolled rim; inside it is dark.
+            kit.Tube(foot + axis * .02f, mouth - axis * .03f, width(.03f), width(.95f), 28, Jerkin);
+            kit.Tube(foot - axis * .012f, foot + axis * .045f, .046f, .052f, 28, Boot);
+            kit.Ring(foot + axis * .045f, axis, .0525f, .0032f, 30, Brass);
+            kit.Tube(mouth - axis * .045f, mouth, .059f, .065f, 28, Strap);
+            kit.Ring(mouth, axis, .065f, .0055f, 32, Strap);
+            kit.Tube(mouth - axis * .004f, mouth + axis * .0008f, .06f, .06f, 28, Dark);
+            kit.Ring(mouth - axis * .056f, axis, .0596f, .0034f, 30, Brass);
+            // Two loops of strap hold it, each with a brass stud on its outer face.
+            foreach (float t in new[] { .32f, .74f })
+            {
+                Vector3 at = foot + axis * (length * t);
+                float r = width(t) + .0045f;
+                var band = new[] { Loop(40, a => at + axis * .017f + (across * Mathf.Sin(a) + outward * Mathf.Cos(a)) * r),
+                                   Loop(40, a => at - axis * .017f + (across * Mathf.Sin(a) + outward * Mathf.Cos(a)) * r) };
+                kit.Grid(band, true, Strap, at, 6.25f, 1f / .034f);
+                kit.Ring(at + axis * .017f, axis, r, .0022f, 40, Strap);
+                kit.Ring(at - axis * .017f, axis, r, .0022f, 40, Strap);
+                Stud(kit, at + outward * (r + .001f), outward, .0068f);
+            }
+            // A seam down the outer face, and three brass studs set along it between the loops.
+            var seam = new List<Vector3>();
+            for (float s = .06f; s < length - .06f; s += .011f)
+            {
+                float t = s / length;
+                if (Mathf.Abs(t - .32f) < .05f || Mathf.Abs(t - .74f) < .05f) continue;
+                seam.Add(foot + axis * s + (outward * Mathf.Cos(.5f) + across * Mathf.Sin(.5f)) * (width(t) + .0008f));
+            }
+            Vector3 seamFace = outward * Mathf.Cos(.5f) + across * Mathf.Sin(.5f);
+            Stitch(kit, seam, i => seamFace);
+            foreach (float t in new[] { .45f, .53f, .61f })
+                Stud(kit, foot + axis * (length * t) + outward * width(t), outward, .0052f);
+            return kit;
+        }
+
+        // Copies of the arrow stand in the mouth of the quiver, nocks up and fletchings showing.
+        public void Stock(GameObject arrow)
+        {
+            if (!quiver || !arrow || sheaf.Count > 0) return;
+            Vector3 axis = (QuiverMouth - QuiverFoot).normalized;
+            Vector3 across = Vector3.Cross(Vector3.forward, axis).normalized, outward = Vector3.Cross(axis, across).normalized;
+            for (int i = 0; i < Sheaf; i++)
+            {
+                // Spread over the mouth, a little apart at the top as arrows fall in a quiver.
+                float a = i * 2.4f, r = Mathf.Sqrt((i + .5f) / Sheaf) * .035f;
+                Vector3 off = across * (Mathf.Cos(a) * r) + outward * (Mathf.Sin(a) * r);
+                float stick = .19f + .035f * ((i * 7) % 5) / 4f;
+                var copy = Instantiate(arrow, quiver, false);
+                copy.name = "Arrow " + (i + 1);
+                Vector3 down = -(axis + off * 1.4f).normalized;
+                copy.transform.localPosition = QuiverMouth + off - down * stick;
+                copy.transform.localRotation = Quaternion.LookRotation(down, outward) * Quaternion.Euler(0, 0, i * 47);
+                copy.transform.localScale = Vector3.one;
+                foreach (var r2 in copy.GetComponentsInChildren<Renderer>(true)) r2.shadowCastingMode = ShadowCastingMode.Off;
+                copy.SetActive(true);
+                sheaf.Add(copy);
+            }
+        }
+
+        // The fingers take the arrow nearest them: it moves to the end of those that show, so that it is
+        // the one that goes when one fewer shows. Returns where its nock stands.
+        public Vector3 Take(Vector3 near)
+        {
+            int shown = 0;
+            while (shown < sheaf.Count && sheaf[shown].activeSelf) shown++;
+            if (shown == 0) return near;
+            int best = 0; float least = float.MaxValue;
+            for (int i = 0; i < shown; i++)
+            {
+                float d = (sheaf[i].transform.position - near).sqrMagnitude;
+                if (d < least) { least = d; best = i; }
+            }
+            var taken = sheaf[best]; sheaf[best] = sheaf[shown - 1]; sheaf[shown - 1] = taken;
+            return taken.transform.position;
+        }
+
+        // As many arrows show as are left in the quiver, up to a sheaf. While one is still being drawn
+        // out of the mouth its place stays empty, even when there are more behind it.
+        public void ShowArrows(int count, bool drawing = false)
+        {
+            if (drawing) count = Mathf.Min(count, sheaf.Count - 1);
+            for (int i = 0; i < sheaf.Count; i++) if (sheaf[i].activeSelf != i < count) sheaf[i].SetActive(i < count);
         }
 
         // ---------------------------------------------------------------- torso
@@ -418,6 +536,20 @@ namespace BladeTrail
                 Buckle(kit, mid[Links / 2] + face * .004f, run, Vector3.Cross(face, run).normalized, face, .03f, .033f, .0052f);
                 foreach (float t in new[] { .64f, .7f, .76f, .82f, .88f })
                     Eyelet(kit, Skin(turn(t), rise(t), .0118f), Out(turn(t), rise(t)), .0048f);
+            }
+            // And on round the back, from the left hip up under the quiver to the right shoulder.
+            {
+                const int Back = 72;
+                var high = new Vector3[Back + 1]; var low = new Vector3[Back + 1];
+                System.Func<float, float> round = t => Mathf.Lerp(-1.36f, .74f - Mathf.PI * 2, t), climb = t => Mathf.Lerp(BeltTop, -.17f, t);
+                for (int i = 0; i <= Back; i++)
+                {
+                    float t = i / (float)Back;
+                    high[i] = Skin(round(t), climb(t) + .023f, .0112f); low[i] = Skin(round(t), climb(t) - .023f, .0112f);
+                }
+                kit.Grid(new[] { high, low }, false, Strap, core, 6.25f, 1f / .046f);
+                kit.Path(high, false, .0027f, 6, Strap);
+                kit.Path(low, false, .0027f, 6, Strap);
             }
 
             // The belt.
@@ -756,8 +888,8 @@ namespace BladeTrail
             {
                 Vector3 velocity = (spot - last) / dt;
                 float speed = velocity.magnitude;
-                // A jump across the map is not a stride.
-                if (speed > 9f) speed = 0;
+                // A jump across the map is far faster than a run: an archer with the haste elixir runs at 11 m/s.
+                if (speed > 16f) speed = 0;
                 pace = Mathf.MoveTowards(pace, Mathf.Clamp01(speed / 2.2f), dt * 4f);
                 if (speed > .2f) heading = Vector3.Lerp(heading, velocity / speed, Mathf.Clamp01(dt * 10f)).normalized;
                 stride += speed * dt / (.8f * scale) * Mathf.PI;

@@ -69,7 +69,8 @@ namespace BladeTrail
             }
             if(k.tabKey.wasPressedThisFrame){yaw=pitch=0;}
             transform.rotation=Quaternion.Euler(0,yaw,0);
-            eye.transform.localRotation=Quaternion.Euler(pitch,0,0)*CastView();
+            viewTurn=CastView();
+            eye.transform.localRotation=Quaternion.Euler(pitch,0,0)*viewTurn;
             if(Application.isFocused)
             {
                 Vector3 dir=transform.forward*((k.wKey.isPressed?1:0)-(k.sKey.isPressed?1:0))+
@@ -102,6 +103,10 @@ namespace BladeTrail
                 }
                 else if(Held && LeftHeld==useLeft)ReturnRelic();
             }
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+            // Key 7 turns the developer's run on or off while no equipment is in the hand.
+            if(!Held && (k.digit7Key.wasPressedThisFrame || k.numpad7Key.wasPressedThisFrame))DeveloperRequest=true;
+#endif
             if(!Rooted && k.tKey.wasPressedThisFrame && destination>=0 && Held && (destination!=2 || ValleyWalk.DoorOpen))
             {
                 Transform t=targets[destination];
@@ -128,6 +133,7 @@ namespace BladeTrail
                 if(k.digit1Key.wasPressedThisFrame || k.numpad1Key.wasPressedThisFrame)request=0;
                 else if(k.digit2Key.wasPressedThisFrame || k.numpad2Key.wasPressedThisFrame)request=1;
                 else if(k.digit3Key.wasPressedThisFrame || k.numpad3Key.wasPressedThisFrame)request=2;
+                else if(k.digit4Key.wasPressedThisFrame || k.numpad4Key.wasPressedThisFrame)request=3;
                 if(request>=0)
                 {
                     if(!Held && !InCamp(eye.transform.position) && TryEquip(Host.SelectedEquipment,this,Host.Selected==JobId.Archer)!=0)

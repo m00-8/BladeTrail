@@ -11,7 +11,12 @@ namespace BladeTrail
         Material stripe;
         readonly List<Material> owned=new List<Material>();
         Dictionary<string,AudioClip> audioBank=new Dictionary<string,AudioClip>();
-        AudioSource ear, spatial;float burstTime=-1;
+        AudioSource ear;float burstTime=-1;
+        // Several voices, so overlapping sounds each keep their own place instead of jumping to the newest one.
+        readonly AudioSource[] voices=new AudioSource[12];int nextVoice;
+        // A looping piece of music (the guardian's hall) that fades in and out, with the ambience let down under it.
+        AudioSource music,ambient;float musicGoal,musicFade=1;
+        const float AmbientVolume=.62f;
         Mesh gem;
         public void Build(Camera view)
         {
@@ -50,10 +55,15 @@ namespace BladeTrail
             HideAll();
             foreach(var c in Resources.LoadAll<AudioClip>("TrailSounds")) audioBank[c.name]=c;
             ear=view.gameObject.AddComponent<AudioSource>();ear.playOnAwake=false;
-            spatial=Root("Spatial audio",transform).gameObject.AddComponent<AudioSource>();spatial.playOnAwake=false;spatial.spatialBlend=.82f;
-            spatial.rolloffMode=AudioRolloffMode.Linear;spatial.minDistance=1.4f;spatial.maxDistance=13;
+            var voiceRoot=Root("Spatial audio",transform);
+            for(int i=0;i<voices.Length;i++){
+                var v=Root("Voice "+i,voiceRoot).gameObject.AddComponent<AudioSource>();
+                v.playOnAwake=false;v.spatialBlend=.82f;v.dopplerLevel=0;
+                v.rolloffMode=AudioRolloffMode.Linear;v.minDistance=1.4f;v.maxDistance=13;
+                voices[i]=v;
+            }
             if(audioBank.TryGetValue("Ambient",out var ambience)){
-                var a=view.gameObject.AddComponent<AudioSource>();a.clip=ambience;a.loop=true;a.volume=.62f;a.Play();
+                var a=view.gameObject.AddComponent<AudioSource>();a.clip=ambience;a.loop=true;a.volume=AmbientVolume;a.Play();ambient=a;
             }
         }
         Material Mat(Color c,bool solid=false)
@@ -64,12 +74,40 @@ namespace BladeTrail
         }
         public void Sound(string key, float volume=.72f)
         { if(audioBank.TryGetValue(key,out var clip))ear.PlayOneShot(clip,volume); }
-        public void At(string key, Vector3 location)
+        public void At(string key, Vector3 location){At(key,location,.92f,13,1);}
+        // A placed sound with its own loudness, carrying distance and pitch. Big blasts reach far; small ones stay close.
+        public void At(string key, Vector3 location, float volume, float reach, float pitch=1)
         {
-            if(audioBank.TryGetValue(key,out var clip))
-            {
-                spatial.transform.position=location;spatial.PlayOneShot(clip,.92f);
-            }
+            if(!audioBank.TryGetValue(key,out var clip))return;
+            var v=Voice();
+            v.transform.position=location;
+            v.clip=clip;v.volume=Mathf.Clamp01(volume);v.pitch=pitch;
+            v.maxDistance=Mathf.Max(reach,2);v.minDistance=Mathf.Clamp(reach*.11f,1.4f,v.maxDistance*.5f);
+            // Far reaching blasts are a little less directional, so they still fill the ears from across the field.
+            v.spatialBlend=reach>20?.7f:.82f;
+            v.Play();
+        }
+        // Brings a looping piece up to `volume` over `fade` seconds, or with 0 lets it die away.
+        public void Music(string key, float volume, float fade)
+        {
+            musicGoal=Mathf.Clamp01(volume);musicFade=Mathf.Max(.01f,fade);
+            if(musicGoal<=0 || !audioBank.TryGetValue(key,out var clip))return;
+            if(!music){music=ear.gameObject.AddComponent<AudioSource>();music.playOnAwake=false;music.loop=true;music.spatialBlend=0;music.volume=0;}
+            if(music.clip!=clip){music.clip=clip;music.volume=0;}
+            if(!music.isPlaying)music.Play();
+        }
+        void Fade()
+        {
+            if(!music)return;
+            music.volume=Mathf.MoveTowards(music.volume,musicGoal,Time.unscaledDeltaTime/musicFade);
+            if(musicGoal<=0 && music.volume<=0 && music.isPlaying)music.Stop();
+            if(ambient)ambient.volume=AmbientVolume*(1-.5f*Mathf.Clamp01(music.volume*2));
+        }
+        // A free voice, or else the one that has been sounding longest.
+        AudioSource Voice()
+        {
+            for(int i=0;i<voices.Length;i++){var v=voices[(nextVoice+i)%voices.Length];if(!v.isPlaying){nextVoice=(nextVoice+i+1)%voices.Length;return v;}}
+            var oldest=voices[nextVoice];nextVoice=(nextVoice+1)%voices.Length;return oldest;
         }
         public static Transform Root(string name,Transform parent)
         {var t=new GameObject(name).transform;t.SetParent(parent,false);return t;}
@@ -123,6 +161,7 @@ namespace BladeTrail
         {Burst.position=where;Burst.gameObject.SetActive(true);burstTime=Time.unscaledTime;}
         void Update()
         {
+            Fade();
             if(!Burst||!Burst.gameObject.activeSelf)return;
             float p=(Time.unscaledTime-burstTime)/.42f;if(p>1){Burst.gameObject.SetActive(false);return;}
             for(int i=0;i<flakes.Length;i++){
@@ -133,6 +172,7 @@ namespace BladeTrail
                 flakes[i].localScale=new Vector3(.029f,.14f,.032f)*(1-p);
             }
         }
-        void OnDestroy(){foreach(var m in owned)if(m)Destroy(m);if(gem)Destroy(gem);if(redVial)Destroy(redVial);}
+        // The red vial is an asset loaded from Resources, not something made here, so it is left alone.
+        void OnDestroy(){foreach(var m in owned)if(m)Destroy(m);if(gem)Destroy(gem);}
     }
 }

@@ -1,0 +1,55 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!21 &2100000
+Material:
+  serializedVersion: 8
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_Name: M_HandAuraMask
+  m_Shader: {fileID: 4800000, guid: e7f235fac05ee3d4d83cf82558a578e5, type: 3}
+  m_Parent: {fileID: 0}
+  m_ModifiedSerializedProperties: 0
+  m_ValidKeywords: []
+  m_InvalidKeywords: []
+  m_LightmapFlags: 4
+  m_EnableInstancingVariants: 0
+  m_DoubleSidedGI: 0
+  m_CustomRenderQueue: 3900
+  stringTagMap: {}
+  disabledShaderPasses: []
+  m_LockedProperties: 
+  m_SavedProperties:
+    serializedVersion: 3
+    m_TexEnvs: []
+    m_Ints: []
+    m_Floats:
+    - _Amount: 1
+    - _AuroraFloor: 0.2
+    - _AuroraMix: 0.6
+    - _AuroraPeak: 1.5
+    - _AuroraScale: 40
+    - _AuroraSpeed: 0.5
+    - _BodyFill: 0.15
+    - _DawnEdge: 1.05
+    - _DawnPatch: 2.2
+    - _Flare: 0
+    - _HueScale: 32
+    - _HueSpread: 0.1
+    - _MaskInner: 2
+    - _MaskOuter: 2.5
+    - _RidgeAmt: 0.5
+    - _RimPower: 3
+    - _RimStart: 0.72
+    - _RimStrength: 1.1
+    - _UseSmoothNormal: 0
+    m_Colors:
+    - _Col0: {r: 1, g: 0.92, b: 0.59, a: 1}
+    - _Col1: {r: 1, g: 0.84, b: 0.18, a: 1}
+    - _Col2: {r: 0.35, g: 0.9, b: 1, a: 1}
+    - _Col3: {r: 0.65, g: 0.45, b: 1, a: 1}
+    - _MaskCenter: {r: 0, g: 0, b: 0, a: 0}
+    - _NearFade: {r: 0.05, g: 0.12, b: 0, a: 0}
+  m_BuildTextureStacks: []
+  m_AllowLocking: 1

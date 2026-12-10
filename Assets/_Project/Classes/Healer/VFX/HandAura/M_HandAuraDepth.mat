@@ -1,0 +1,103 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!21 &2100000
+Material:
+  serializedVersion: 8
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_Name: M_HandAuraDepth
+  m_Shader: {fileID: 4800000, guid: 4c1e9e7d0ba8a64489ebb6ad6508b5b2, type: 3}
+  m_Parent: {fileID: 0}
+  m_ModifiedSerializedProperties: 0
+  m_ValidKeywords: []
+  m_InvalidKeywords: []
+  m_LightmapFlags: 4
+  m_EnableInstancingVariants: 0
+  m_DoubleSidedGI: 0
+  m_CustomRenderQueue: 3903
+  stringTagMap: {}
+  disabledShaderPasses: []
+  m_LockedProperties: 
+  m_SavedProperties:
+    serializedVersion: 3
+    m_TexEnvs: []
+    m_Ints: []
+    m_Floats:
+    - _Amount: 1
+    - _AuroraFloor: 0.1
+    - _AuroraMix: 0.6
+    - _AuroraPeak: 1.5
+    - _AuroraScale: 40
+    - _AuroraSpeed: 0.5
+    - _BandIn: 0.5
+    - _BandSoft: 0.12
+    - _BlendOp: 0
+    - _ColClamp: 4
+    - _ColorMask: 0
+    - _Concentrate: 0
+    - _Coverage: 0.75
+    - _CutMin: 0.55
+    - _DawnEdge: 1.05
+    - _DawnPatch: 2.2
+    - _DepthCut: 0.06
+    - _DstBlend: 10
+    - _EdgeNoise: 0.6
+    - _Flare: 0
+    - _FlowScale: 18
+    - _FlowSpeed: 0.55
+    - _FlowStrength: 0
+    - _FlowStretch: 1.4
+    - _GlowGain: 1
+    - _GrainAmt: 0
+    - _GrainScale: 500
+    - _GrainSoft: 0.05
+    - _GrainSolid: 2
+    - _GrainSpeed: 0.8
+    - _HueScale: 32
+    - _HueSpread: 0.1
+    - _Intensity: 1.2
+    - _MaskInner: 0.16
+    - _MaskOuter: 0.3
+    - _NoiseScale: 70
+    - _PassMode: 0
+    - _RampStart: 0.15
+    - _RidgeAmt: 0.5
+    - _SignedFacing: 1
+    - _SparkAmt: 0
+    - _SparkScale: 200
+    - _SparkSoft: 0.12
+    - _SparkSpeed: 0.3
+    - _Speed: 2.2
+    - _SrcBlend: 1
+    - _StencilComp: 8
+    - _Strand: 0
+    - _StrandLean: 0
+    - _StrandLen: 12
+    - _StrandRoot: 0.03
+    - _StrandScale: 45
+    - _StrandSpeed: 0.35
+    - _ThickMul: 1
+    - _Thickness: 0.005
+    - _TintFloor: 0.85
+    - _TintGain: 1
+    - _UseSmoothNormal: 0
+    - _VeilBlend: 0
+    - _ViewPattern: 0
+    - _Waver: 0.003
+    - _WaverScale: 14
+    - _WaverSpeed: 0.65
+    - _ZWrite: 1
+    m_Colors:
+    - _AuraCore1: {r: 0, g: 0, b: 0, a: 0}
+    - _Col0: {r: 1, g: 0.92, b: 0.59, a: 1}
+    - _Col1: {r: 1, g: 0.84, b: 0.18, a: 1}
+    - _Col2: {r: 0.35, g: 0.9, b: 1, a: 1}
+    - _Col3: {r: 0.65, g: 0.45, b: 1, a: 1}
+    - _ColorCore: {r: 1, g: 0.74, b: 0.3, a: 1}
+    - _ColorEdge: {r: 1, g: 0.45, b: 0.08, a: 1}
+    - _MaskCenter: {r: 0, g: 0, b: 0, a: 0}
+    - _NearFade: {r: 0.06, g: 0.12, b: 0, a: 0}
+  m_BuildTextureStacks: []
+  m_AllowLocking: 1

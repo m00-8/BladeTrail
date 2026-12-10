@@ -1,0 +1,60 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!21 &2100000
+Material:
+  serializedVersion: 8
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_Name: M_HealerPendant
+  m_Shader: {fileID: 4800000, guid: e9c060c1e5348b94597671f1da82c8e9, type: 3}
+  m_Parent: {fileID: 0}
+  m_ModifiedSerializedProperties: 0
+  m_ValidKeywords: []
+  m_InvalidKeywords: []
+  m_LightmapFlags: 4
+  m_EnableInstancingVariants: 0
+  m_DoubleSidedGI: 0
+  m_CustomRenderQueue: -1
+  stringTagMap: {}
+  disabledShaderPasses: []
+  m_LockedProperties: 
+  m_SavedProperties:
+    serializedVersion: 3
+    m_TexEnvs:
+    - _BumpMap:
+        m_Texture: {fileID: 2800000, guid: cc15015433d70c94a85edff803fdc88e, type: 3}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    - _MaskTex:
+        m_Texture: {fileID: 2800000, guid: 2cf62d92ee89ff54a936b977b8560254, type: 3}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    m_Ints: []
+    m_Floats:
+    - _AmbientLift: 0.03
+    - _BumpScale: 1
+    - _Dirt: 0.22
+    - _EnvStrength: 1
+    - _Glow: 0
+    - _GrainAmt: 0.5
+    - _MetalHi: 0.9
+    - _MetalLo: 0.4
+    - _PatinaHi: 3.4
+    - _PatinaLo: 0.6
+    - _PitFreq: 6000
+    - _PitNormal: 0.35
+    - _PolishMetal: 0.3
+    - _PolishSmooth: 0.2
+    - _SmoothHi: 0.55
+    - _SmoothLo: 0.25
+    - _WearBoost: 0.6
+    m_Colors:
+    - _EnvBottom: {r: 0.1, g: 0.1, b: 0.11, a: 1}
+    - _EnvTop: {r: 0.82, g: 0.84, b: 0.88, a: 1}
+    - _GlowColor: {r: 1, g: 0.78, b: 0.3, a: 1}
+    - _MetalColor: {r: 0.86, g: 0.86, b: 0.88, a: 1}
+    - _PatinaColor: {r: 0.13, g: 0.137, b: 0.152, a: 1}
+  m_BuildTextureStacks: []
+  m_AllowLocking: 1

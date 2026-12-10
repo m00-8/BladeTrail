@@ -1,0 +1,59 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!21 &2100000
+Material:
+  serializedVersion: 8
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_Name: M_HealerPendantRays
+  m_Shader: {fileID: 4800000, guid: 9f9b71f951253264aa2deeb31a3ebcc3, type: 3}
+  m_Parent: {fileID: 0}
+  m_ModifiedSerializedProperties: 0
+  m_ValidKeywords: []
+  m_InvalidKeywords: []
+  m_LightmapFlags: 4
+  m_EnableInstancingVariants: 0
+  m_DoubleSidedGI: 0
+  m_CustomRenderQueue: -1
+  stringTagMap: {}
+  disabledShaderPasses: []
+  m_LockedProperties: 
+  m_SavedProperties:
+    serializedVersion: 3
+    m_TexEnvs: []
+    m_Ints: []
+    m_Floats:
+    - _Aspect: 1.12
+    - _Cover: 1
+    - _Fade: 1
+    - _Gain: 1
+    - _Grow: 1
+    - _Intensity: 1
+    - _LeakBeamA: 0
+    - _LeakCore: 0
+    - _LeakCoreR: 0.015
+    - _RingAlpha: 0
+    - _RingGuide: 0.35
+    - _RingR: 0.056
+    - _RingWidth: 0.0012
+    - _ShortGain: 0.75
+    - _Strength: 2
+    - _WrapCY: -0.0055
+    - _WrapFade: 0.85
+    - _WrapOn: 0
+    m_Colors:
+    - _LeakBeam: {r: 0.004, g: 0.12, b: 0.1, a: 1.2}
+    - _LeakColor: {r: 1, g: 0.88, b: 0.4, a: 1}
+    - _LeakEdgeColor: {r: 1, g: 0.78, b: 0.15, a: 1}
+    - _LongRays: {r: 16, g: 0.64, b: 0.86, a: 0.013}
+    - _NearFade: {r: 0.04, g: 0.1, b: 0, a: 0}
+    - _RayColor: {r: 1, g: 0.82, b: 0.12, a: 1}
+    - _RingColor: {r: 1, g: 0.96, b: 0.8, a: 1}
+    - _Root: {r: 0.3, g: 0.46, b: 0, a: 0}
+    - _RootColor: {r: 1, g: 0.9, b: 0.3, a: 1}
+    - _ShortRays: {r: 40, g: 0.46, b: 0.66, a: 0.009}
+    - _WhiteColor: {r: 1, g: 1, b: 1, a: 1}
+  m_BuildTextureStacks: []
+  m_AllowLocking: 1

@@ -25,6 +25,7 @@ namespace BladeTrail
         RigDriver rig; TrailDesktop desk; TrailHud hud; TrailEffects fx;
         JobHost jobs;
         IgrisCourt igrisCourt;
+        ThroneEncounter throne;
         GuardianTarget guardian;
         SwordsmanModule swordsman => jobs ? jobs.Active as SwordsmanModule : null;
         bool guarded => jobs && jobs.Active is IJobDefense defense && defense.Guarding && game.HasImpact;
@@ -32,9 +33,9 @@ namespace BladeTrail
         float lastStrike => swordsman?swordsman.LastStrike:-9;
         bool BossInReach => game.Area==Zone.Guardian && Nave>=87 && (Feet-idleBoss).sqrMagnitude<=26;
         readonly WarriorRun game=new WarriorRun();
-        bool resultCleaned,vr,potionInHand,gripL,gripR,restarting,animationSignal;
+        bool resultCleaned,vr,potionInHand,gripL,gripR,restarting;
         float recentDash=-9,drinkAt,slowEnd,startedAt,notifyUntil;
-        float baseline=1.62f,clockHold;
+        float baseline=1.62f;
         int lastStop=-2; string message=""; Vector3 idleBoss,previousHead,lockedPosition,laneForward;
         int fieldNoticeFrame=-1;
         static readonly Vector3 Meadow=HuntMap.Door(HuntMap.ToMeadow,HuntMap.Meadow), Threshold=HuntMap.Hall(0,0,82);
@@ -82,11 +83,14 @@ namespace BladeTrail
             scout=TrailArt.Create("Adventurer",stage);
             if(scout)scout.transform.SetPositionAndRotation(new Vector3(-1.26f,0,2.7f),Quaternion.Euler(0,149,0));
             oldBoss=GameObject.Find("Guardian of the pass");
-            boss=TrailArt.Create("Gatekeeper",stage);
-            if(!boss)boss=oldBoss;else if(oldBoss)oldBoss.SetActive(false);
-            idleBoss=HuntMap.Hall(0,.04f,104);
-            boss.transform.SetPositionAndRotation(idleBoss,Quaternion.identity);
-            boss.SetActive(false);
+            throne=stage.gameObject.AddComponent<ThroneEncounter>();
+            throne.Build(game,igrisCourt,head,leftGate,rightGate);
+            guardian=throne.King;boss=guardian.gameObject;
+            if(oldBoss)oldBoss.SetActive(false);
+            idleBoss=throne.KingPosition;
+            ValleyWalk.CourtActors=throne.Guards;
+            throne.PlayerHit=CourtHit;throne.Announce=Note;
+            throne.Evading=()=>Now-recentDash<(Archer?.60f:.42f) || hopLeft>0;
             relic=sword?sword.gameObject:null;
             if(sword)sword.RegisterRack();
             PrepareArchery();
@@ -110,7 +114,6 @@ namespace BladeTrail
             if(vr)rig.Ranger=ranger;
             rig.OnDash=Dash;rig.OnRestart=Restart;
             jobs=GetComponent<JobHost>();
-            guardian=boss.AddComponent<GuardianTarget>();guardian.Bind(game);
             var services=new JobContext {
                 Mode=()=>field.repeatTest?JobMode.Repeat:JobMode.Story,
                 ConcealmentChanged=SetConcealed,
@@ -123,7 +126,7 @@ namespace BladeTrail
                 Effect=(key,point)=>{fx.Spark(point);fx.At(key,point);hud.Flash(false);}
             };
             jobs.Initialize(game,rig,services,()=>RigDriver.InCamp(Feet) && (game.Area==Zone.Camp || game.InField),
-                t=>!game.Finished && (ReferenceEquals(t,guardian) ? game.Area==Zone.Guardian : game.InField && t is FieldSlime v && OwnsFoe(v)));
+                t=>!game.Finished && (t is GuardianTarget knight ? throne.Owns(knight) : game.InField && t is FieldSlime v && OwnsFoe(v)));
             jobs.Equipped+=EquipmentOn; jobs.Released+=EquipmentOff;
             field.PopulationReset+=InvalidateFieldActions;
             jobs.Combat.ScaleDirect=game.Forged;
@@ -137,7 +140,7 @@ namespace BladeTrail
             if(desk) tools=gameObject.AddComponent<DevelopmentPanel>();
             if(tools)tools.Setup(game,field,rig,potion,hud,eye);
 #endif
-            TrailArt.Impact+=OnAnimation;
+
             startedAt=Now;previousHead=head.position;
             UpdateHud();
         }
@@ -160,7 +163,7 @@ namespace BladeTrail
             ShutdownHunt();
             if(field)field.PopulationReset-=InvalidateFieldActions;
             if(jobs){jobs.Equipped-=EquipmentOn;jobs.Released-=EquipmentOff;jobs.Shutdown();}
-            TrailArt.Impact-=OnAnimation;
+
             if(field){field.PlayerHit-=OnSlimeHit;field.StageChanged-=OnFieldStage;field.SlimeKilled-=game.CountSlimeDeath;}
             if(slowEnd>0)Time.timeScale=1f;
         }
@@ -176,7 +179,6 @@ namespace BladeTrail
             game.SetConcealed(value);
             if(field)field.SetPlayerHidden(value);
             SetHuntConcealed(value);
-            animationSignal=false;
             if(value && game.Area==Zone.Guardian)
             {
                 TrailArt.Play(boss,"Idle");
@@ -225,7 +227,7 @@ namespace BladeTrail
             if(!game.Travel(next,field.repeatTest))return;
             rig.SetDestination(-1);lastStop=-1;
             baseline=Mathf.Clamp(Height,.75f,2.35f);
-            rig.CancelInput();animationSignal=false;
+            rig.CancelInput();
             if(next==0)
             {
                 field.Begin(head);
@@ -234,30 +236,34 @@ namespace BladeTrail
             }
             else if(next==1)
             {
-                boss.SetActive(true);TrailArt.Play(boss,"Idle");
+
                 fx.At("Open",Threshold+Vector3.up*2);
                 if(vr)Note("봉인 해제  ·  성문이 열립니다",2.2f);
             }
             else
             {
                 fx.Sound("Teleport");
-                if(vr)Note("별의 전당  ·  수문장이 깨어납니다",1.7f);
+                if(vr)Note("왕좌실  ·  근위병이 길을 막습니다",1.7f);
             }
         }
-        void Pursuit()
+        void CourtHit(int power,GuardianTarget source,bool parryable)
         {
-            // The guardian never leaves the nave. It approaches between animation cycles, but not while
-            // it is still sliding from a throw.
-            if(game.Concealed || game.Area!=Zone.Guardian || Nave<87 || game.Attack!=Pattern.None || Now<bossShovedUntil)return;
-            var stop=Feet-idleBoss;stop.y=0;
-            if(stop.sqrMagnitude>10.24f)
-            {
-                Vector3 desired=Feet-stop.normalized*3.2f;
-                desired.x=Mathf.Clamp(desired.x,-11.5f,11.5f);
-                desired.z=HuntMap.HallTurn-Mathf.Clamp(HuntMap.Nave(desired),90f,113f);
-                desired.y=.04f;
-                idleBoss=Vector3.MoveTowards(idleBoss,desired,Time.deltaTime*3.35f);
+            if(game.Finished || game.Concealed)return;
+            var incoming=Vector3.ProjectOnPlane(source.transform.position-head.position,Vector3.up);
+            var defense=jobs.Active as IJobDefense;
+            bool deflect=parryable && defense?.Guarding==true && incoming.sqrMagnitude<=26 &&
+                (incoming.sqrMagnitude<.28f || Vector3.Dot(incoming.normalized,Facing*Vector3.forward)>.24f);
+            var result=game.CourtImpact(power,deflect,defense?.Perfect==true);
+            (jobs.Active as IJobImpactListener)?.OnPlayerImpact(result,game.Hp);
+            if(result==Result.Perfect || result==Result.Parry){
+                bool best=result==Result.Perfect;
+                fx.Sound(best?"Perfect":"Guard");fx.Spark(head.position+Facing*new Vector3(0,-.06f,.87f));
+                rig.Buzz(rig.LeftHeld,.8f,.14f);Note(best?"완벽 패링":"패링 성공",.75f);
+                if(shieldGuard){rig.Buzz(ShieldLeft,1f,.18f);OpenCounter();throne.Deflect(source,incoming.normalized*4f);Dazed(source.transform,2.2f,3.1f,.55f);}
+                if(best){Time.timeScale=.36f;slowEnd=Now+.42f;}return;
             }
+            if(result==Result.None)return;
+            fx.Sound(result==Result.Death?"Lose":"Hurt");rig.Buzz(rig.LeftHeld,.32f,.09f);
         }
         // All pending actions share the same cancellation boundary as JobHost.
         void ClearWeaponInput()
@@ -272,22 +278,22 @@ namespace BladeTrail
         ICombatTarget AimTarget(float reach)
         {
             if(game.InField)return Aim(Feet,Facing*Vector3.forward,reach);
-            if(game.Area!=Zone.Guardian || Nave<87 || !Looking)return null;
-            // The sword prototype used a separate 5.1 m guardian engagement radius.
-            float range=swordsman?Mathf.Sqrt(26f):reach;
-            return (Feet-idleBoss).sqrMagnitude<=range*range?guardian:null;
+            if(game.Area!=Zone.Guardian || Nave<87)return null;
+            return throne.Aim(Feet,Facing*Vector3.forward,swordsman?Mathf.Sqrt(26f):reach);
         }
         void CollectEnemies(System.Collections.Generic.List<ICombatTarget> targets)
         {
             if(game.InField){foreach(var foe in foes)if(foe && foe.Alive)targets.Add(foe);}
-            else if(game.Area==Zone.Guardian && guardian!=null && guardian.Health>0)targets.Add(guardian);
+            else if(game.Area==Zone.Guardian)throne.Collect(targets);
         }
         void CollectFrontTargets(float reach,System.Collections.Generic.List<ICombatTarget> targets)
         {
             if(!game.InField)
             {
-                var target=AimTarget(reach);
-                if(target!=null)targets.Add(target);
+                if(game.Area!=Zone.Guardian)return;
+                int first=targets.Count;throne.Collect(targets);
+                for(int i=targets.Count-1;i>=first;i--){var d=targets[i].Location.position-Feet;d.y=0;
+                    if(d.sqrMagnitude>(reach+.45f)*(reach+.45f) || (d.sqrMagnitude>.25f && Vector3.Dot(Facing*Vector3.forward,d.normalized)<.5f))targets.RemoveAt(i);}
                 return;
             }
             Vector3 forward=Facing*Vector3.forward;
@@ -420,23 +426,25 @@ namespace BladeTrail
                 previousHead=head.position;
                 Hands();ShieldStep();
                 if(!capture)Trade();else Elixirs();
-                Arrival();Pursuit();Hunt();KeysStep();
+                Arrival();Hunt();KeysStep();
+                throne.Step(Time.deltaTime,Feet);idleBoss=throne.KingPosition;
                 float sight=Archer?bowSight:jobs.Active is RogueModule rogue?rogue.reach:swordReach;
                 targetSlime=game.InField ? Aim(Feet,Facing*Vector3.forward,sight) : null;
                 if(!capture)SwordsmanSenses();
                 if(!capture)jobs.Tick(JobFrame.Sample(rig,head,left,right));
-                if(game.Area==Zone.Guardian && (BossInReach || Archer && Nave>=87 || game.Attack!=Pattern.None)) Battle();
+
                 if(!game.Finished && !capture && Archer)Archery();
                 QuiverStep();
                 if(!game.Finished && !capture)Skills();
                 if(game.InField || game.Area==Zone.Camp) ValleyWalk.SetEncounter(0,0,0);
-                else if(game.Area==Zone.Guardian)
-                    ValleyWalk.SetEncounter(idleBoss.x,idleBoss.z,.92f);
+                else if(guardian.Vulnerable)
+                    ValleyWalk.SetEncounter(idleBoss.x,idleBoss.z,.86f);
                 else ValleyWalk.SetEncounter(0,0,0);
-                DrawActors();DrawGuide();
+                DrawGuide();
             }
             if(game.Finished)
             {
+                throne.Step(0,Feet);
                 if(field.Running)field.End();
                 EndHunt();
                 ValleyWalk.Finished=true;
@@ -455,66 +463,7 @@ namespace BladeTrail
             }
             UpdateHud();
         }
-        void OnAnimation(string key)
-        {
-            if(game.Concealed || !game.HasImpact || game.Area!=Zone.Guardian || key!=Motions[(int)game.Attack])return;
-            // A delayed animation event from the first strike must never resolve the second one.
-            if(game.Clock>=Due()-.12f) animationSignal=true;
-        }
-        float Due()=>game.Attack==Pattern.Leap?1.06f:game.Duration*TrailArt.ImpactAt(Motions[(int)game.Attack],game.Strikes);
-        void Battle()
-        {
-            var before=game.Attack;
-            game.Tick(Mathf.Min(.09f,Time.deltaTime));
-            if(before!=game.Attack)
-            {
-                animationSignal=false;swordsman?.ResetTrace();
-                if(game.Attack!=Pattern.None)
-                {
-                    lockedPosition=Feet;
-                    laneForward=Vector3.ProjectOnPlane(lockedPosition-idleBoss,Vector3.up).normalized;
-                    if(laneForward.sqrMagnitude<.01f)laneForward=Vector3.back;
-                    if(!game.InField){TrailArt.Play(boss,Motions[(int)game.Attack],game.Duration);fx.At("Warning",idleBoss);}
-                    else fx.At("Jump",Meadow+Vector3.up*.6f);
-                }
-                else if(!game.InField)TrailArt.Play(boss,"Idle");
-            }
-            var face=Facing;
-            var defense=jobs.Active as IJobDefense;
-            if(game.HasImpact && (animationSignal||game.Clock>=Due()+(game.InField?0:.065f)))
-            {
-                animationSignal=false;
-                bool perfect=defense?.Perfect==true;
-                float offLane=Mathf.Abs(Vector3.Dot(Feet-lockedPosition,Vector3.Cross(Vector3.up,laneForward)));
-                bool reach=InRange || (Archer && game.Attack==Pattern.Rush && Nave>=87);
-                bool dodged=!reach || Now-recentDash<(Archer?.6f:.54f) || (game.Attack==Pattern.Rush&&offLane>1.02f);
-                bool deflect=InRange && Looking && guarded && (game.Strikes==0 || defense.GuardStarted>=clockHold);
-                var result=game.Impact(deflect,perfect,Height<baseline-.21f,dodged,reach);
-                (jobs.Active as IJobImpactListener)?.OnPlayerImpact(result,game.Hp);
-                clockHold=Now;
-                if(result==Result.Perfect||result==Result.Parry)
-                {
-                    bool best=result==Result.Perfect;
-                    Note(best?"완벽 패링  ·  시간 감속":"패링 성공",.75f);
-                    fx.Sound(best?"Perfect":"Guard");rig.Buzz(rig.LeftHeld,.8f,.14f);if(shieldGuard)
-                    {
-                        // Parried on the shield the guardian reels: back a step, stars over its head.
-                        rig.Buzz(ShieldLeft,1f,.18f);OpenCounter();
-                        if(boss){Vector3 back=Vector3.ProjectOnPlane(boss.transform.position-head.position,Vector3.up).normalized;ShoveGuardian(back*4f);Dazed(boss.transform,2.2f,3.1f,.55f);}
-                    }hud.Flash(false);
-                    fx.Spark(head.position+face*new Vector3(0,-.06f,.87f));
-                    if(best){Time.timeScale=.36f;slowEnd=Now+.42f;}
-                    if(game.Attack==Pattern.None)TrailArt.Play(boss,"Idle");
-                }
-                if(result==Result.Hurt || result==Result.Death)
-                {
-                    fx.Sound(result==Result.Death?"Lose":"Hurt");hud.Flash(true);Note("피격  ·  체력을 확인하세요",.65f);
-                    rig.Buzz(rig.LeftHeld,.34f,.11f);
-                }
-                if(result==Result.Evade)Note("회피 성공",.68f);
-                if(game.Attack==Pattern.Double && game.HasImpact)fx.Sound("Warning",.55f);
-            }
-        }
+        float Due()=>game.Duration*TrailArt.ImpactAt(Motions[(int)game.Attack],game.Strikes);
         FieldSlime FindSecondFragment(FieldSlime victim)
         {
             foreach(var actor in foes)
@@ -548,17 +497,6 @@ namespace BladeTrail
             else if(attacker.Kind==SlimeKind.Golem)Note("골렘이 팔을 들면 옆으로 피하세요",.9f);
         }
 
-        void DrawActors()
-        {
-            if(game.Area==Zone.Guardian)
-            {
-                GuardianSlide();
-                float rush=game.Attack==Pattern.Rush?Mathf.Pow(Mathf.Sin(Mathf.PI*.5f*Mathf.Clamp01(game.Clock/(game.Duration*.7f))),5)*Mathf.Clamp01((game.Duration-game.Clock)/.56f):0;
-                boss.transform.position=Vector3.Lerp(idleBoss,lockedPosition-laneForward*.95f+Vector3.up*.04f,rush);
-                var forward=Vector3.ProjectOnPlane(head.position-boss.transform.position,Vector3.up);
-                if(!game.Concealed && forward.sqrMagnitude>.001f)boss.transform.rotation=Quaternion.LookRotation(forward);
-            }
-        }
         void DrawGuide()
         {
             if(game.Concealed || (!InRange && !(Archer && game.Area==Zone.Guardian && game.Attack==Pattern.Rush)))
@@ -623,13 +561,13 @@ namespace BladeTrail
             if(game.Result!=null){hud.ShowResult(game.Result);return;}
             string chapter=HuntMap.InQuarry(Feet)?"골렘 채석장":HuntMap.InHollow(Feet)?"매혹의 골짜기":
                 HuntMap.InMeadow(Feet)?"슬라임 들판":
-                Nave>86?"별의 전당":Nave>70?"남쪽 성문":HuntMap.OnGateRoad(Feet)?"남쪽 순례길":Feet.z<17?"길잡이 캠프":
+                Nave>86?"흑요석 왕좌실":Nave>70?"남쪽 성문":HuntMap.OnGateRoad(Feet)?"남쪽 순례길":Feet.z<17?"길잡이 캠프":
                 (Feet-new Vector3(-19,0,43)).sqrMagnitude<80?"서쪽 성소":(Feet-new Vector3(19,0,43)).sqrMagnitude<88?"동쪽 물레방아":"세 갈래 길";
             var barFoe=BarFoe;
             bool live=game.InField && barFoe && barFoe.Alive;
             string enemy=live?(barFoe.Kind==SlimeKind.Golem?"바위 골렘":barFoe.Kind==SlimeKind.Succubus?(barFoe.Boss?(court.Raged?"분노한 서큐버스 여왕":"서큐버스 여왕"):"서큐버스"):
                 barFoe.Kind==SlimeKind.Splitter?"분열 슬라임":barFoe.Kind==SlimeKind.Fragment?"분열체":"기본 슬라임"):
-                game.Area==Zone.Guardian?(game.Life<=72?"분노한 수문장":"수문장"):"";
+                game.IgrisAwake?"핏빛의 기사 이그리트":"";
             var hints=jobs.Active as IJobHudHints;
             string help=hints?.Controls(vr) ?? (vr?"장착한 손의 트리거 · 왼쪽 허리 포션":"좌클릭 장비 사용 · H 포션");
             string attack=hints?.AttackPrompt(vr) ?? (jobs.Active?jobs.Active.Hint:"장비를 확인하세요");
@@ -649,11 +587,11 @@ namespace BladeTrail
             else if(game.Area==Zone.Gate && !game.DoorReady)
             {
                 goal=vr?"성문이 열리고 있습니다":"봉인 해제  ·  성문이 열립니다";
-                help="문 너머 별의 전당에 수문장이 있습니다";
+                help="문 너머 왕좌실을 두 근위병이 지키고 있습니다";
             }
             else if(game.Next>=0)
             {
-                goal=game.Next==0?"슬라임 들판으로 이동  ·  "+Bearing(Meadow):game.Next==1?"남쪽 성문으로 이동  ·  "+Bearing(Threshold):"별의 전당 입장  ·  "+Bearing(stops[2].position);
+                goal=game.Next==0?"슬라임 들판으로 이동  ·  "+Bearing(Meadow):game.Next==1?"남쪽 성문으로 이동  ·  "+Bearing(Threshold):"흑요석 왕좌실 입장  ·  "+Bearing(stops[2].position);
                 help=vr?"왼쪽 스틱 이동   ·   왼손 Y 다음 지점   ·   오른쪽 스틱 회전":"WASD 이동   ·   Ctrl 빠르게   ·   휠 드래그 시점   ·   T 다음 지점";
             }
             else if(game.InField && HuntMap.InQuarry(Feet))goal="골렘의 내려찍기를 피하세요";
@@ -671,15 +609,7 @@ namespace BladeTrail
             }
             else if(game.Area==Zone.Guardian)
             {
-                if(game.Exposed)goal="수문장의 빈틈  ·  "+attack;
-                else if(game.HasImpact)
-                {
-                    if(game.Attack==Pattern.Sweep)goal=vr?"굵은 띠  ·  숙이거나 옆으로 대시":"굵은 띠  ·  C 숙이기 또는 Space 대시";
-                    else if(game.Attack==Pattern.Rush)goal=vr?"바닥 직선  ·  오른손 A와 왼쪽 스틱으로 대시":"바닥 직선  ·  A 또는 D와 Space로 대시";
-                    else goal=game.Strikes==1?"두 번째 공격에 대비하세요":game.Attack==Pattern.Double?"수문장이 두 번 연속 공격합니다":"수문장이 내려칩니다";
-                    help=hints?.DefensePrompt(vr) ?? help;
-                }
-                else goal="수문장 처치  ·  다음 공격에 대비하세요";
+                goal=throne.Prompt;
             }
             // The queen's court says what it wants of the player for as long as they are in it.
             if(rig.Held && game.Next<0 && CourtGoal.Length>0)goal=CourtGoal;
@@ -725,7 +655,7 @@ namespace BladeTrail
             if(field.Running && field.SpawnIssue!=null)goal=field.SpawnIssue;
             // Every job opens the options the same way.
             if(!game.Finished && !string.IsNullOrEmpty(help) && !help.Contains("설정"))help+=vr?"   ·   왼손 메뉴 버튼 설정":"   ·   O 설정";
-            hud.Show(chapter,goal,help,game.Hp,live?barFoe.Health:game.Life,live?barFoe.Maximum:game.Maximum,enemy,charge,game.Flasks,
+            hud.Show(chapter,goal,help,game.Hp,live?barFoe.Health:game.Life,live?barFoe.Maximum:game.IgrisAwake?game.Maximum:0,enemy,charge,game.Flasks,
                 Now<notifyUntil?message:"",game.Area==Zone.Camp && !game.Chosen && !field.repeatTest);
         }
     }

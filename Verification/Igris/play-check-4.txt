@@ -1,0 +1,14 @@
+0.00 s  PASS both rogue daggers equipped at camp
+0.00 s  Unity 6000.3.21f1; GPU Intel(R) Arc(TM) B390 GPU; device Desktop; scene MountainPass; audio rate 48000
+0.00 s  Field objectives advanced for court fixture. Scenario 1 uses player immortality for complete choreography coverage.
+0.33 s  PASS seated king rejects direct, skill, sunder and poison binding
+9.26 s  PASS exact 70 percent enters phase 2
+9.27 s  PASS exact 35 percent enters phase 3
+10.31 s  PASS judgement refuge reachable
+14.41 s  PASS actual judgement resolved inside refuge with zero damage
+14.41 s  PASS no damage before warning expires
+14.41 s  PASS outside refuge takes exactly one hit
+14.41 s  PASS sidestep clears rush lane
+14.41 s  PASS dash immunity suppresses contact
+14.41 s  PASS active lane and contact agree
+14.41 s  PASS pooled marks cleared

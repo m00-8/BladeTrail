@@ -1,0 +1,12 @@
+0.00 s  PASS both rogue daggers equipped at camp
+0.00 s  Unity 6000.3.21f1; GPU Intel(R) Arc(TM) B390 GPU; device Desktop; scene MountainPass; audio rate 48000
+0.00 s  Field objectives advanced for court fixture. Scenario 1 uses player immortality for complete choreography coverage.
+0.33 s  PASS seated king rejects direct, skill, sunder and poison binding
+0.33 s  PASS east-first death independent
+0.33 s  PASS same-frame deaths enter sealing exactly once; duplicate lethal hits rejected
+0.33 s  PASS closed door and throne plinth block walking
+0.33 s  PASS central aisle remains open
+9.24 s  PASS single awakening after simultaneous deaths
+12.08 s  PASS telegraphed attacks damage player
+30.63 s  PASS death connected to results
+30.63 s  Death after 30.63 s

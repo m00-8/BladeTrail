@@ -105,7 +105,7 @@ namespace BladeTrail
             if(!c || !c.enabled || !c.gameObject.activeInHierarchy)return false;
             var foe=HealerFoe(c);
             if(foe is FieldSlime slime)return slime.Alive;
-            return foe is GuardianTarget && game.Area==Zone.Guardian && game.Life>0 && boss.activeSelf;
+            return foe is GuardianTarget knight && knight.Vulnerable;
         }
 
         // 피해는 팀 스킬과 같은 길로 넣는다: 강화 배율, 피해 숫자, 수문장 갑옷(빈틈이 아니면 3분의 1)
@@ -115,7 +115,8 @@ namespace BladeTrail
             int power=Mathf.Max(1,Mathf.RoundToInt(amount));
             var foe=HealerFoe(c);
             if(foe is FieldSlime slime)return SkillHitSlime(slime,power);
-            return foe is GuardianTarget && SkillHitGuardian(power)>0;
+            if(foe is GuardianTarget knight && knight.Vulnerable)return knight.IsGuard?HitWatchman(knight,game.Forged(power))>0:SkillHitGuardian(power)>0;
+            return false;
         }
 
         internal void HealerMend(float amount)

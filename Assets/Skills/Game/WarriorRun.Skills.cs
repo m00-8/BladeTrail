@@ -22,7 +22,7 @@ namespace BladeTrail
         public static float SkillRest(int skill) => rests[skill];
         public static int SkillPower(int skill) => powers[skill];
         // The archer's ultimate hits the field far harder than the table's 72, which felt weak for what it
-        // costs and how long it rests. The guardian (144 life) still takes the table's blow from it, so a
+        // costs and how long it rests. The guardian still takes the table's blow from it, so a
         // single shot never ends that fight.
         public const int ArcherUltimatePower=200;
         public static int SkillPower(Role role,int skill) => role==Role.Archer && skill==Ultimate?ArcherUltimatePower:powers[skill];
@@ -72,16 +72,15 @@ namespace BladeTrail
         public const float BrokenFor=3.2f;
         public int Sunder(int power)
         {
-            if(!SkillsAvailable || Area!=Zone.Guardian || power<=0)return 0;
-            Hits++; Life=Math.Max(0,Life-power);
-            if(Life==0){if(trialStart.HasValue)Kills++;Finish(true);}else Stop(BrokenFor,true);
+            if(!SkillsAvailable || !IgrisAwake || Life<=0 || Area!=Zone.Guardian || power<=0)return 0;
+            Hits++; ApplyGuardianDamage(power);
             return power;
         }
         // A skill reaches the guardian whatever the class. An opening takes it whole; armour turns two thirds.
         // It does not close the opening, so a blade or an arrow can still follow it in.
         public int Blast(int power)
         {
-            if(!SkillsAvailable || Area!=Zone.Guardian || power<=0)return 0;
+            if(!SkillsAvailable || !IgrisAwake || Life<=0 || Area!=Zone.Guardian || power<=0)return 0;
             int amount=Exposed?power:Math.Max(1,power/3);
             Hits++;
             ApplyGuardianDamage(amount);

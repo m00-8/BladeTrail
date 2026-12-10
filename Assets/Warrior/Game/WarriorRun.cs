@@ -79,8 +79,18 @@ namespace BladeTrail
         // grounds stay open until the gate is reached.
         public bool InField => Area==Zone.Small || Area==Zone.Large || Area==Zone.Twins || Area==Zone.Road;
         public bool Fighting => InField || Area==Zone.Guardian;
-        public bool Exposed => InField || (Area==Zone.Guardian && Attack==Pattern.None && opening);
-        public int Maximum => Area==Zone.Guardian?144:0;
+        public const int IgrisHealth=3600;
+        public bool IgrisAwake { get; private set; }
+        public bool Exposed => InField || (Area==Zone.Guardian && IgrisAwake && Life>0);
+        public int Maximum => Area==Zone.Guardian?IgrisHealth:0;
+        internal void AwakenIgris(){if(Area==Zone.Guardian && Life>0)IgrisAwake=true;}
+        internal void CountCourtGuard(){if(Area==Zone.Guardian && trialStart.HasValue)Kills++;}
+        internal Outcome CourtImpact(int damage,bool parry,bool perfect){
+            if(Area!=Zone.Guardian || Concealed || damage<=0)return Outcome.None;
+            if(Class!=Role.Swordsman || !parry)return TakePlayerDamage(damage);
+            Guards++;return perfect?Outcome.Perfect:Outcome.Parry;
+        }
+        internal void EndCourt(){if(Area==Zone.Guardian && IgrisAwake && Life==0){if(trialStart.HasValue)Kills++;Finish(true);}}
         public float DoorProgress { get; private set; }
         public bool DoorReady => DoorProgress >= 1f;
         public int Next => Area==Zone.Camp && Chosen?0:Area==Zone.Road?1:Area==Zone.Gate && DoorReady?2:-1;
@@ -147,7 +157,7 @@ namespace BladeTrail
                 Wait=Math.Max(0,Wait-delta); if(Wait>0) return;
                 opening=false;Clock=0;Strikes=0;
                 if(Step<3) Attack=(Pattern)((int)Pattern.Overhead+Step);
-                else if(Life<=72 && (Step-3)%3==0) Attack=Pattern.Double;
+                else if(Life<=IgrisHealth*.35f && (Step-3)%3==0) Attack=Pattern.Double;
                 else Attack=(Pattern)((int)Pattern.Overhead+Step%3);
                 Step++;
             }
@@ -196,13 +206,8 @@ namespace BladeTrail
 
         internal bool ApplyGuardianDamage(int amount)
         {
-            if(Area!=Zone.Guardian || amount<=0 || Life<=0)return false;
+            if(!IgrisAwake || Area!=Zone.Guardian || amount<=0 || Life<=0)return false;
             Life=Math.Max(0,Life-amount);
-            if(Life==0)
-            {
-                if(trialStart.HasValue)Kills++;
-                Finish(true);
-            }
             return true;
         }
         public static int StrikePower(bool strong,bool charged) => charged && strong?38:strong?24:8;

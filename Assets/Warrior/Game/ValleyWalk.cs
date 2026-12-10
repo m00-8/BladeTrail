@@ -8,7 +8,8 @@ namespace BladeTrail
     // Keep the height from tracking. Only the origin's horizontal offset is changed.
     public static class ValleyWalk
     {
-        public static bool DoorOpen, Finished;
+        public static bool DoorOpen, Finished, CourtSealed;
+        public static IReadOnlyList<GuardianTarget> CourtActors;
         const float Padding = .30f;
         const float Step = .07f;
         struct Disk
@@ -65,7 +66,7 @@ namespace BladeTrail
         }
         public static void Clear()
         {
-            DoorOpen=Finished=false; circles.Clear();encounterIndex=-1; FieldActors=null;
+            DoorOpen=Finished=CourtSealed=false;CourtActors=null; circles.Clear();encounterIndex=-1; FieldActors=null;
             grounds.Clear();lanes.Clear();
             // The awning poles of the potion stall.
             AddCircle(-6.27f,2.2f,.06f);
@@ -99,7 +100,11 @@ namespace BladeTrail
         {
             // The rounded end of the south road overlaps the gate. The gate bounds take priority.
             float nave=HuntMap.Nave(new UnityEngine.Vector3(x,0,z));
-            if(nave>=78) return nave<=115 && (DoorOpen || nave<81.25f) && Math.Abs(x)<=(nave<=86?2.42f:12.8f);
+            if(nave>=78) {
+                if(CourtSealed && nave<86)return false;
+                if(nave>108.55f && Math.Abs(x)<7.42f)return false;
+                return nave<=114.5f && (DoorOpen || nave<81.25f) && Math.Abs(x)<=(nave<=86.5f?2.42f:12.55f);
+            }
             if(InAddedGround(x,z))return true;
             // The valley itself, from the camp to its north end.
             if(z < -10 || z>=78) return false;
@@ -125,11 +130,17 @@ namespace BladeTrail
             if(next==1)return x*x+(nave-82)*(nave-82)<=110.25f;
             return next==2 && DoorOpen && nave>=88;
         }
-        static int FootprintCount => circles.Count + (FieldActors == null ? 0 : FieldActors.Count);
+        static int FootprintCount => circles.Count + (FieldActors?.Count ?? 0) + (CourtActors?.Count ?? 0);
         static bool TryFootprint(int index,out Disk disk)
         {
             if(index<circles.Count){disk=circles[index];return true;}
-            var actor=FieldActors[index-circles.Count];
+            int slot=index-circles.Count;
+            if(slot >= (FieldActors?.Count ?? 0)){
+                var guard=CourtActors[slot-(FieldActors?.Count ?? 0)];
+                if(guard && guard.Vulnerable){var location=guard.transform.position;disk=new Disk(location.x,location.z,.44f);return true;}
+                disk=default;return false;
+            }
+            var actor=FieldActors[slot];
             if(actor && actor.Alive)
             {
                 var p=actor.transform.position;

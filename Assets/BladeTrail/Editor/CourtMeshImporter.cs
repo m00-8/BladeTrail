@@ -7,14 +7,27 @@ using UnityEngine.Rendering;
 
 namespace BladeTrail.Editors
 {
-    [ScriptedImporter(1,"icourt")]
+    [ScriptedImporter(2,"icourt")]
     public sealed class CourtMeshImporter : ScriptedImporter
     {
+        const string ShaderPath = "Assets/BladeTrail/Boss/Gatekeeper/CourtMasonry.shader";
+        static string AtlasPath(string courtPath) =>
+            Path.GetDirectoryName(courtPath).Replace('\\', '/') + "/CourtAtlas.png";
+
+        static string[] GatherDependenciesFromSourceFile(string assetPath) =>
+            new[] { ShaderPath, AtlasPath(assetPath) };
+
         public override void OnImportAsset(AssetImportContext ctx)
         {
-            string texturePath=Path.GetDirectoryName(ctx.assetPath).Replace('\\','/')+"/CourtAtlas.png";
-            ctx.DependsOnSourceAsset(texturePath);
-            var mat=new Material(Shader.Find("BladeTrail/Gatekeeper/Court masonry")){name="Moonlit limestone",mainTexture=AssetDatabase.LoadAssetAtPath<Texture2D>(texturePath)};
+            string texturePath = AtlasPath(ctx.assetPath);
+            var shader = AssetDatabase.LoadAssetAtPath<Shader>(ShaderPath);
+            var atlas = AssetDatabase.LoadAssetAtPath<Texture2D>(texturePath);
+            if (!shader || !atlas)
+            {
+                ctx.LogImportError($"Could not load court material asset: {(!shader ? ShaderPath : texturePath)}");
+                return;
+            }
+            var mat = new Material(shader) { name = "Moonlit limestone", mainTexture = atlas };
             ctx.AddObjectToAsset("Stone",mat);
             var root=new GameObject("Igris court");ctx.AddObjectToAsset("Court",root);
             using(var r=new BinaryReader(File.OpenRead(ctx.assetPath))){

@@ -13,6 +13,7 @@ namespace BladeTrail
         public FieldSlime Slime;
         // Head: it went through the foe's head (a headshot).
         public bool Guardian, Focused, Head;
+        public GuardianTarget Knight;
         public int Power;
     }
 
@@ -53,6 +54,7 @@ namespace BladeTrail
         int cursor;
         // Set while the guardian stands in the nave.
         public Transform Guardian;
+        public GuardianTarget[] Watchmen;
         // Dresses the arrows in flight and where they strike (wake, focused blaze, splinters, earth).
         public TrailSkills Skills;
         Transform boneOwner; Transform[] bones;
@@ -145,6 +147,7 @@ namespace BladeTrail
                 {
                     struck = hit.Slime || hit.Guardian; headed = hit.Head;
                     if (hit.Slime) marked = hit.Slime.HeadAim(out skullAt, out skullSize);
+                    else if(hit.Knight && hit.Knight.Skull){skullAt=hit.Knight.Skull.position;skullSize=.29f;marked=true;}
                     else if (hit.Guardian) marked = GuardianHead(out skullAt, out skullSize);
                     arcPath[count++] = hit.Point;
                     break;
@@ -163,7 +166,8 @@ namespace BladeTrail
         internal void Ring(bool show, ArrowHit met)
         {
             Vector3 at = default; float size = 0; bool marked = false;
-            if (show) marked = met.Slime ? met.Slime.HeadAim(out at, out size) : met.Guardian && GuardianHead(out at, out size);
+            if(show && met.Knight && met.Knight.Skull){at=met.Knight.Skull.position;size=.29f;marked=true;}
+            else if (show) marked = met.Slime ? met.Slime.HeadAim(out at, out size) : met.Guardian && GuardianHead(out at, out size);
             Mark(marked, at, size, met.Head);
         }
 
@@ -223,7 +227,7 @@ namespace BladeTrail
                         // or with the part of the guardian it went into.
                         float length = ArrowLength * s.body.lossyScale.z;
                         s.body.SetPositionAndRotation(hit.Point + way * (Bite - length), Quaternion.LookRotation(way));
-                        s.host = hit.Slime ? hit.Slime.transform : Part(Guardian, hit.Point);
+                        s.host = hit.Slime ? hit.Slime.transform : Part(hit.Knight?hit.Knight.transform:Guardian, hit.Point);
                         s.slime = hit.Slime;
                         s.hostPoint = s.host.InverseTransformPoint(s.body.position);
                         s.hostTurn = Quaternion.Inverse(s.host.rotation) * s.body.rotation;
@@ -274,24 +278,29 @@ namespace BladeTrail
                     best = t; hit.Slime = slime; hit.Guardian = false; hit.Head = false; spotted = false;
                 }
             }
-            if (Guardian && Guardian.gameObject.activeInHierarchy)
+            for(int i=-1;i<(Watchmen?.Length??0);i++)
             {
+                var knight=i>=0?Watchmen[i]:null;
+                var bodyRoot=i<0?Guardian:knight && knight.Vulnerable?knight.transform:null;
+                if(!bodyRoot || !bodyRoot.gameObject.activeInHierarchy)continue;
                 // A standing capsule: knee to helmet.
-                Vector3 foot = Guardian.position + Vector3.up * .45f, spine = Vector3.up * 1.7f;
+                Vector3 foot = bodyRoot.position + Vector3.up * .45f, spine = Vector3.up * 1.7f;
                 float t = Along(a, step, foot + spine * .5f);
                 Vector3 p = a + step * t;
                 Vector3 onSpine = foot + spine * Mathf.Clamp01(Vector3.Dot(p - foot, spine) / spine.sqrMagnitude);
                 t = Along(a, step, onSpine);
                 bool body = (a + step * t - onSpine).sqrMagnitude <= .72f * .72f;
-                if (GuardianHead(out Vector3 crown, out float crownSize) && Through(a, step, crown, crownSize, body ? 1.5f : 0, out float along))
+                Vector3 crown;float crownSize=.30f;bool hasHead;
+                if(knight && knight.Skull){crown=knight.Skull.position;hasHead=true;}else hasHead=GuardianHead(out crown,out crownSize);
+                if (hasHead && Through(a, step, crown, crownSize, body ? 1.5f : 0, out float along))
                 {
                     float first = body ? Enter(a, step, onSpine, GuardianBody) : Mathf.Min(1, along);
-                    if (first < best) { best = first; hit.Slime = null; hit.Guardian = true; hit.Head = true; spot = a + step * along; spotted = true; }
+                    if (first < best) { best = first; hit.Slime = null; hit.Guardian = true; hit.Knight=knight; hit.Head = true; spot = a + step * along; spotted = true; }
                 }
                 else if (body)
                 {
                     t = Enter(a, step, onSpine, GuardianBody);
-                    if (t < best) { best = t; hit.Slime = null; hit.Guardian = true; hit.Head = false; spotted = false; }
+                    if (t < best) { best = t; hit.Slime = null; hit.Guardian = true; hit.Knight=knight; hit.Head = false; spotted = false; }
                 }
             }
             if (b.y <= .02f && a.y > b.y)

@@ -85,12 +85,6 @@ namespace BladeTrail.Healer
                 at = (head ? head.position : Vector3.up * 1.4f) + f * 1.2f + Vector3.down * 0.3f;
                 Debug.LogWarning("[Healer] 캠프 진열대를 못 찾아서 펜던트를 시작 자리 앞에 놓는다");
             }
-            else if (walker.HealerHead)
-            {
-                // 진열대 틀에 묻히지 않게 서 있는 쪽으로 조금 뺀다
-                Vector3 toMe = Vector3.ProjectOnPlane(walker.HealerHead.position - at, Vector3.up);
-                if (toMe.sqrMagnitude > 0.01f) at += toMe.normalized * 0.3f;
-            }
             token = new GameObject("Healer • rack pendant");
             token.transform.SetParent(transform, false);
             token.transform.position = at;
@@ -117,7 +111,7 @@ namespace BladeTrail.Healer
             {
                 var label = new GameObject("Label").AddComponent<TextMesh>();
                 label.transform.SetParent(token.transform, false);
-                label.transform.localPosition = Vector3.up * 0.3f;
+                label.transform.localPosition = Vector3.up * 0.22f;
                 label.transform.localRotation = Quaternion.Euler(0f, 180f, 0f);   // 글자 앞면이 보는 사람 쪽
                 label.font = font;
                 label.GetComponent<MeshRenderer>().sharedMaterial = font.material;

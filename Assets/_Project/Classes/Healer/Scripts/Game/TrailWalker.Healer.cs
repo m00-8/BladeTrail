@@ -29,26 +29,30 @@ namespace BladeTrail
         }
         internal void HealerPrompt() { Note("그립을 쥐면 힐러가 됩니다",.4f); }
 
-        // 진열대에서 장비들 옆 빈자리 (펜던트를 놓을 곳). 진열대를 못 찾으면 false
+        // 진열대에서 장비 자리(슬롯)들 사이 제일 넓은 빈틈 한가운데. 다른 장비처럼 진열대에 걸린 높이·깊이로 놓는다 (12/10 "공중에 떠 있다").
+        // 진열대를 못 찾으면 false
         internal bool HealerRackSpot(out Vector3 at)
         {
             at=default;
             if(!jobs || jobs.equipment==null)return false;
             Transform rack=null;
-            float max=float.MinValue,min=float.MaxValue,z=0;int n=0;
+            var xs=new System.Collections.Generic.List<float>();
+            float y=float.MinValue,z=float.MinValue;
             foreach(var item in jobs.equipment)
             {
                 if(!item || !item.transform.parent || !item.transform.parent.parent)continue;
                 var r=item.transform.parent.parent;
                 if(!rack)rack=r;
                 if(r!=rack)continue;
-                Vector3 l=rack.InverseTransformPoint(item.transform.parent.position);
-                max=Mathf.Max(max,l.x);min=Mathf.Min(min,l.x);z+=l.z;n++;
+                Vector3 l=item.transform.parent.localPosition;
+                xs.Add(l.x);y=Mathf.Max(y,l.y);z=Mathf.Max(z,l.z);
             }
-            if(!rack || n==0)return false;
-            float x=max+.46f<=4*.46f+.01f?max+.46f:min-.46f;
-            at=rack.TransformPoint(new Vector3(x,0,z/n));
-            at.y=Feet.y+1.15f;
+            if(!rack || xs.Count==0)return false;
+            xs.Sort();
+            float x=xs[xs.Count-1]+.6f,gap=0;
+            for(int i=1;i<xs.Count;i++)
+                if(xs[i]-xs[i-1]>gap){gap=xs[i]-xs[i-1];x=(xs[i]+xs[i-1])*.5f;}
+            at=rack.TransformPoint(new Vector3(x,y,z));
             return true;
         }
 

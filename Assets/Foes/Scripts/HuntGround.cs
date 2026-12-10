@@ -38,6 +38,15 @@ namespace BladeTrail
         int limit, cursor; bool filled;
         // With a quota the ground holds only so many, ever: once that many have been born no more come.
         public int Quota; int born;
+        // Filming shortcut: all but one sent away, and no more to come.
+        public void LastOne()
+        {
+            if (Quota <= 0) return;
+            bool kept = false;
+            foreach (var a in pool) { if (!a.Alive) continue; if (!kept) kept = true; else a.Despawn(); }
+            born = Mathf.Max(born, Quota);
+            if (!kept && Running && Player) { born = Quota - 1; nextBirth = 0; }
+        }
         public bool Exhausted => Quota > 0 && born >= Quota;
         public bool Cleared { get { if (!Exhausted) return false; foreach (var a in pool) if (a.Alive) return false; return true; } }
 

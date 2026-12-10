@@ -13,7 +13,9 @@ namespace BladeTrail
         HealerController healer;
 
         // 손에 든 장비가 없어도 진행한다 (TrailWalker.Arrival, HUD)
-        internal bool HealerPlaying => healer && healer.Ready && game.SelectedJob==JobId.Healer && !game.Finished;
+        internal bool HealerPlaying => healer && healer.Ready && healer.gameObject.activeInHierarchy && game.SelectedJob==JobId.Healer && !game.Finished;
+        // 지금 직업이 힐러인가 (판이 끝난 뒤에도 그대로)
+        internal bool HealerSelected => game.SelectedJob==JobId.Healer;
 
         // 캠프에서 빈손일 때만 진열대 펜던트를 집을 수 있다
         internal bool HealerCanPick => vr && rig && !rig.Held && !game.Finished && RigDriver.InCamp(Feet);

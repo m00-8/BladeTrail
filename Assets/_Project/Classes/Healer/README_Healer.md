@@ -765,3 +765,4 @@
 - 12/10 추가: 성호 판정을 넉넉하게. 점 반지름 1.5배(13.5~15cm), 점보다 앞쪽 15cm까지 인정, 점 사이 시간 약 2초, 순서를 건너뛴 점은 무시(처음으로 안 돌아감). 값은 HealerConfig의 crossRadiusMul·crossDepthSlack·crossTimeoutMul·crossStrictOrder.
 - 12/10 추가: 빛손(성호를 그을 수 있는 상태)일 때 성호 네 점 자리에 옅은 빛 점이 뜬다. 다음에 그을 점이 조금 더 밝고, 그은 점은 꺼진다. 판정 점보다 12cm 앞에 띄운다(crossHint, crossHintAhead, crossHintSize, crossHintAlpha, crossHintNext).
 - 12/10 추가: 소리 31개(Audio/Resources/HealerAudio/SFX_*.wav, 44.1kHz 모노). 전부 직접 합성해서 만들었다(받아 온 파일 없음). 빛·종 소리는 D장조 음(성호 네 점은 레·파#·라·높은 레)으로 맞췄다.
+- 12/10 추가: 본게임에서 다른 장비를 잡아 직업이 바뀌면 힐러를 내려놓는다(가슴 펜던트·빛손이 사라지고 진열대 펜던트가 다시 놓인다). 진열대 펜던트를 다시 집으면 돌아온다.

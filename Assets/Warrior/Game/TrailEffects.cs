@@ -34,10 +34,23 @@ namespace BladeTrail
             var thread = Guide.gameObject.AddComponent<LineRenderer>();
             thread.useWorldSpace=false;
             thread.sharedMaterial=ink;
-            thread.startWidth=thread.endWidth=.0075f;
+            thread.startWidth=thread.endWidth=.012f;
             thread.shadowCastingMode=ShadowCastingMode.Off;
             thread.receiveShadows=false;
             thread.positionCount=3;
+            // The path to cut along, as a broad see-through band under the seals: what is behind it
+            // still shows, and anywhere on the band is near enough.
+            var haze=Mat(new Color(.11f,1,.88f,.2f));
+            haze.renderQueue=ink.renderQueue-1;
+            var band=Root("Trace • path",Guide).gameObject.AddComponent<LineRenderer>();
+            band.useWorldSpace=false;
+            band.sharedMaterial=haze;
+            band.startWidth=band.endWidth=.14f;
+            band.numCapVertices=10;band.numCornerVertices=6;
+            band.shadowCastingMode=ShadowCastingMode.Off;
+            band.receiveShadows=false;
+            band.positionCount=3;
+            for(int i=0;i<3;i++)band.SetPosition(i,new Vector3(TraceJudge.X(i),TraceJudge.Y(i),.004f));
             for(int i=0;i<3;i++){
                 nodes[i]=Jewel(Guide,new Vector3(TraceJudge.X(i),TraceJudge.Y(i),0),new Vector3(.037f,.055f,.026f),Mint);
                 thread.SetPosition(i,nodes[i].localPosition);

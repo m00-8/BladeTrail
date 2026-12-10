@@ -171,6 +171,27 @@ namespace BladeTrail
                 if (!planeFinder) planeFinder = origin.gameObject.AddComponent<ARPlaneManager>();
                 planeFinder.enabled = true;
             }
+            AskForRoom();
+        }
+
+        // On the headset itself the room scan is the player's to give: Android asks them once.
+        // Passthrough needs no asking. Over Link there is nothing to ask.
+        const string RoomPermission = "com.oculus.permission.USE_SCENE";
+
+        void AskForRoom()
+        {
+#if UNITY_ANDROID && !UNITY_EDITOR
+            if (UnityEngine.Android.Permission.HasUserAuthorizedPermission(RoomPermission)) return;
+            var asked = new UnityEngine.Android.PermissionCallbacks();
+            asked.PermissionGranted += _ =>
+            {
+                // Plane detection started without the permission finds nothing until it is started again.
+                if (planeFinder && !locked) { planeFinder.enabled = false; planeFinder.enabled = true; }
+                Debug.Log("[TrailOpening] Room scan allowed.");
+            };
+            asked.PermissionDenied += _ => Debug.Log("[TrailOpening] Room scan refused: the box round the player is used.");
+            UnityEngine.Android.Permission.RequestUserPermission(RoomPermission, asked);
+#endif
         }
 
         void Unsee()

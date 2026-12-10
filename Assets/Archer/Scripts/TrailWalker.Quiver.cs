@@ -100,11 +100,13 @@ namespace BladeTrail
         void QuiverStep()
         {
             bool archer=Archer && !game.Finished;
-            rig.ArrowsLeft=archer && (game.Arrows>0 || game.Unlimited);
+            // No arrow is taken while the bow is with the smith, and what is said is why.
+            bool away=BowAway;
+            rig.ArrowsLeft=archer && !away && (game.Arrows>0 || game.Unlimited);
             rig.QuiverSeen=archer && ranger && ranger.isActiveAndEnabled;
             if(rig.QuiverSeen){rig.QuiverMouth=ranger.QuiverMouthWorld;rig.QuiverOut=ranger.QuiverOut;}
-            if(rig.QuiverEmpty){rig.QuiverEmpty=false;Note("화살이 없습니다  ·  대장간에서 살 수 있습니다",1.6f);}
-            if(rig.NoArrow){rig.NoArrow=false;if(archer)Note(game.Arrows>0?"어깨 뒤 화살통에서 화살을 꺼내 시위에 거세요":"화살이 없습니다  ·  대장간에서 살 수 있습니다",1.6f);}
+            if(rig.QuiverEmpty){rig.QuiverEmpty=false;Note(away?BowIsAway:"화살이 없습니다  ·  대장간에서 살 수 있습니다",1.6f);}
+            if(rig.NoArrow){rig.NoArrow=false;if(archer)Note(away?BowIsAway:game.Arrows>0?"어깨 뒤 화살통에서 화살을 꺼내 시위에 거세요":"화살이 없습니다  ·  대장간에서 살 수 있습니다",1.6f);}
             // The fingers have just closed on an arrow in the quiver.
             if(rig.ArrowHand!=takenBy)
             {

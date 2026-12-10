@@ -30,9 +30,9 @@ namespace BladeTrail
         readonly List<Part> loose = new List<Part>(8);
         Transform root; MaterialPropertyBlock block;
         Material signLook, fireLook, glowLook;
-        Mesh quad, disc, fan, ribbon, column, strip, ringMesh, arcFlat, arcWall, beam, orb, needle;
+        Mesh quad, disc, fan, ribbon, column, strip, ringMesh, arcFlat, arcWall, arcWake, beam, orb, needle;
         readonly List<Transform> kitProps = new List<Transform>(4);
-        const int SignQuad = 0, SignDisc = 1, SignFan = 2, FireRibbon = 3, FireColumn = 4, GlowStrip = 5, GlowRing = 6, GlowArc = 7, GlowArcWall = 8, GlowBeam = 9, GlowOrb = 10, GlowNeedle = 11, KitFirst = 100;
+        const int SignQuad = 0, SignDisc = 1, SignFan = 2, FireRibbon = 3, FireColumn = 4, GlowStrip = 5, GlowRing = 6, GlowArc = 7, GlowArcWall = 8, GlowBeam = 9, GlowOrb = 10, GlowNeedle = 11, GlowArcWake = 12, KitFirst = 100;
         const int ThornKinds = 3, FangProp = 3;
         Light[] lamps; bool[] lampTaken;
 
@@ -71,6 +71,7 @@ namespace BladeTrail
             quad = Quad(); disc = Polar("Hollow | disc", 180, 72); fan = Polar("Hollow | fan", EdgeHalf, 14);
             ribbon = Ribbon(); column = Column(); strip = Strip(); ringMesh = Ring(.9f, 72);
             arcFlat = Arc("Hollow | edge", EdgeHalf, .962f, false, 20); arcWall = Arc("Hollow | edge wall", EdgeHalf, 1, true, 20);
+            arcWake = Arc("Hollow | edge wake", EdgeHalf, .84f, false, 20, .5f);
             beam = Beam(); needle = Needle();
             var ball = GameObject.CreatePrimitive(PrimitiveType.Sphere);
             orb = ball.GetComponent<MeshFilter>().sharedMesh;
@@ -251,7 +252,7 @@ namespace BladeTrail
             public int kind; public Vector3 at, way, end; public float length, half, radius;
             public float born, warn, hold, tick, seed, gone, spark;
             public bool landed, struck, silent;
-            public Part sign, fire, wall; public Light lamp;
+            public Part sign, fire, wall, wake, back; public Light lamp;
             public readonly List<Thorn> thorns = new List<Thorn>(40);
         }
         readonly List<Hazard> hazards = new List<Hazard>(24);
@@ -263,7 +264,7 @@ namespace BladeTrail
             var h = spare.Count > 0 ? spare.Pop() : new Hazard();
             h.kind = kind; h.at = at; h.born = Time.time; h.warn = warn; h.hold = hold; h.tick = h.born + warn;
             h.landed = h.struck = h.silent = false; h.seed = Random.value * 10; h.gone = 0; h.spark = 0;
-            h.sign = h.fire = h.wall = null; h.lamp = null; h.thorns.Clear();
+            h.sign = h.fire = h.wall = h.wake = h.back = null; h.lamp = null; h.thorns.Clear();
             hazards.Add(h);
             return h;
         }
@@ -295,13 +296,17 @@ namespace BladeTrail
             var h = New(EdgeKind, Flat(from) + Vector3.up * centre.y, 0, EdgeRange / EdgeSpeed);
             h.way = way;
             h.sign = Borrow(GlowArc, arcFlat, glowLook); h.wall = Borrow(GlowArcWall, arcWall, glowLook); h.fire = Borrow(GlowArc, arcFlat, glowLook);
+            h.wake = Borrow(GlowArcWake, arcWake, glowLook); h.back = Borrow(GlowArcWall, arcWall, glowLook);
+            // Nothing of it shows until its first step has put it where it starts.
+            foreach (var p in new[] { h.sign, h.wall, h.fire, h.wake, h.back }) p.t.localScale = Vector3.zero;
+            h.lamp = TakeLamp(h.at + Vector3.up * 1.3f, Blood, 13f);
         }
 
         void Drop(Hazard h)
         {
-            Release(h.sign); Release(h.fire); Release(h.wall); GiveLamp(h.lamp);
+            Release(h.sign); Release(h.fire); Release(h.wall); Release(h.wake); Release(h.back); GiveLamp(h.lamp);
             foreach (var t in h.thorns) Release(t.p);
-            h.thorns.Clear(); h.sign = h.fire = h.wall = null; h.lamp = null;
+            h.thorns.Clear(); h.sign = h.fire = h.wall = h.wake = h.back = null; h.lamp = null;
             spare.Push(h);
         }
 
@@ -436,7 +441,7 @@ namespace BladeTrail
                 Release(h.sign); h.sign = null;
                 h.lamp = TakeLamp(h.at + Vector3.up * 1.4f, Blood, 9f);
                 if (fx) fx.FangLand(h.at, h.radius);
-                Hear("FangHit", h.at + Vector3.up, 1f, 70, Random.Range(.92f, 1.08f));
+                Hear("FangHit", h.at + Vector3.up, 1f, 70, Random.Range(.88f, 1f));
                 Jolt(h.at, .4f);
                 if (Flat(feet - h.at).magnitude <= h.radius) Hit(20, h.at, 9f, true);
             }
@@ -456,30 +461,50 @@ namespace BladeTrail
             float r = h.gone + lead, fade = Mathf.Clamp01((EdgeRange - h.gone) / 5f) * Mathf.Clamp01(h.gone / 1.2f + .35f);
             Quaternion facing = Quaternion.LookRotation(h.way);
             Vector3 low = h.at + Vector3.up * .16f;
-            // The edge itself: a hard pale line on the ground, a red one a little behind it, and a low
-            // curtain of red light standing on it.
+            // The edge itself: a hard pale line on the ground and a red one a little behind it. The floor
+            // behind those is left burning in a band that thins away to nothing, and two curtains of red
+            // light stand on it one behind the other, so that it comes on as a thing with a body to it
+            // and not as a line.
             h.sign.t.SetPositionAndRotation(low, facing); h.sign.t.localScale = new Vector3(r, 1, r);
             GlowLook(h.sign, Faded(Blush, fade), 1.5f);
             h.fire.t.SetPositionAndRotation(low, facing); h.fire.t.localScale = new Vector3(r - .55f, 1, r - .55f);
             GlowLook(h.fire, Faded(Blood, fade * .8f), .8f);
-            h.wall.t.SetPositionAndRotation(low, facing); h.wall.t.localScale = new Vector3(r, 2.5f, r);
-            GlowLook(h.wall, Faded(Blood, fade * .55f), 1.1f);
+            h.wake.t.SetPositionAndRotation(low + Vector3.down * .02f, facing); h.wake.t.localScale = new Vector3(r - .2f, 1, r - .2f);
+            GlowLook(h.wake, Faded(Blood, fade * .5f), 1.4f);
+            float swell = 1 + .08f * Mathf.Sin(now * 9f + h.seed * 6f), behind = Mathf.Max(.3f, r - 1.2f);
+            Vector3 to = Flat(feet - h.at); float far = to.magnitude;
+            // Nothing of hers is to stand in front of the player's eyes: for the moment a curtain is on
+            // top of whoever is in its way it all but goes out, and only what is on the floor passes.
+            bool inWay = Vector3.Angle(h.way, to) <= EdgeHalf + 12f;
+            float clear = inWay ? Mathf.Clamp01((Mathf.Abs(r - far) - 1.2f) / 3.2f) : 1, clearBack = inWay ? Mathf.Clamp01((Mathf.Abs(behind - far) - 1.2f) / 3.2f) : 1;
+            h.wall.t.SetPositionAndRotation(low, facing); h.wall.t.localScale = new Vector3(r, 2.9f * swell, r);
+            GlowLook(h.wall, Faded(Blood, fade * .6f * Mathf.Lerp(.08f, 1, clear)), 1.1f);
+            h.back.t.SetPositionAndRotation(low, facing); h.back.t.localScale = new Vector3(behind, 1.7f, behind);
+            GlowLook(h.back, Faded(Blood, fade * .4f * Mathf.Lerp(.08f, 1, clearBack)), .9f);
+            // Its light goes with the part of it that is nearest the player, and is turned down as it goes over them.
+            if (h.lamp)
+            {
+                float side = far > .01f ? Mathf.Clamp(Vector3.SignedAngle(h.way, to, Vector3.up), -EdgeHalf, EdgeHalf) : 0;
+                h.lamp.transform.position = h.at + Quaternion.AngleAxis(side, Vector3.up) * h.way * Mathf.Max(0, r - .8f) + Vector3.up * 1.3f;
+                h.lamp.intensity = 2.4f * fade * Mathf.Lerp(.3f, 1, clear);
+            }
             h.spark -= dt;
             if (h.spark <= 0 && fx)
             {
-                h.spark = .05f;
-                float a = Random.Range(-EdgeHalf, EdgeHalf) * Mathf.Deg2Rad;
-                Vector3 out_ = Quaternion.AngleAxis(a * Mathf.Rad2Deg, Vector3.up) * h.way;
-                fx.EdgeSpark(h.at + out_ * r + Vector3.up * .1f, out_);
+                h.spark = .07f;
+                Vector3 out_ = Quaternion.AngleAxis(Random.Range(-EdgeHalf, EdgeHalf), Vector3.up) * h.way;
+                fx.EdgeTear(h.at + out_ * r + Vector3.up * .1f, out_);
             }
-            if (!h.struck)
+            if (!h.struck && far >= before + lead - .7f && far <= r + .7f && Vector3.Angle(h.way, to) <= EdgeHalf + 1f)
             {
-                Vector3 d = Flat(feet - h.at); float far = d.magnitude;
-                if (far >= before + lead - .7f && far <= r + .7f && Vector3.Angle(h.way, d) <= EdgeHalf + 1f)
-                {
-                    h.struck = true;
-                    Hit(16, h.at, 15f, true);
-                }
+                h.struck = true;
+                Hit(24, h.at, 17f, true);
+            }
+            // The floor shakes under whoever it goes by, caught or not.
+            if (!h.landed && r >= far)
+            {
+                h.landed = true;
+                if (!h.struck && far > lead && Vector3.Angle(h.way, to) <= EdgeHalf + 24f) Jolt(feet, .16f);
             }
             return h.gone >= EdgeRange;
         }
@@ -491,7 +516,8 @@ namespace BladeTrail
             Vector3 stone = HuntMap.SealStone(k) + Vector3.up * 5.7f, heart = centre + Vector3.up * 3.2f;
             if (chains[k]) chains[k].SetActive(false);
             if (fx) fx.ChainSnap(stone, heart);
-            Hear("ChainSnap", Vector3.Lerp(stone, heart, .4f), .9f, 60, .9f + .07f * k);
+            // Each chain that goes sounds heavier than the last, not higher.
+            Hear("ChainSnap", Vector3.Lerp(stone, heart, .4f), 1f, 60, 1.03f - .045f * k);
             Jolt(stone, .16f);
         }
 
@@ -735,7 +761,7 @@ namespace BladeTrail
 
         // An edge of wind, radius one about +Z: flat on the ground, or standing as a low curtain that is
         // brightest at its foot. Both thin away to nothing at their two ends.
-        static Mesh Arc(string name, float halfDegrees, float inner, bool wall, int cuts)
+        static Mesh Arc(string name, float halfDegrees, float inner, bool wall, int cuts, float crest = 1)
         {
             var v = new List<Vector3>(); var uv = new List<Vector2>(); var t = new List<int>(); var tint = new List<Color>();
             for (int i = 0; i <= cuts; i++)
@@ -744,7 +770,7 @@ namespace BladeTrail
                 Vector3 d = new Vector3(Mathf.Sin(a), 0, Mathf.Cos(a));
                 float full = Mathf.Pow(Mathf.Max(0, Mathf.Sin(k * Mathf.PI)), .55f);
                 if (wall) { v.Add(d); v.Add(d + Vector3.up); uv.Add(new Vector2(k, .5f)); uv.Add(new Vector2(k, 1)); }
-                else { v.Add(d * Mathf.Lerp(1, inner, full)); v.Add(d); uv.Add(new Vector2(k, 0)); uv.Add(new Vector2(k, 1)); }
+                else { v.Add(d * Mathf.Lerp(1, inner, full)); v.Add(d); uv.Add(new Vector2(k, 0)); uv.Add(new Vector2(k, crest)); }
                 tint.Add(new Color(1, 1, 1, full)); tint.Add(new Color(1, 1, 1, full));
                 if (i == cuts) break;
                 int b = i * 2;
@@ -779,7 +805,7 @@ namespace BladeTrail
 
         void OnDestroy()
         {
-            foreach (var m in new Object[] { signLook, fireLook, glowLook, quad, disc, fan, ribbon, column, strip, ringMesh, arcFlat, arcWall, beam, needle }) if (m) Destroy(m);
+            foreach (var m in new Object[] { signLook, fireLook, glowLook, quad, disc, fan, ribbon, column, strip, ringMesh, arcFlat, arcWall, arcWake, beam, needle }) if (m) Destroy(m);
         }
     }
 }

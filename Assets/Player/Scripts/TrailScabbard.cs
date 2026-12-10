@@ -12,7 +12,8 @@ namespace BladeTrail
         public static TrailScabbard Instance { get; private set; }
 
         // From the eyes of the body's frame to the mouth of the scabbard, and the way the blade points.
-        static readonly Vector3 Hip = new Vector3(-.2f, -.7f, -.02f), Down = new Vector3(-.1f, -.9f, -.42f);
+        // Behind the left hip: the flask rides on the belt at the side, and a hand reaching for one must not find the other.
+        static readonly Vector3 Hip = new Vector3(-.2f, -.69f, -.21f), Down = new Vector3(-.06f, -.86f, -.5f);
         const float Long = .98f;
 
         TrailRanger ranger; Transform head; int placed = -1;

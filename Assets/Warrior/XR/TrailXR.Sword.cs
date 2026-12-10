@@ -67,11 +67,13 @@ namespace BladeTrail
                 bool holds = swordHeld && ReferenceEquals(gripOwner, hand);
                 bool free = !Held && !hand.hasSelection;
                 float far = holds ? Vector3.Distance(hand.transform.position, home) : free ? Vector3.Distance(hand.transform.position, hilt) : 9f;
+                // An empty hand feels it from closer in, so that reaching for a flask is not mistaken for reaching for the hilt.
+                float feel = holds ? Feel : .18f;
 
                 // The scabbard draws the hand in: a tick that quickens and hardens the nearer it comes.
-                if (far < Feel && now >= pulseAt[i])
+                if (far < feel && now >= pulseAt[i])
                 {
-                    float k = far / Feel;
+                    float k = far / feel;
                     Buzz(i == 0, Mathf.Lerp(holds ? .55f : .32f, .05f, k), .02f);
                     pulseAt[i] = now + Mathf.Lerp(.035f, .2f, k);
                 }
@@ -128,9 +130,9 @@ namespace BladeTrail
             if (now - strokeAt < StrokeRest) return;
             float across = Mathf.Abs(speed.x), down = -speed.y, ahead = speed.z;
             int skill = -1;
-            if (now - raisedAt < .9f && down > 2.2f && down > across) skill = 2;
-            else if (across > 2.4f && across > Mathf.Abs(speed.y) * 1.2f && across > Mathf.Abs(ahead)) skill = 1;
-            else if (ahead > 1.9f && ahead > across * 1.3f && ahead > Mathf.Abs(speed.y) * 1.3f) skill = 0;
+            if (now - raisedAt < 1.1f && down > 1.6f && down > across) skill = 2;
+            else if (across > 1.7f && across > Mathf.Abs(speed.y) * 1.2f && across > Mathf.Abs(ahead)) skill = 1;
+            else if (ahead > 1.3f && ahead > across * 1.3f && ahead > Mathf.Abs(speed.y) * 1.3f) skill = 0;
             if (skill < 0) return;
             strokeAt = now; raisedAt = -9;
             if (!CanRequestSkill || waitForNeutral) return;

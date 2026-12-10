@@ -618,10 +618,8 @@ namespace BladeTrail.Editors
             var moonwood = Tint("Moonwood", Gear + "Oiled oak.mat", new Color(.74f, .86f, .96f), new Color(.03f, .1f, .14f));
             var cordMaterial = Load(Bows + "Bowstring.mat");
 
-            Mesh sword = null, riser = null, limb = null;
+            Mesh sword = null, riser = BowMesh("Bow"), limb = BowMesh("BowLimb");
             foreach (var o in AssetDatabase.LoadAllAssetsAtPath(Gear + "Sword.asset")) if (o is Mesh m && m.name == "Sword") sword = m;
-            foreach (var o in AssetDatabase.LoadAllAssetsAtPath(Bows + "Bow.asset"))
-                if (o is Mesh m) { if (m.name == "Bow") riser = m; else if (m.name == "BowLimb") limb = m; }
             if (!sword || !riser || !limb) throw new System.InvalidOperationException("Sword or bow meshes are missing.");
 
             var root = new GameObject("Forge");
@@ -664,6 +662,7 @@ namespace BladeTrail.Editors
             // riser: oak, leather, brass, moonstone   limb: oak, leather, brass
             wares.Add(BowWare(shelf, WareX[2], "사냥꾼의 활", 1, 80, 125, riser, limb, cord, yew, leather, brass, garnet, cordMaterial));
             wares.Add(BowWare(shelf, WareX[3], "정화의 활", 2, 220, 160, riser, limb, cord, moonwood, leather, sun, gem, cordMaterial));
+            Fit(wares[2].node.Find("Bow"), 1); Fit(wares[3].node.Find("Bow"), 2);
             // The star sword is made with what the golems and the succubi leave. The bow of cleansing is what
             // wakes the seal the succubus queen lies under, so it cannot wait for her: it takes what the
             // slimes and the golems leave.
@@ -704,6 +703,75 @@ namespace BladeTrail.Editors
             lower.localPosition = new Vector3(0, -.1f, 0); lower.localScale = new Vector3(1, -1, 1);
             Part("Cord", visual, cord, new[] { cordMaterial });
             return new CampForge.Ware { title = title, role = WarriorRun.Role.Archer, tier = tier, price = price, edge = edge, node = node, length = 1.1f };
+        }
+
+        static Mesh BowMesh(string name)
+        {
+            foreach (var o in AssetDatabase.LoadAllAssetsAtPath(Bows + "Bow.asset")) if (o is Mesh m && m.name == name) return m;
+            return null;
+        }
+
+        // What each forged grade of bow wears over the camp bow (TrailBowBuilder's fittings), and the colour
+        // of its string. A fitting is a child called Trim of the part it lies on; whoever has the bow made
+        // gets the same ones on the bow in hand (CampForge.Dress).
+        const string Trim = "Trim";
+        static void Fit(Transform bow, int grade)
+        {
+            if (!bow) throw new System.InvalidOperationException("A bow on the smith's rack is missing.");
+            Mesh onRiser = BowMesh(grade == 1 ? "HunterRiser" : "PurifierRiser"), onLimb = BowMesh(grade == 1 ? "HunterLimb" : "PurifierLimb");
+            if (!onRiser || !onLimb) throw new System.InvalidOperationException("Bow fittings are missing: run Tools > Blade Trail > Rebuild Bow Fittings first.");
+            Material[] riserLook, limbLook; Material cord;
+            if (grade == 1)
+            {
+                var brass = Load(Gear + "Engraved brass.mat");
+                var garnet = Tint("Garnet", Gear + "Moonstone.mat", new Color(.85f, .12f, .14f), new Color(.9f, .1f, .08f));
+                var antler = Tint("Antler", Gear + "Oiled oak.mat", new Color(1f, .94f, .8f), Color.black, .5f);
+                riserLook = new[] { brass, garnet }; limbLook = new[] { brass, antler };
+                cord = Tint("Waxed cord", Bows + "Bowstring.mat", new Color(.93f, .8f, .52f), Color.black);
+            }
+            else
+            {
+                var sun = Tint("Sun gold", Gear + "Engraved brass.mat", new Color(1f, .86f, .42f), new Color(.3f, .2f, .03f), .9f);
+                var gem = Tint("Star gem", Gear + "Moonstone.mat", new Color(.4f, .95f, 1f), new Color(.3f, 1.3f, 1.5f));
+                // The hairlines are long and lie under the eyes, so they are lit much less than the stones.
+                var inlay = Tint("Star inlay", Gear + "Moonstone.mat", new Color(.5f, .9f, 1f), new Color(.1f, .42f, .5f));
+                riserLook = limbLook = new[] { sun, gem, inlay };
+                cord = Tint("Moonsilk cord", Bows + "Bowstring.mat", new Color(.8f, .97f, 1f), Color.black);
+            }
+            foreach (string part in new[] { "Riser", "UpperLimb", "LowerLimb" })
+            {
+                var on = bow.Find(part);
+                if (!on) continue;
+                for (int i = on.childCount - 1; i >= 0; i--) if (on.GetChild(i).name == Trim) Object.DestroyImmediate(on.GetChild(i).gameObject);
+                Part(Trim, on, part == "Riser" ? onRiser : onLimb, part == "Riser" ? riserLook : limbLook);
+            }
+            var hung = bow.Find("Cord");
+            if (hung && hung.GetComponent<MeshRenderer>()) hung.GetComponent<MeshRenderer>().sharedMaterials = new[] { cord };
+        }
+
+        // Puts the fittings on the two bows of the smithy as it stands, without building the camp again.
+        [MenuItem("Tools/Blade Trail/Refit Forge Bows")]
+        public static void RefitBows()
+        {
+            if (EditorApplication.isPlayingOrWillChangePlaymode) return;
+            string path = Smithy + "Forge.prefab";
+            var root = PrefabUtility.LoadPrefabContents(path);
+            try
+            {
+                var forge = root.GetComponent<CampForge>();
+                if (!forge) throw new System.InvalidOperationException("Forge.prefab has no CampForge.");
+                int done = 0;
+                foreach (var ware in forge.wares)
+                {
+                    if (ware.role != WarriorRun.Role.Archer || ware.arrows > 0 || !ware.node) continue;
+                    Fit(ware.node.Find("Bow"), ware.tier);
+                    done++;
+                }
+                PrefabUtility.SaveAsPrefabAsset(root, path);
+                AssetDatabase.SaveAssets();
+                Debug.Log("Blade Trail: fittings put on " + done + " bows of the smithy.");
+            }
+            finally { PrefabUtility.UnloadPrefabContents(root); }
         }
 
         // ---------------------------------------------------------------- apothecary

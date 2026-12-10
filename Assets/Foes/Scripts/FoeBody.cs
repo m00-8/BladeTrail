@@ -4,7 +4,7 @@ namespace BladeTrail
 {
     // What the succubus queen can be told to do with her whole body (FoeBody.Perform), besides walking,
     // throwing and swatting, which she does of her own accord.
-    public enum FoeAct { None, Point, Call, Spread, Soar, Dive, Land, Reign, Spent, Wake, Fall }
+    public enum FoeAct { None, Point, Call, Spread, Soar, Dive, Land, Reign, Spent, Wake, Fall, Beckon, Gaze }
 
     // Moves a foe's body. The golem is sculpted in separate meshes with their pivots at the joints (Core,
     // Head, ArmL, ArmR). The succubus is one skinned mesh on a skeleton (FoeBuilder.Succubus.cs): hips,
@@ -45,6 +45,8 @@ namespace BladeTrail
         float scale = 1, glamourReach;
         // How far off the ground she flies, in metres.
         public float Lift;
+        // The head joint of a rigged body (it sits at the base of the neck), for effects that belong to the face.
+        public Transform Head => head;
         float liftWas;
         // The pose of an act: where each arm points (upper and fore, in the chest's frame), how the wings
         // are set and how hard they beat, how she leans, and what her legs do when they are not walking.
@@ -302,6 +304,38 @@ namespace BladeTrail
                     s.curl = Mathf.Lerp(Mathf.Lerp(-46, 4, open), 2, glide); s.flap = 8 * glide; s.heave = 24 * glide; s.rate = 2 * glide;
                     s.lean = Mathf.Lerp(Mathf.Lerp(9, -13, open), 7, glide); s.nod = Mathf.Lerp(Mathf.Lerp(24, -20, open), -3, glide);
                     s.glow = 3 - 2.2f * glide; s.legs = 1; s.thigh = 8; s.shin = Mathf.Lerp(30, 20, open); s.foot = 38; quick = 24;
+                    break;
+                }
+                case FoeAct.Beckon:
+                {
+                    // Arms opened low and wide, then one hand held out to the player and curled in, again
+                    // and again, her hips turning with it. With power she folds shut: arms crossed on her
+                    // breast and the wings wrapped round whatever she has drawn in.
+                    float open = Ease(0, .55f, c), reach = Ease(.5f, 1.1f, c), shut = Mathf.Clamp01(p);
+                    float come = .5f + .5f * Mathf.Sin(c * 3.1f - 1.2f), sway = Mathf.Sin(c * 1.55f);
+                    Vector3 wideHigh = new Vector3(.78f, -.5f, .38f), wideLow = new Vector3(.66f, -.08f, .75f);
+                    Vector3 handHigh = new Vector3(.3f, -.42f, .86f), handLow = Vector3.Slerp(new Vector3(.12f, .02f, .99f), new Vector3(.02f, .82f, .57f), come);
+                    Vector3 wrapHigh = new Vector3(-.42f, -.45f, .79f), wrapLow = new Vector3(-.72f, .5f, .46f);
+                    s.Both(Vector3.Slerp(Vector3.Slerp(high, wideHigh, open), wrapHigh, shut), Vector3.Slerp(Vector3.Slerp(low, wideLow, open), wrapLow, shut));
+                    s.rh = Vector3.Slerp(Vector3.Slerp(Vector3.Slerp(high, wideHigh, open), handHigh, reach), wrapHigh, shut);
+                    s.rl = Vector3.Slerp(Vector3.Slerp(Vector3.Slerp(low, wideLow, open), handLow, reach), wrapLow, shut);
+                    s.sweep = Mathf.Lerp(2 - 5 * open, -74, shut); s.lift = Mathf.Lerp(4 + 13 * open, 3, shut); s.curl = Mathf.Lerp(4 - 6 * open, -46, shut);
+                    s.flap = 5 * (1 - shut); s.heave = 6 * (1 - shut);
+                    s.lean = Mathf.Lerp(3 - 8 * open, 9, shut); s.nod = Mathf.Lerp(5 * open, 22, shut); s.twist = 7 * sway * reach * (1 - shut);
+                    s.wrist = 30 * come * reach * (1 - shut); s.rise = .06f * open; s.glow = 1.3f + .5f * come + 2 * shut; quick = Mathf.Lerp(8, 26, shut);
+                    break;
+                }
+                case FoeAct.Gaze:
+                {
+                    // Drawn up tall off the floor, one hand raised beside her face and the other laid across
+                    // her waist, chin down, looking out from under her brows; her wings climb behind her as
+                    // the look gathers (power 0 to 1).
+                    float up = Ease(0, .5f, c), g = Mathf.Clamp01(p);
+                    s.rh = Vector3.Slerp(high, new Vector3(.46f, -.42f, .7f), up); s.rl = Vector3.Slerp(low, new Vector3(-.38f, .74f, .5f), up);
+                    s.lh = Vector3.Slerp(new Vector3(-high.x, high.y, high.z), new Vector3(-.35f, -.78f, .52f), up); s.ll = Vector3.Slerp(new Vector3(-low.x, low.y, low.z), new Vector3(.5f, -.3f, .81f), up);
+                    s.sweep = 8 - 12 * g; s.lift = 8 + 20 * g; s.curl = 2 - 6 * g; s.flap = 3; s.heave = 4;
+                    s.lean = -5 * up; s.twist = -12 * up; s.nod = 11 * up - 9 * g; s.rise = .08f * up + .12f * g; s.wrist = -18 * up;
+                    s.glow = 1 + 3.5f * g; s.legs = up; s.thigh = 6; s.shin = 14; s.foot = 34; quick = 9;
                     break;
                 }
                 case FoeAct.Fall:

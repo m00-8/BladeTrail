@@ -53,6 +53,8 @@ namespace BladeTrail
             int ask=rig.SkillRequest;rig.SkillRequest=-1;
             if(ask<0 || ask>=WarriorRun.SkillCount || !game.SkillsAvailable || !rig.CanUseWeapon || restarting)return;
             if(game.SelectedJob==JobId.Rogue && !(jobs.Active is RogueModule))return;
+            // An archer's skills are shot from the bow, and the bow may be with the smith.
+            if(Archer && BowAway){Note(BowIsAway,1.1f);return;}
             string refusal=game.SkillRefusal(ask);
             if(refusal!=null){if(refusal.Length>0)Note(refusal,.9f);return;}
             if(owed>=0 || !game.Cast(ask))return;
@@ -251,7 +253,7 @@ namespace BladeTrail
         void Struck(Transform enemy,Vector3 where,float lift,int amount,int health,int maximum,bool heavy,DamageOrigin origin=DamageOrigin.Default)
         {
             if(!pops)return;
-            pops.Pop(where+Vector3.up*(lift+.2f),amount,heavy,origin,enemy);
+            pops.Pop(where+Vector3.up*(lift+.2f),amount,heavy,origin,enemy,headBlow);
             if(enemy)pops.Bar(enemy,lift,health,maximum);
         }
         void StruckSlime(FieldSlime victim,Vector3 where,int before,int most,int amount,bool heavy)

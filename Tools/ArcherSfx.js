@@ -148,6 +148,24 @@ function fell() {
   finish("Fell", dense(reverb(x, .14, .76, .45), 1.5), .8);
 }
 
+// An arrow through a foe's head: the same thick blow as any hit, with a dull knock and crack of bone in
+// it and more weight dropping under it, so that it is known at once from a hit on the body. The knock is
+// low and short (nothing bright, nothing that pops) and no low tone is left wavering after it.
+function headshot() {
+  const r = rng(173), n = N(.9), x = new Float32Array(n), br = brown(r);
+  const punch = glide(n, 135, 40, .06), sub = glide(n, 66, 30, .22), knock = glide(n, 520, 190, .014), knock2 = glide(n, 380, 150, .016, .05);
+  const meat = new Biquad("lp", 1000, .7), crack = new Biquad("bp", 760, 2.2), crack2 = new Biquad("bp", 1250, 1.6), whoomp = new Biquad("bp", 170, 1), slap = new Biquad("bp", 360, 1.2);
+  const grit = crackle(n, r, t => t < .01 ? 0 : 1500 * Math.exp(-(t - .01) / .04), .0009);
+  for (let i = 0; i < n; i++) {
+    const t = i / SR, w = r() * 2 - 1;
+    const v = punch[i] * env(t, .001, .13) * 1.3 + sub[i] * env(t, .004, .16) * 1.2 + meat.run(br() * .8 + w * .4) * env(t, .0012, .06) * 1.8
+      + slap.run(w) * env(t, .001, .03) * 1.1 + whoomp.run(w) * env(t, .008, .12) * 1.5
+      + knock[i] * env(t, .0015, .024) * 1.9 + knock2[i] * env(t - .05, .002, .03) * 1.1 + crack.run(grit[i]) * 3 + crack2.run(grit[i]) * 1.5;
+    x[i] = sat(v, 1.9);
+  }
+  finish("Headshot", dense(reverb(x, .13, .72, .5), 1.6), .9);
+}
+
 // Arrow into the earth: a dull thud, grit spraying, the shaft shivering.
 function thud() {
   const r = rng(23), n = N(.42), x = new Float32Array(n), br = brown(r);
@@ -498,7 +516,7 @@ function focus() {
   finish("Focus", reverb(x, .12, .75, .3), .8);
 }
 
-hit("Thunk", 11, .55, 0); hit("ThunkHeavy", 13, .8, 1); smite(); pierceHit(); fell();
+hit("Thunk", 11, .55, 0); hit("ThunkHeavy", 13, .8, 1); headshot(); smite(); pierceHit(); fell();
 thud(); blaze(); split();
 boom("Blast", 101, 1.7, .15);
 boom("Crown", 103, 2.9, .55);

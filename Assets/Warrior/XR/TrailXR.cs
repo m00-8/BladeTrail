@@ -798,7 +798,7 @@ namespace BladeTrail
             if (SmoothTurning)
             {
                 // Sideways only, so a push up or down for a skill does not also spin the view.
-                if (Mathf.Abs(r.x) > NeutralThreshold && Mathf.Abs(r.x) > Mathf.Abs(r.y))
+                if (Mathf.Abs(r.x) > .36f && Mathf.Abs(r.x) > Mathf.Abs(r.y))
                     smoothTurn.rightHandTurnInput.manualValue = new Vector2(r.x, 0);
             }
             else turn.rightHandTurnInput.manualValue=new Vector2(snap,0);
@@ -908,7 +908,7 @@ namespace BladeTrail
             SmoothTurning = on;
             turn.enabled = !on;
             smoothTurn.enabled = on;
-            turnLatched = true;
+            stickGesture.RequireNeutral();
             // One pulse for snap, a longer one for smooth, so the change can be felt without looking.
             Buzz(true, 0.5f, on ? 0.25f : 0.08f);
             Buzz(false, 0.5f, on ? 0.25f : 0.08f);

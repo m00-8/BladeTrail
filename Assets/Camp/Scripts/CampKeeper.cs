@@ -55,6 +55,88 @@ namespace BladeTrail
         Vector3 workSpot;
         bool serving, struck;
 
+        // ---- a customer's work
+
+        // A weapon handed over the counter to be worked. The smith comes to the counter and holds the
+        // tongs out (Offering); the piece is put in them (Hand); it is carried to the anvil and beaten the
+        // number of times asked, Struck telling of each blow as it lands; then it is brought back and held
+        // out again (Finished and Offering) until it is taken (Collect). While the smith has it, the piece
+        // is moved here, after the bones, so that it sits in the jaws exactly.
+        enum Job { None, Take, Carry, Beat, Return, Give }
+        Job job; Transform piece; int blows, blow; float offer, carrying, lastBlow;
+        MeshFilter tongs; Mesh tongsAndBar, tongsAlone;
+        // The blow that has just landed, of how many, and where on the anvil.
+        public event System.Action<int, int, Vector3> Struck;
+        public bool CanWork => craft == Craft.Hammer && path != null && anvil && toolL && toolR && handL && handR && upperArmL && forearmL;
+        public bool Busy => job != Job.None;
+        public bool Offering => (job == Job.Take || job == Job.Give) && offer >= 1;
+        public bool Finished => job == Job.Give;
+        // Where the tongs hold a piece, in the tongs' own space: gripped at its middle, lying across them
+        // with its back to the smith. On the anvil the part that is beaten lies this far to the side of the
+        // jaws, and its middle this far above the face.
+        static readonly Vector3 InJaws = new Vector3(0, -.43f, 0);
+        static readonly Quaternion JawTurn = Quaternion.LookRotation(Vector3.up, Vector3.forward);
+        const float JawReach = .43f, PieceAside = .16f, PieceHalf = .021f, PieceSlope = 12f;
+
+        public bool Commission(int count)
+        {
+            if (!CanWork || Busy || count < 1) return false;
+            job = Job.Take; blows = count; blow = 0; offer = 0;
+            Bar(false);
+            return true;
+        }
+        // Where a piece in the tongs is just now.
+        public void Jaws(out Vector3 at, out Quaternion turn)
+        {
+            at = toolL.TransformPoint(InJaws); turn = toolL.rotation * JawTurn;
+        }
+        public void Hand(Transform work)
+        {
+            if (job != Job.Take || !work) return;
+            piece = work; job = Job.Carry;
+        }
+        public Transform Collect()
+        {
+            if (job != Job.Give) return null;
+            var work = piece;
+            piece = null; job = Job.None; blows = blow = 0;
+            Bar(true);
+            return work;
+        }
+        // The bar from the fire is part of the tongs' own model, the second of its two materials. With a
+        // customer's piece in the jaws it is left out.
+        void Bar(bool shown)
+        {
+            if (!tongs && toolL) tongs = toolL.GetComponent<MeshFilter>();
+            if (!tongs) return;
+            if (!tongsAndBar) tongsAndBar = tongs.sharedMesh;
+            if (!tongsAlone && tongsAndBar && tongsAndBar.isReadable && tongsAndBar.subMeshCount > 1)
+            {
+                tongsAlone = Instantiate(tongsAndBar);
+                tongsAlone.name = tongsAndBar.name + " (empty)";
+                tongsAlone.SetTriangles(new int[0], 1);
+            }
+            tongs.sharedMesh = shown || !tongsAlone ? tongsAndBar : tongsAlone;
+        }
+        void OnDestroy() { if (tongsAlone) Destroy(tongsAlone); }
+
+        // The tongs held out in front with a piece in them: low and close while it is carried, out over
+        // the counter and tipped towards the customer while it is given or taken.
+        void Bear()
+        {
+            bool held = job != Job.None && job != Job.Beat;
+            carrying = Mathf.MoveTowards(carrying, held && working <= 0 ? 1 : 0, Time.deltaTime * 4f);
+            bool counter = (job == Job.Take || job == Job.Give) && walked <= 0 && Mathf.Abs(Mathf.DeltaAngle(facing, homeTurn)) < 4;
+            offer = Mathf.MoveTowards(offer, counter ? 1 : 0, Time.deltaTime * 3.2f);
+            if (carrying <= 0) return;
+            float o = Mathf.SmoothStep(0, 1, offer);
+            Vector3 grip = transform.TransformPoint(Vector3.Lerp(new Vector3(-.22f, 1.12f, .22f), new Vector3(-.14f, 1.3f, .3f), o));
+            float down = Mathf.Lerp(30, 20, o) * Mathf.Deg2Rad;
+            Vector3 way = transform.forward * Mathf.Cos(down) - transform.up * Mathf.Sin(down);
+            Quaternion pointing = Quaternion.LookRotation(Vector3.Cross(transform.up, -way), -way);
+            Reach(upperArmL, forearmL, handL, turnL, offL, grip, pointing, transform.rotation * new Vector3(-.7f, -.5f, -.4f), Mathf.SmoothStep(0, 1, carrying));
+        }
+
         // Where a customer stands: in front of the counter, wherever the keeper is just now.
         public Vector3 Front
         {
@@ -221,23 +303,29 @@ namespace BladeTrail
             Vector3 up = Vector3.up, face = anvil.position;
             // The hot end of the bar rests on the face, the tongs sloping down to it from the smith's left
             // hand, held out to the side of the apron; it is turned a little between blows.
-            Vector3 fromLeft = face - upperArmL.position; fromLeft.y = 0; fromLeft = Quaternion.AngleAxis(22, up) * fromLeft.normalized;
-            Vector3 lie = Quaternion.AngleAxis(24, Vector3.Cross(up, fromLeft)) * fromLeft;
-            Vector3 barMiddle = face + up * (BarHalf + .004f) + lie * (raise * .02f);
-            Quaternion barTurn = Quaternion.LookRotation(Vector3.Cross(up, -lie), -lie) * Quaternion.AngleAxis(Mathf.Sin(beat * 2.5f) * 14f * raise, Vector3.up);
+            // A customer's piece is held across the anvil instead, nearly level, the tongs gripping it
+            // beside the face and the part that is beaten lying on it; it is rolled a little between blows.
+            bool work = piece;
+            Vector3 fromLeft = face - upperArmL.position; fromLeft.y = 0; fromLeft = Quaternion.AngleAxis(work ? -6 : 22, up) * fromLeft.normalized;
+            Vector3 lie = Quaternion.AngleAxis(work ? PieceSlope : 24, Vector3.Cross(up, fromLeft)) * fromLeft;
+            Vector3 barMiddle = work ? face + up * (PieceHalf + .003f) + Vector3.Cross(up, -lie).normalized * PieceAside + lie * (raise * .012f)
+                : face + up * (BarHalf + .004f) + lie * (raise * .02f);
+            Quaternion barTurn = Quaternion.LookRotation(Vector3.Cross(up, -lie), -lie) *
+                (work ? Quaternion.AngleAxis(Mathf.Sin(beat * 2.5f) * 7f * raise, Vector3.forward) : Quaternion.AngleAxis(Mathf.Sin(beat * 2.5f) * 14f * raise, Vector3.up));
+            float thick = work ? PieceHalf : BarHalf, reach = work ? JawReach : BarReach;
 
             // The hammer swings in the upright plane through the right shoulder and the work. Down, its
             // haft lies almost level and the lower face of the head is flat on the bar.
             Vector3 ahead = face - upperArm.position; ahead.y = 0; ahead.Normalize();
             float tilt = Mathf.Lerp(-10, 112, raise) * Mathf.Deg2Rad;
             Vector3 haft = ahead * Mathf.Cos(tilt) + up * Mathf.Sin(tilt), under = ahead * Mathf.Sin(tilt) - up * Mathf.Cos(tilt);
-            Vector3 struckAt = face + up * (BarHalf * 2 - jolt * .004f);
+            Vector3 struckAt = face + up * (thick * 2 - jolt * .004f);
             Vector3 low = struckAt - under * HeadHalf - haft * HaftReach;
             Vector3 high = upperArm.position + up * .2f + ahead * .2f;
             // Out and over rather than straight up, so the head comes down from above the work.
             Vector3 grip = Vector3.Lerp(low, high, raise) + ahead * (Mathf.Sin(raise * Mathf.PI) * .08f);
             // Where an arm would fall short, the smith bends that much closer to the work.
-            Vector3 hold = barMiddle - lie * BarReach;
+            Vector3 hold = barMiddle - lie * reach;
             if (pelvis)
                 for (int pass = 0; pass < 2; pass++)
                 {
@@ -272,23 +360,29 @@ namespace BladeTrail
                 Vector3 gap = eye.transform.position - Front; gap.y = 0;
                 serving = gap.sqrMagnitude < (serving ? (attend + 1.4f) * (attend + 1.4f) : attend * attend);
             }
-            float goal = serving ? 0 : total;
+            // A customer's work comes before the customer: to the anvil with it, and back to the counter.
+            bool errand = job != Job.None;
+            bool toWork = errand ? job == Job.Carry || job == Job.Beat : !serving;
+            float goal = toWork ? total : 0;
             bool moving = !Mathf.Approximately(walked, goal);
+            if (job == Job.Carry && !moving) job = Job.Beat;
             // The tool is lifted clear before the keeper steps away from the work.
-            working = Mathf.MoveTowards(working, !moving && !serving && Mathf.Abs(Mathf.DeltaAngle(facing, workTurn)) < 4 ? 1 : 0, dt * 3f);
+            working = Mathf.MoveTowards(working, !moving && toWork && job != Job.Carry && Mathf.Abs(Mathf.DeltaAngle(facing, workTurn)) < 4 ? 1 : 0, dt * 3f);
+            if (job == Job.Return && !moving && working <= 0 && Mathf.Abs(Mathf.DeltaAngle(facing, homeTurn)) < 4) job = Job.Give;
             float want;
             if (moving && working <= 0)
             {
                 float before = walked;
-                walked = Mathf.MoveTowards(walked, goal, dt * 1.5f);
+                // With work in hand the smith does not dawdle.
+                walked = Mathf.MoveTowards(walked, goal, dt * (errand ? 2.4f : 1.5f));
                 transform.localPosition = Along(walked, out Vector3 way);
                 if (walked < before) way = -way;
                 want = Mathf.Atan2(way.x, way.z) * Mathf.Rad2Deg;
-                stride += dt * 9f;
+                stride += dt * (errand ? 12f : 9f);
             }
             else
             {
-                want = serving ? homeTurn : workTurn;
+                want = toWork ? workTurn : homeTurn;
                 stride = 0;
             }
             facing = Mathf.MoveTowardsAngle(facing, want, dt * 300f);
@@ -330,8 +424,12 @@ namespace BladeTrail
             beat += Time.deltaTime;
             if (craft == Craft.Hammer)
             {
-                // Up slowly, down fast, and a breath on the iron before the next blow.
-                float p = beat % 1.25f / 1.25f;
+                // Up slowly, down fast, and a breath on the iron before the next blow. A customer's piece is
+                // beaten quicker, and after the last blow the hammer rests on it until it is lifted away.
+                bool beating = job == Job.Beat;
+                float period = beating ? .92f : 1.25f;
+                float p = beat % period / period;
+                if (blows > 0 && blow >= blows && (beating || job == Job.Return)) p = Mathf.Min(.999f, .75f + (Time.time - lastBlow) / period);
                 float raise = p < .62f ? Mathf.SmoothStep(0, 1, p / .62f) : p < .75f ? 1 - (p - .62f) / .13f : 0;
                 raise = raise * raise * (3 - 2 * raise);
                 // The blow comes from the legs and the back: up on straight legs with the shoulders
@@ -357,9 +455,17 @@ namespace BladeTrail
                 if (p >= .75f && !struck && working >= 1)
                 {
                     struck = true;
-                    if (strike) strike.Emit(14);
+                    if (beating && blow < blows)
+                    {
+                        blow++; lastBlow = Time.time;
+                        if (strike) strike.Emit(blow == blows ? 70 : 26);
+                        if (Struck != null) Struck(blow, blows, anvil ? anvil.position + Vector3.up * (PieceHalf * 2) : transform.position);
+                    }
+                    else if (!beating && strike) strike.Emit(14);
                 }
                 else if (p < .5f) struck = false;
+                // The last blow is left to ring before the piece is taken up.
+                if (beating && blow >= blows && Time.time - lastBlow > .55f) job = Job.Return;
             }
             else
             {
@@ -399,8 +505,15 @@ namespace BladeTrail
                     if (chest) chest.rotation = Quaternion.AngleAxis(Mathf.Sin(stride) * 5f, transform.up) * chest.rotation;
                 }
                 Work();
+                // The arm is let down again by itself once the piece has been taken.
+                if ((job != Job.None || carrying > 0) && upperArmL && forearmL && handL && toolL) Bear();
             }
             Carry();
+            if (piece && toolL)
+            {
+                Jaws(out Vector3 at, out Quaternion lying);
+                piece.SetPositionAndRotation(at, lying);
+            }
             if (!head) return;
             float wantYaw = 0, wantPitch = 0;
             if (eye)

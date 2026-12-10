@@ -12,7 +12,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 323d71788dcf5ca4b9cb3c4a90e38335, type: 3}
   m_Name: OpenXRLifeCycleFeature Android
   m_EditorClassIdentifier: Unity.XR.MetaOpenXR::UnityEngine.XR.OpenXR.Features.Meta.OpenXRLifeCycleFeature
-  m_enabled: 0
+  m_enabled: 1
   nameUi: 
   version: 0.1.0
   featureIdInternal: MetaOpenXR-OpenXRLifeCycle
@@ -804,7 +804,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 4f61610f95074135a9fd060fc37c4788, type: 3}
   m_Name: BoundaryVisibilityFeature Android
   m_EditorClassIdentifier: Unity.XR.MetaOpenXR::UnityEngine.XR.OpenXR.Features.Meta.BoundaryVisibilityFeature
-  m_enabled: 0
+  m_enabled: 1
   nameUi: 'Meta Quest: Boundary Visibility'
   version: 0.1.0
   featureIdInternal: com.unity.openxr.feature.meta-boundary-visibility
@@ -1168,7 +1168,11 @@ MonoBehaviour:
   m_Name: Standalone
   m_EditorClassIdentifier: Unity.XR.OpenXR::UnityEngine.XR.OpenXR.OpenXRSettings
   features:
+  - {fileID: 218509628468497513}
+  - {fileID: 7754637383672825295}
+  - {fileID: 2064906536155979979}
   - {fileID: -1745952775498998801}
+  - {fileID: -7354125393247948860}
   - {fileID: 2369262169046653219}
   - {fileID: -3833526709463342772}
   - {fileID: -7118201444153441660}
@@ -1179,6 +1183,18 @@ MonoBehaviour:
   - {fileID: -549089838429825}
   - {fileID: -3607673591738080131}
   - {fileID: 4765670043061811042}
+  - {fileID: -1497608829416247457}
+  - {fileID: -4605653458328103350}
+  - {fileID: -815548150207366666}
+  - {fileID: 4190810514961918496}
+  - {fileID: 2416123710524952168}
+  - {fileID: 8659970719360853951}
+  - {fileID: 8431128191946276428}
+  - {fileID: -843430068679597888}
+  - {fileID: 9041645360813515726}
+  - {fileID: -7980851216886271641}
+  - {fileID: 5363382103821419505}
+  - {fileID: -7266657675983154235}
   - {fileID: -8424031082047357879}
   - {fileID: -6494177818863828983}
   - {fileID: 7871523961331248347}
@@ -1187,22 +1203,6 @@ MonoBehaviour:
   - {fileID: -4035956673929002657}
   - {fileID: 1453792519634907780}
   - {fileID: 810054208704500640}
-  - {fileID: 7754637383672825295}
-  - {fileID: 2064906536155979979}
-  - {fileID: -7354125393247948860}
-  - {fileID: -7980851216886271641}
-  - {fileID: 5363382103821419505}
-  - {fileID: 4190810514961918496}
-  - {fileID: 2416123710524952168}
-  - {fileID: -1497608829416247457}
-  - {fileID: 8431128191946276428}
-  - {fileID: -815548150207366666}
-  - {fileID: -4605653458328103350}
-  - {fileID: 218509628468497513}
-  - {fileID: 9041645360813515726}
-  - {fileID: -7266657675983154235}
-  - {fileID: 8659970719360853951}
-  - {fileID: -843430068679597888}
   customLoaderName: 
   m_renderMode: 1
   m_latencyOptimization: 0
@@ -1348,7 +1348,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 076937beb8763d94790d2e9cc1248ac8, type: 3}
   m_Name: ARSessionFeature Android
   m_EditorClassIdentifier: Unity.XR.MetaOpenXR::UnityEngine.XR.OpenXR.Features.Meta.ARSessionFeature
-  m_enabled: 0
+  m_enabled: 1
   nameUi: 'Meta Quest: Session'
   version: 0.1.0
   featureIdInternal: com.unity.openxr.feature.arfoundation-meta-session
@@ -1596,7 +1596,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 7e567abbf4d944210acb6315178bb015, type: 3}
   m_Name: ARCameraFeature Android
   m_EditorClassIdentifier: Unity.XR.MetaOpenXR::UnityEngine.XR.OpenXR.Features.Meta.ARCameraFeature
-  m_enabled: 0
+  m_enabled: 1
   nameUi: 'Meta Quest: Camera (Passthrough)'
   version: 0.1.0
   featureIdInternal: com.unity.openxr.feature.arfoundation-meta-camera
@@ -1688,7 +1688,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: d00bb9c182ae8406ca03773119fa07ea, type: 3}
   m_Name: ARPlaneFeature Android
   m_EditorClassIdentifier: Unity.XR.MetaOpenXR::UnityEngine.XR.OpenXR.Features.Meta.ARPlaneFeature
-  m_enabled: 0
+  m_enabled: 1
   nameUi: 'Meta Quest: Planes'
   version: 0.1.0
   featureIdInternal: com.unity.openxr.feature.arfoundation-meta-plane
@@ -2803,7 +2803,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 6096094d69d82cc40947df806f66ab34, type: 3}
   m_Name: OpenXRCompositionLayersFeature Android
   m_EditorClassIdentifier: Unity.XR.OpenXR::UnityEngine.XR.OpenXR.Features.CompositionLayers.OpenXRCompositionLayersFeature
-  m_enabled: 0
+  m_enabled: 1
   nameUi: Composition Layers Support
   version: 1.0.0
   featureIdInternal: com.unity.openxr.feature.compositionlayers

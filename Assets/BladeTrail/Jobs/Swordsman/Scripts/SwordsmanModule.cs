@@ -21,6 +21,11 @@ namespace BladeTrail
         public float GuardStarted {get;private set;}=-9;
         public float LastStrike {get;private set;}=-9;
         bool auxiliary;
+        // Set by the walker each frame in the headset. The stroke is drawn with the point of the sword
+        // (already laid onto the seal plane), and a raised shield guards as the sword does.
+        [System.NonSerialized] public Vector3? Stroke;
+        [System.NonSerialized] public bool ShieldGuard;
+        [System.NonSerialized] public float ShieldSquare;
         public override void Input(JobButton button,bool pressed){if(button==JobButton.Auxiliary)auxiliary=pressed;}
         public override void Cancel(){trace.Clear();Charge=0;auxiliary=Guarding=Perfect=false;GuardStarted=-9;}
         public void ResetTrace(){trace.Clear();}
@@ -30,10 +35,11 @@ namespace BladeTrail
             if(!frame.PalmTracked || !frame.HeadTracked){Cancel();return;}
             var local=Quaternion.Inverse(frame.Facing)*(frame.Palm.position-frame.Head.position);
             bool pose=frame.Desktop ? auxiliary : local.z>.08f && local.z<.92f && Mathf.Abs(local.x)<.27f && Mathf.Abs(local.y+.07f)<.16f;
+            if(ShieldGuard)pose=true;
             if(pose && !Guarding)GuardStarted=frame.Time;
             Guarding=pose;
             Perfect=pose && frame.Time-GuardStarted<.28f && (frame.Desktop ||
-                Mathf.Abs(Vector3.Dot(frame.Palm.rotation*Vector3.right,frame.Facing*Vector3.right))>=.7f);
+                Mathf.Abs(Vector3.Dot(frame.Palm.rotation*Vector3.right,frame.Facing*Vector3.right))>=.7f || ShieldGuard && ShieldSquare>=.7f);
             if(frame.ChargeHeld && Charge<1)
             {
                 Charge=Mathf.Min(1,Charge+frame.Delta/1.1f);
@@ -41,7 +47,7 @@ namespace BladeTrail
             }
             var target=Context.Aim?.Invoke(reach);
             if(target==null || !target.Vulnerable || frame.Time-LastStrike<.48f ||
-                (frame.Desktop && pose) || local.z<.04f || local.z>.97f){trace.Clear();return;}
+                (frame.Desktop && pose) || ShieldGuard || (local=Stroke??local).z<.04f || local.z>.97f){trace.Clear();return;}
             int grade=trace.Sample(local.x,local.y+.24f,frame.Time);
             if(frame.Quick)grade=1;
             if(grade==0)return;

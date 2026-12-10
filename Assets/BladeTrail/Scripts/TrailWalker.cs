@@ -24,7 +24,7 @@ namespace BladeTrail
         Transform[] stops;
         RigDriver rig; TrailDesktop desk; TrailHud hud; TrailEffects fx;
         JobHost jobs;
-        IgrisCourt court;
+        IgrisCourt igrisCourt;
         GuardianTarget guardian;
         SwordsmanModule swordsman => jobs ? jobs.Active as SwordsmanModule : null;
         bool guarded => jobs && jobs.Active is IJobDefense defense && defense.Guarding && game.HasImpact;
@@ -61,7 +61,7 @@ namespace BladeTrail
             stage=TrailEffects.Root("Blade Trail • encounter",null);
             ValleyWalk.Clear();ValleyLayout.Register();CampMap.Register();
             stage.gameObject.AddComponent<TrailWorld>().Build();
-            court=stage.gameObject.AddComponent<IgrisCourt>();court.Build();
+            igrisCourt=stage.gameObject.AddComponent<IgrisCourt>();igrisCourt.Build();
             fx=stage.gameObject.AddComponent<TrailEffects>();fx.Build(eye);
             stage.gameObject.AddComponent<ValleyAir>().Build(head,GameObject.Find("Mill wheel").transform,GameObject.Find("Astrarium").transform);
             hud=stage.gameObject.AddComponent<TrailHud>();hud.Build(eye,vr);
@@ -349,14 +349,16 @@ namespace BladeTrail
         }
         void PoseHands()
         {
-            bool l=rig.WeaponInHand(true)||rig.ArrowHand==0||(rig.PotionHeld&&Vector3.Distance(left.position,potion.transform.position)<.17f)||(rig.ManaHeld&&Vector3.Distance(left.position,manaVial.transform.position)<.17f)||(rig.Pulling&&!rig.LeftHeld);
+            // A hand whose bow is with the smith holds nothing.
+            bool empty=rig.Bow && BowAway;
+            bool l=rig.WeaponInHand(true)&&!empty||rig.ArrowHand==0||(rig.PotionHeld&&Vector3.Distance(left.position,potion.transform.position)<.17f)||(rig.ManaHeld&&Vector3.Distance(left.position,manaVial.transform.position)<.17f)||(rig.Pulling&&!rig.LeftHeld);
             // Drawing the string on the desktop, the right hand does not make a fist: its fingers hook
             // round the string at the nock over the open hand (TrailGrasp.Hook).
             bool hook=desk && rig.Held && rig.Bow && rig.LeftHeld && desk.OnString;
-            bool r=!hook && (rig.WeaponInHand(false)||rig.ArrowHand==1||(rig.PotionHeld&&Vector3.Distance(right.position,potion.transform.position)<.17f)||(rig.ManaHeld&&Vector3.Distance(right.position,manaVial.transform.position)<.17f)||(rig.Pulling&&rig.LeftHeld));
+            bool r=!hook && (rig.WeaponInHand(false)&&!empty||rig.ArrowHand==1||(rig.PotionHeld&&Vector3.Distance(right.position,potion.transform.position)<.17f)||(rig.ManaHeld&&Vector3.Distance(right.position,manaVial.transform.position)<.17f)||(rig.Pulling&&rig.LeftHeld));
             if(l!=gripL){gripL=l;TrailArt.Play(handL,l?"Grip":"Open");}
             // Both desktop and tracked hands can hold the bow.
-            bool bowHand=rig.Held&&rig.Bow&&(vr || !rig.PotionHeld&&!rig.ManaHeld);
+            bool bowHand=rig.Held&&rig.Bow&&!empty&&(vr || !rig.PotionHeld&&!rig.ManaHeld);
             if(grasp){grasp.Held=l;grasp.Tight=bowHand&&rig.LeftHeld;}
             if(graspR){graspR.Held=r;graspR.Tight=bowHand&&!rig.LeftHeld;graspR.Hook=hook;}
             if(vr)
@@ -387,11 +389,12 @@ namespace BladeTrail
             {
                 if(Vector3.Distance(head.position,previousHead)>3f && Now-startedAt>.5f)hud.Fade();
                 previousHead=head.position;
-                Hands();
+                Hands();ShieldStep();
                 if(!capture)Trade();else Elixirs();
                 Arrival();Pursuit();Hunt();
                 float sight=Archer?bowSight:jobs.Active is RogueModule rogue?rogue.reach:swordReach;
                 targetSlime=game.InField ? Aim(Feet,Facing*Vector3.forward,sight) : null;
+                if(!capture)SwordsmanSenses();
                 if(!capture)jobs.Tick(JobFrame.Sample(rig,head,left,right));
                 if(game.Area==Zone.Guardian && (BossInReach || Archer && Nave>=87 || game.Attack!=Pattern.None)) Battle();
                 if(!game.Finished && !capture && Archer)Archery();
@@ -464,7 +467,7 @@ namespace BladeTrail
                 {
                     bool best=result==Result.Perfect;
                     Note(best?"완벽 패링  ·  시간 감속":"패링 성공",.75f);
-                    fx.Sound(best?"Perfect":"Guard");rig.Buzz(rig.LeftHeld,.8f,.14f);hud.Flash(false);
+                    fx.Sound(best?"Perfect":"Guard");rig.Buzz(rig.LeftHeld,.8f,.14f);if(shieldGuard)rig.Buzz(ShieldLeft,1f,.18f);hud.Flash(false);
                     fx.Spark(head.position+face*new Vector3(0,-.06f,.87f));
                     if(best){Time.timeScale=.36f;slowEnd=Now+.42f;}
                     if(game.Attack==Pattern.None)TrailArt.Play(boss,"Idle");
@@ -500,6 +503,7 @@ namespace BladeTrail
         void OnSlimeHit(FieldSlime attacker)
         {
             if(game.Concealed || !game.InField || !attacker.Alive || Now-recentDash<.54f || HealerBlocks(attacker))return;
+            if(ShieldStops(attacker))return;
             var result=game.ReceiveSlimeHit(attacker.Kind==SlimeKind.Golem?22:6);
             (jobs.Active as IJobImpactListener)?.OnPlayerImpact(result,game.Hp);
             if(result==Result.None)return;
@@ -540,11 +544,16 @@ namespace BladeTrail
             }
             if(show){
                 fx.Point.GetComponent<Renderer>().sharedMaterial=fx.Gold;
-                fx.Guide.SetPositionAndRotation(head.position+f*new Vector3(0,-.24f,.86f),f);
+                // In the headset the seals hang further off, and larger by as much, so they fill the same of the view.
+                float off=BladeDraws?SealFar/SealPlane:1;
+                fx.Guide.SetPositionAndRotation(head.position+f*(new Vector3(0,-.24f,.86f)*off),f);fx.Guide.localScale=Vector3.one*off;
                 fx.Seal(swordsman.TraceIndex);
                 Vector3 local=Quaternion.Inverse(f)*(Palm.position-head.position);
-                fx.Point.position=head.position+f*new Vector3(Mathf.Clamp(local.x,-.36f,.36f),Mathf.Clamp(local.y,-.52f,.12f),.845f);
+                // In the headset the marker rides on the point of the sword, and that is what draws the stroke.
+                if(BladeDraws)fx.Point.position=BladeMark;
+                else fx.Point.position=head.position+f*new Vector3(Mathf.Clamp(local.x,-.36f,.36f),Mathf.Clamp(local.y,-.52f,.12f),.845f);
             }
+            fx.Point.localScale=Vector3.one*(show&&BladeDraws?.05f:.022f);
             bool line=game.HasImpact && (a==Pattern.Double||a==Pattern.Overhead||a==Pattern.Sweep);
             fx.Warning.gameObject.SetActive(line);fx.Floor.gameObject.SetActive(a==Pattern.Rush&&game.HasImpact);
             if(line)

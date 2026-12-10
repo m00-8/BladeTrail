@@ -47,13 +47,15 @@ namespace BladeTrail
             if(!SkillsAvailable)return "";
             if(Unlimited)return null;
             if(waits[skill]>0)return SkillName(Class,skill)+"  ·  "+waits[skill].ToString("0.0")+"초 뒤 사용 가능";
-            if(Mana<costs[skill])return SkillName(Class,skill)+"  ·  마력이 "+(costs[skill]-Mana)+" 부족합니다";
+            if(!SkillsFree && Mana<costs[skill])return SkillName(Class,skill)+"  ·  마력이 "+(costs[skill]-Mana)+" 부족합니다";
             return null;
         }
+        // The swordsman's skills cost no mana: only their rest.
+        public bool SkillsFree => Class==Role.Swordsman;
         public bool Cast(int skill)
         {
             if(SkillRefusal(skill)!=null)return false;
-            if(!Unlimited){Mana-=costs[skill]; waits[skill]=rests[skill];}
+            if(!Unlimited){if(!SkillsFree)Mana-=costs[skill]; waits[skill]=rests[skill];}
             return true;
         }
         public void Recover(float delta)

@@ -37,6 +37,7 @@ namespace BladeTrail
             hollow=stage.gameObject.AddComponent<HuntGround>();
             hollow.Build(SlimeKind.Succubus,HuntMap.Hollow,HuntMap.Radius,1,7f,HuntMap.AltarRadius+1.2f,
                 new SlimeStats{health=HollowBoss.Health,detection=40,abandon=80,leash=80,speed=2.5f,attackRange=14f,attackCooldown=2.6f},HollowBoss.Size);
+            quarry.Quota=GolemQuota;
             quarry.PlayerHit+=OnSlimeHit;hollow.PlayerHit+=OnSwat;
             hollow.Charmed+=OnCharm;
             hollow.Swung+=OnSwing;
@@ -116,6 +117,7 @@ namespace BladeTrail
         void OnHuntKill(FieldSlime victim)
         {
             game.CountHuntDeath();
+            if(victim.Kind==SlimeKind.Golem){golemsDown++;lastGolem=victim.transform.position;}
             Bounty(victim);
         }
 

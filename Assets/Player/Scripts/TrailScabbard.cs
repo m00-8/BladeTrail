@@ -13,7 +13,7 @@ namespace BladeTrail
 
         // From the eyes of the body's frame to the mouth of the scabbard, and the way the blade points.
         // Behind the left hip: the flask rides on the belt at the side, and a hand reaching for one must not find the other.
-        static readonly Vector3 Hip = new Vector3(-.2f, -.69f, -.21f), Down = new Vector3(-.06f, -.86f, -.5f);
+        static readonly Vector3 Hip = new Vector3(-.24f, -.64f, -.05f), Down = new Vector3(-.06f, -.86f, -.5f);
         const float Long = .98f;
 
         TrailRanger ranger; Transform head; int placed = -1;

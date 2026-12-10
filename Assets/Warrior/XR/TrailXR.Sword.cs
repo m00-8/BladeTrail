@@ -24,8 +24,9 @@ namespace BladeTrail
 
         // ---------------------------------------------------------------- the scabbard
 
-        const float Feel = .3f;    // a hand this near the scabbard begins to feel it
-        const float Seat = .13f;   // and this near, the sword is at its mouth
+        const float Feel = .42f;   // a hand this near the scabbard begins to feel it
+        const float Seat = .25f;   // this near, a squeeze of the grip draws or sheathes: generous, the hip has nothing else on it
+        const float Mouth = .13f;  // and only this near does a sword held still slide home by itself
         TrailScabbard scabbard;
         readonly float[] pulseAt = new float[2], dwell = new float[2];
         readonly bool[] away = new bool[2], seated = new bool[2];
@@ -39,7 +40,7 @@ namespace BladeTrail
         {
             if (!scabbard) return false;
             return holds ? Vector3.Distance(hand.transform.position, scabbard.SwordAt) < Seat
-                         : Vector3.Distance(hand.transform.position, scabbard.Hilt) < Seat + .03f;
+                         : Vector3.Distance(hand.transform.position, scabbard.Hilt) < Seat + .05f;
         }
 
         void SwordStep()
@@ -69,7 +70,7 @@ namespace BladeTrail
                 bool free = !Held && !hand.hasSelection;
                 float far = holds ? Vector3.Distance(hand.transform.position, home) : free ? Vector3.Distance(hand.transform.position, hilt) : 9f;
                 // An empty hand feels it from closer in, so that reaching for a flask is not mistaken for reaching for the hilt.
-                float feel = holds ? Feel : .18f;
+                float feel = holds ? Feel : .34f;
 
                 // The scabbard draws the hand in: a tick that quickens and hardens the nearer it comes.
                 if (far < feel && now >= pulseAt[i])
@@ -86,7 +87,7 @@ namespace BladeTrail
                 if (!holds) { dwell[i] = 0; away[i] = false; continue; }
                 // A sword just drawn has to leave before it can go home again.
                 if (far > Feel + .05f) away[i] = true;
-                dwell[i] = at && away[i] && handSpeed[i].magnitude < .7f ? dwell[i] + dt : 0;
+                dwell[i] = far < Mouth && away[i] && handSpeed[i].magnitude < .7f ? dwell[i] + dt : 0;
                 // Held at the mouth for a moment, it slides home by itself.
                 if (dwell[i] > .3f && now - releasedAt >= ReleaseGuard) { dwell[i] = 0; ReturnRelic(); }
             }
@@ -147,12 +148,12 @@ namespace BladeTrail
 
         void Strokes(float now)
         {
-            if (!(Held && !Bow && gripOwner is XRDirectInteractor hand)) { stance = false; return; }
+            if (!(Held && !Bow && gripOwner is XRDirectInteractor hand)) { stance = SwordStance = false; return; }
             int i = ReferenceEquals(hand, leftInteractor) ? 0 : 1;
             bool squeezed = hand.selectInput.ReadIsPerformed() && !Rooted && !AtScabbard(hand, true);
             // A tick as the stance is taken.
             if (squeezed && !stance) Buzz(i == 0, .2f, .03f);
-            stance = squeezed;
+            stance = SwordStance = squeezed;
             if (!squeezed) return;
             Vector3 at = handWas[i], speed = handSpeed[i];
             if (at.y > .05f) raisedAt = now;

@@ -20,7 +20,7 @@ namespace BladeTrail
             skills.Loud=(key,where,volume,reach,pitch)=>fx.At(key,where,volume,reach,pitch);
             // The archer's blows are felt through the view, less the further off they go.
             skills.Shake=(where,amount)=>{if(Archer)rig.Shake(amount*Mathf.Lerp(1f,.3f,Mathf.InverseLerp(8f,45f,Vector3.Distance(where,head.position))));};
-            if(archery)archery.Skills=skills;
+            if(archery){archery.Skills=skills;skills.GuardianHead=archery.GuardianHead;}
         }
 
         int owed=-1; float owedAt,owedFrom;
@@ -44,12 +44,15 @@ namespace BladeTrail
             Developer();
 #endif
             game.Recover(Time.deltaTime);
+            // The bow of cleansing turns the archer's light to sapphire (TrailSkills.Sapphire.cs).
+            skills.Purified=game.HasPurifier;
             // A skill the rig is acting out is let go at its moment of release.
             if(owed>=0 && Time.time>=owedAt){int due=owed;owed=-1;if(game.SkillsAvailable && rig.Held && !restarting)Launch(due);}
             // The archer's 2, 3 and 4 show on the arrow while they are drawn (TrailSkills.Windup.cs), unless
             // the player's own draw has taken the string.
             if(owed>0 && Archer && bow && rig.Held && rig.Bow && !rig.Pulling)
                 skills.Windup(owed,(Time.time-owedFrom)/Mathf.Max(.01f,owedAt-owedFrom));
+            SkillSight();
             int ask=rig.SkillRequest;rig.SkillRequest=-1;
             if(ask<0 || ask>=WarriorRun.SkillCount || !game.SkillsAvailable || !rig.CanUseWeapon || restarting)return;
             if(game.SelectedJob==JobId.Rogue && !(jobs.Active is RogueModule))return;
@@ -88,20 +91,15 @@ namespace BladeTrail
         void Launch(int ask)
         {
             Vector3 feet=Feet;feet.y=transform.position.y;
-            // A skill goes where the player aims, never to a foe picked for them: along the bow in a
-            // headset archer's hand, otherwise along the view as the player holds it, without the turn
-            // the cast itself puts on it.
-            bool bowAim=vr && Archer && bow && rig.Held && rig.Bow;
-            Vector3 from=bowAim?bow.transform.TransformPoint(0,bow.shelf,0):head.position;
-            Vector3 line=bowAim?bow.transform.forward:head.rotation*Quaternion.Inverse(rig.ViewTurn)*Vector3.forward;
-            Vector3 ahead=Vector3.ProjectOnPlane(line,Vector3.up);
-            ahead=ahead.sqrMagnitude>.0001f?ahead.normalized:Facing*Vector3.forward;
+            Aim(out Vector3 from,out Vector3 line);
+            Vector3 ahead=Ahead(line);
             int power=WarriorRun.SkillPower(game.Class,ask);
-            // The archer's skills are arrows off the string of the bow in hand, or from about where it would be.
-            Vector3 nock=bow && rig.Held && rig.Bow?bow.Nock:feet+Vector3.up*1.45f+ahead*.45f;
+            Vector3 nock=SkillNock(feet,ahead);
             // The arrows of 1 and 2 go from the string to what the aim is on, so they follow it up and
             // down as well as from side to side.
-            Vector3 sight=Sight(from,line,feet);
+            Vector3 sight=Sight(from,line,feet,out ArrowHit met);
+            // Loosed with the aim on a foe's head, an archer's skill goes through it (TrailSkills.Head.cs).
+            if(Archer)skills.AimedAt(met.Head?met.Slime:null,met.Head && met.Guardian);
             if(ask==0)
             {
                 if(Archer)skills.Pierce(feet,Toward(nock,sight,line),nock,power);
@@ -132,6 +130,51 @@ namespace BladeTrail
             Note(WarriorRun.SkillName(game.Class,ask),.9f);
         }
 
+        // A skill goes where the player aims, never to a foe picked for them: along the bow in a
+        // headset archer's hand, otherwise along the view as the player holds it, without the turn
+        // the cast itself puts on it.
+        void Aim(out Vector3 from,out Vector3 line)
+        {
+            bool bowAim=vr && Archer && bow && rig.Held && rig.Bow;
+            from=bowAim?bow.transform.TransformPoint(0,bow.shelf,0):head.position;
+            line=bowAim?bow.transform.forward:head.rotation*Quaternion.Inverse(rig.ViewTurn)*Vector3.forward;
+        }
+        Vector3 Ahead(Vector3 line)
+        {
+            Vector3 ahead=Vector3.ProjectOnPlane(line,Vector3.up);
+            return ahead.sqrMagnitude>.0001f?ahead.normalized:Facing*Vector3.forward;
+        }
+        // The archer's skills are arrows off the string of the bow in hand, or from about where it would be.
+        Vector3 SkillNock(Vector3 feet,Vector3 ahead)=>bow && rig.Held && rig.Bow?bow.Nock:feet+Vector3.up*1.45f+ahead*.45f;
+
+        // While an archer's skill is drawn, the head of the foe it is aimed at is ringed as it is for a
+        // plain arrow: pale when the skill would go into its body, red and tight when it would go through
+        // the head and do double (TrailSkills.Head.cs). The rain is judged by its arch, the others by the
+        // aim's own line. In a headset the aim is the bow's, so the ring is how the head is found.
+        bool skillRinged;
+        void SkillSight()
+        {
+            bool drawing=owed>=0 && Archer && archery && bow && game.Chosen && !restarting && !rig.Pulling;
+            if(!drawing){if(skillRinged){skillRinged=false;archery.Ring(false,default);}return;}
+            Vector3 feet=Feet;feet.y=transform.position.y;
+            Aim(out Vector3 from,out Vector3 line);
+            ArrowHit met=default;bool any;
+            if(owed==2)any=skills.RainSight(line,feet,SkillNock(feet,Ahead(line)),out met.Slime,out met.Guardian,out met.Head);
+            else any=archery.Strike(from,from+line*SightReach,true,out met);
+            skillRinged=true;
+            archery.Ring(any,met);
+        }
+        // A skill's headshot is known as a plain arrow's is: its own blow in the ears, the red mark shut
+        // on the head, and both hands feel it (the view only trembles on the desktop).
+        void SkillHead(Vector3 at,float size,int which)
+        {
+            skills.HeadStruck(at,size);
+            fx.At("Headshot",at,1f,45);
+            rig.Buzz(true,.6f,.09f);rig.Buzz(false,.6f,.09f);
+            rig.Shake(.2f);
+            Note("헤드샷!  ·  "+WarriorRun.SkillName(game.Class,which)+"  ·  피해 2배",.9f);
+        }
+
         // How far ahead the star falls: on the first thing the aim meets, as an arrow would, a foe, the
         // guardian, a wall or the ground; aimed over everything, as far as it reaches.
         float Fall(Vector3 from,Vector3 line,Vector3 ahead,Vector3 feet)
@@ -144,10 +187,11 @@ namespace BladeTrail
 
         // The first thing the aim meets, as an arrow would (a foe, the guardian, a wall or the ground),
         // or a long way out along it.
-        Vector3 Sight(Vector3 from,Vector3 line,Vector3 feet)
+        Vector3 Sight(Vector3 from,Vector3 line,Vector3 feet,out ArrowHit met)
         {
-            Vector3 at=from+line*SightReach;
-            if(archery && archery.Strike(from,at,true,out var hit))return hit.Point;
+            Vector3 at=from+line*SightReach;met=default;
+            if(archery && archery.Strike(from,at,true,out met))return met.Point;
+            met=default;
             if(line.y<-.01f)return from+line*Mathf.Min(SightReach,(from.y-feet.y)/-line.y);
             return at;
         }
@@ -171,7 +215,11 @@ namespace BladeTrail
             if(game.Area!=Zone.Guardian || !boss.activeSelf)return 0;
             int amount=game.Sunder(game.Forged(power));
             if(amount<=0)return 0;
+            bool headed=Archer && skills.Headed;Vector3 skull=skills.HeadAt;float skullSize=skills.HeadSize;int which=skills.HeadSkill;
+            headBlow=headed;
             StruckGuardian(amount,true);
+            headBlow=false;
+            if(headed)SkillHead(skull,skullSize,which);
             // A win is wound up in Update with every other ending.
             if(game.Area!=Zone.Won)
             {
@@ -225,10 +273,16 @@ namespace BladeTrail
         {
             if(!game.InField || game.Finished || !victim || !victim.Alive)return false;
             Vector3 where=victim.transform.position;float lift=victim.Crown;
+            // A skill's arrow through the head comes with its harm already doubled (TrailSkills.Head.cs)
+            // and is written up as a headshot.
+            bool headed=Archer && skills.Headed;Vector3 skull=skills.HeadAt;float skullSize=skills.HeadSize;int which=skills.HeadSkill;
             int amount=game.Forged(power);
             int before=victim.Health,most=victim.Maximum;
             if(!victim.TakeDamage(amount))return false;
+            headBlow=headed;
             Struck(victim.Alive?victim.transform:null,where,lift,Mathf.Min(before,amount),Mathf.Max(0,before-amount),most,true);
+            headBlow=false;
+            if(headed)SkillHead(skull,skullSize,which);
             if(Archer && !victim.Alive)skills.Felled(where+Vector3.up*.4f);
             return true;
         }
@@ -238,7 +292,11 @@ namespace BladeTrail
             if(game.Area!=Zone.Guardian || !boss.activeSelf)return 0;
             int amount=game.Blast(game.Forged(power));
             if(amount<=0)return 0;
+            bool headed=Archer && skills.Headed;Vector3 skull=skills.HeadAt;float skullSize=skills.HeadSize;int which=skills.HeadSkill;
+            headBlow=headed;
             StruckGuardian(amount,true);
+            headBlow=false;
+            if(headed)SkillHead(skull,skullSize,which);
             return amount;
         }
 

@@ -31,6 +31,8 @@ namespace BladeTrail
         const float GiantBlast = 5f, GiantShove = 17f;
         bool giantHitGuardian;
         static readonly Color Daylight = new Color(1f, .95f, .86f, 1), WhiteHot = new Color(1f, .86f, .6f, 1);
+        // The light the great arrow casts on what it passes.
+        static readonly Color GiantGlow = new Color(1f, .8f, .55f, 1);
         Transform giant, giantHead, giantSpear, giantHalo; TrailRenderer giantCore, giantFire; Light giantLight; Material fireLine;
         // The air wound up round its wake: two lines of light twisting round the way it went, widening
         // and turning as they fall behind, kept clear of the archer.
@@ -71,10 +73,8 @@ namespace BladeTrail
             giantFire.transform.localPosition = new Vector3(0, 0, Shaft * .85f);
             giantFire.minVertexDistance = .1f;
             giantFire.widthCurve = new AnimationCurve(new Keyframe(0, .45f), new Keyframe(.15f, 1f), new Keyframe(1f, .55f));
-            var flame = new Gradient();
-            flame.SetKeys(new[] { new GradientColorKey(new Color(1f, .86f, .55f), 0), new GradientColorKey(new Color(1f, .55f, .18f), .2f), new GradientColorKey(new Color(.6f, .22f, .08f), .5f), new GradientColorKey(new Color(.2f, .15f, .12f), 1) },
-                          new[] { new GradientAlphaKey(.9f, 0), new GradientAlphaKey(.75f, .2f), new GradientAlphaKey(.45f, .5f), new GradientAlphaKey(0, 1) });
-            giantFire.colorGradient = flame;
+            Burn(giantFire, null, new[] { new GradientColorKey(new Color(1f, .86f, .55f), 0), new GradientColorKey(new Color(1f, .55f, .18f), .2f), new GradientColorKey(new Color(.6f, .22f, .08f), .5f), new GradientColorKey(new Color(.2f, .15f, .12f), 1) },
+                                  new[] { new GradientAlphaKey(.9f, 0), new GradientAlphaKey(.75f, .2f), new GradientAlphaKey(.45f, .5f), new GradientAlphaKey(0, 1) });
             Shine(giantFire, Color.white, 1.1f);
             spirals = new LineRenderer[2];
             for (int j = 0; j < spirals.Length; j++)
@@ -86,10 +86,8 @@ namespace BladeTrail
                 line.textureMode = LineTextureMode.Stretch; line.numCapVertices = 0; line.numCornerVertices = 0;
                 line.widthMultiplier = .1f;
                 line.widthCurve = new AnimationCurve(new Keyframe(0, .35f), new Keyframe(.12f, 1f), new Keyframe(1f, .25f));
-                var burn = new Gradient();
-                burn.SetKeys(new[] { new GradientColorKey(new Color(1f, .97f, .88f), 0), new GradientColorKey(new Color(1f, .8f, .45f), .35f), new GradientColorKey(new Color(1f, .5f, .2f), 1) },
-                             new[] { new GradientAlphaKey(0, 0), new GradientAlphaKey(1, .07f), new GradientAlphaKey(.55f, .5f), new GradientAlphaKey(0, 1) });
-                line.colorGradient = burn;
+                Burn(null, line, new[] { new GradientColorKey(new Color(1f, .97f, .88f), 0), new GradientColorKey(new Color(1f, .8f, .45f), .35f), new GradientColorKey(new Color(1f, .5f, .2f), 1) },
+                                 new[] { new GradientAlphaKey(0, 0), new GradientAlphaKey(1, .07f), new GradientAlphaKey(.55f, .5f), new GradientAlphaKey(0, 1) });
                 line.enabled = false;
                 spirals[j] = line;
             }
@@ -98,7 +96,7 @@ namespace BladeTrail
             giantHalo = Hold("Skill • great halo", disc);
             giantLight = new GameObject("Skill • great light").AddComponent<Light>();
             giantLight.transform.SetParent(transform, false);
-            giantLight.type = LightType.Point; giantLight.shadows = LightShadows.None; giantLight.color = new Color(1f, .8f, .55f);
+            giantLight.type = LightType.Point; giantLight.shadows = LightShadows.None; giantLight.color = Dye(GiantGlow);
             giantLight.range = 14f; giantLight.enabled = false;
         }
 
@@ -162,6 +160,7 @@ namespace BladeTrail
             giantChanged = TakeWind(3);
             giantStart = GreatStart * .6f;
             giantFrom = nock;
+            TakeAim(out giantSkull, out giantSkullBoss);
             giantHit.Clear(); giantHitGuardian = false; giantPower = power; giantGuardianPower = guardianPower; giantGround = feet.y; giantGone = 0; giantAge = 0;
             giantTrench = .4f; giantSpark = 1.5f; giantShock = 1.2f; giantRing = 7f; giantVee = 0;
             giantVelocity = dir * GiantSpeed; giantHost = null;
@@ -428,7 +427,8 @@ namespace BladeTrail
         void GiantHome(Transform g, Vector3 point, Vector3 way)
         {
             giantHitGuardian = true;
-            int dealt = Sunder != null ? Sunder(giantGuardianPower) : HitGuardian != null ? HitGuardian(giantGuardianPower) : 0;
+            // In through the helmet it is a headshot (TrailSkills.Head.cs).
+            int dealt = SmiteGuardian(giantGuardianPower, giantSkullBoss || GuardianHeadOn(point, way, HeadGiant, 1f, 3f) ? Bonus(giantGuardianPower) : 0, true, 3);
             Halted(); Grow(1);
             Vector3 ground = new Vector3(point.x, giantGround, point.z);
             Engulf(ground, way, null);
@@ -456,7 +456,9 @@ namespace BladeTrail
         {
             Halted(); Grow(1);
             Vector3 ground = new Vector3(point.x, foe ? foe.transform.position.y : giantGround, point.z);
-            bool dealt = Engulf(ground, way, foe);
+            // In through the head, the one it struck takes the blow twice over (TrailSkills.Head.cs).
+            int head = foe && (foe == giantSkull || HeadOn(foe, point, way, HeadGiant, 1f, foe.AimSize * 2 + 2f)) ? Bonus(giantPower) : 0;
+            bool dealt = Engulf(ground, way, foe, head);
             Stand(ground, Vector3.up, way);
             Cataclysm(point, ground, way, true, dealt);
         }
@@ -464,7 +466,7 @@ namespace BladeTrail
         // The blow takes every foe within GiantBlast of it whole, at once, and flings each out from it; the
         // guardian too if it stands that close (it breaks, as if struck). `struck`, the foe the shaft went
         // into, is taken even if it stands a little outside.
-        bool Engulf(Vector3 centre, Vector3 way, FieldSlime struck)
+        bool Engulf(Vector3 centre, Vector3 way, FieldSlime struck, int head = 0)
         {
             bool dealt = false;
             Vector3 flat = new Vector3(way.x, 0, way.z);
@@ -478,7 +480,7 @@ namespace BladeTrail
                     float reach = GiantBlast + s.HitRadius;
                     if (s != struck && off.sqrMagnitude > reach * reach) continue;
                     giantHit.Add(s);
-                    if (HitSlime(s, giantPower)) dealt = true;
+                    if (Smite(s, giantPower, s == struck ? head : 0, 3)) dealt = true;
                     if (s && s.Alive) s.Shove((off.sqrMagnitude > .04f ? off.normalized : flat) * GiantShove);
                 }
             var g = Guardian != null ? Guardian() : null;

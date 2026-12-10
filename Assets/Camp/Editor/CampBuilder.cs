@@ -721,6 +721,9 @@ namespace BladeTrail.Editors
             Mesh onRiser = BowMesh(grade == 1 ? "HunterRiser" : "PurifierRiser"), onLimb = BowMesh(grade == 1 ? "HunterLimb" : "PurifierLimb");
             if (!onRiser || !onLimb) throw new System.InvalidOperationException("Bow fittings are missing: run Tools > Blade Trail > Rebuild Bow Fittings first.");
             Material[] riserLook, limbLook; Material cord;
+            // The bow of cleansing has a grip and limbs of its own as well, in place of the camp bow's, and
+            // its lower limb wears wings of its own.
+            Mesh grip = null, blade = null, onLow = grade == 1 ? null : BowMesh("PurifierLimbLow"); Material[] gripLook = null, bladeLook = null;
             if (grade == 1)
             {
                 var brass = Load(Gear + "Engraved brass.mat");
@@ -731,19 +734,28 @@ namespace BladeTrail.Editors
             }
             else
             {
-                var sun = Tint("Sun gold", Gear + "Engraved brass.mat", new Color(1f, .86f, .42f), new Color(.3f, .2f, .03f), .9f);
-                var gem = Tint("Star gem", Gear + "Moonstone.mat", new Color(.4f, .95f, 1f), new Color(.3f, 1.3f, 1.5f));
-                // The hairlines are long and lie under the eyes, so they are lit much less than the stones.
-                var inlay = Tint("Star inlay", Gear + "Moonstone.mat", new Color(.5f, .9f, 1f), new Color(.1f, .42f, .5f));
-                riserLook = limbLook = new[] { sun, gem, inlay };
-                cord = Tint("Moonsilk cord", Bows + "Bowstring.mat", new Color(.8f, .97f, 1f), Color.black);
+                // Its own gold, crystal, stones and feathers (TrailBowBuilder.Relic). Riser: white, crystal,
+                // gold, stone. Limb: feather, crystal, gold, stone. The gold is third on the riser, where the
+                // rack looks for the band it lights.
+                const string Relic = Bows + "Relic/Relic ";
+                Material gold = Load(Relic + "gold.mat"), crystal = Load(Relic + "crystal.mat"), gem = Load(Relic + "gem.mat");
+                grip = BowMesh("PurifierGrip"); blade = BowMesh("PurifierBlade");
+                if (!grip || !blade) throw new System.InvalidOperationException("The bow of cleansing is missing: run Tools > Blade Trail > Rebuild Bow Fittings first.");
+                riserLook = gripLook = new[] { Load(Relic + "wrap.mat"), crystal, gold, gem };
+                limbLook = bladeLook = new[] { Load(Relic + "feather.mat"), crystal, gold, gem };
+                cord = Load(Relic + "cord.mat");
             }
             foreach (string part in new[] { "Riser", "UpperLimb", "LowerLimb" })
             {
                 var on = bow.Find(part);
                 if (!on) continue;
                 for (int i = on.childCount - 1; i >= 0; i--) if (on.GetChild(i).name == Trim) Object.DestroyImmediate(on.GetChild(i).gameObject);
-                Part(Trim, on, part == "Riser" ? onRiser : onLimb, part == "Riser" ? riserLook : limbLook);
+                if (grip)
+                {
+                    on.GetComponent<MeshFilter>().sharedMesh = part == "Riser" ? grip : blade;
+                    on.GetComponent<MeshRenderer>().sharedMaterials = part == "Riser" ? gripLook : bladeLook;
+                }
+                Part(Trim, on, part == "Riser" ? onRiser : part == "LowerLimb" && onLow ? onLow : onLimb, part == "Riser" ? riserLook : limbLook);
             }
             var hung = bow.Find("Cord");
             if (hung && hung.GetComponent<MeshRenderer>()) hung.GetComponent<MeshRenderer>().sharedMaterials = new[] { cord };

@@ -75,7 +75,7 @@ namespace BladeTrail
 
         void Shine(Renderer r, Color c, float soft)
         {
-            block.SetColor(Tint, c); block.SetFloat(Soft, soft); block.SetFloat(PuffId, 0); block.SetFloat(RimId, 0); block.SetFloat(LitId, 0);
+            block.SetColor(Tint, Dye(c)); block.SetFloat(Soft, soft); block.SetFloat(PuffId, 0); block.SetFloat(RimId, 0); block.SetFloat(LitId, 0);
             r.SetPropertyBlock(block);
         }
 
@@ -110,10 +110,8 @@ namespace BladeTrail
             s.sharedMaterial = streakLine; s.shadowCastingMode = ShadowCastingMode.Off; s.receiveShadows = false;
             s.minVertexDistance = .06f; s.numCapVertices = 0; s.autodestruct = false; s.emitting = false;
             s.widthCurve = new AnimationCurve(new Keyframe(0, 1), new Keyframe(.3f, .65f), new Keyframe(1, 0));
-            var burn = new Gradient();
-            burn.SetKeys(new[] { new GradientColorKey(new Color(1f, .97f, .88f), 0), new GradientColorKey(new Color(1f, .78f, .42f), .3f), new GradientColorKey(new Color(1f, .42f, .14f), 1) },
-                         new[] { new GradientAlphaKey(1, 0), new GradientAlphaKey(.6f, .3f), new GradientAlphaKey(0, 1) });
-            s.colorGradient = burn;
+            Burn(s, null, new[] { new GradientColorKey(new Color(1f, .97f, .88f), 0), new GradientColorKey(new Color(1f, .78f, .42f), .3f), new GradientColorKey(new Color(1f, .42f, .14f), 1) },
+                          new[] { new GradientAlphaKey(1, 0), new GradientAlphaKey(.6f, .3f), new GradientAlphaKey(0, 1) });
             return s;
         }
 
@@ -147,7 +145,7 @@ namespace BladeTrail
                 float flare = f.cooled >= 0 ? 5f * f.heat * hot * hot : 0;
                 f.lamp.enabled = show || flare > .05f;
                 f.lamp.transform.position = f.cooled >= 0 ? tip + Vector3.up * .5f : tip;
-                f.lamp.color = f.tint; f.lamp.intensity = 1.1f * size * hot + flare;
+                f.lamp.color = Dye(f.tint); f.lamp.intensity = 1.1f * size * hot + flare;
                 f.lamp.range = 4f + 3f * f.heat + (f.cooled >= 0 ? 5f * hot : 0);
             }
             if (!show) return;

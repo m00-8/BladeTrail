@@ -764,3 +764,4 @@
 - 12/10 추가: 창·펜던트 쥐는 자세는 보이는 팀 장갑의 회전을 따라간다(HealerConfig.HandModelTurn). 테스트 씬에서 K 키로 본게임 장갑 회전을 흉내 내 볼 수 있다(끔 → 장갑만 = 고치기 전 → 장갑 + 쥐는 자세 = 지금 본게임). 사진은 `-healerGripLook <폴더>`.
 - 12/10 추가: 성호 판정을 넉넉하게. 점 반지름 1.5배(13.5~15cm), 점보다 앞쪽 15cm까지 인정, 점 사이 시간 약 2초, 순서를 건너뛴 점은 무시(처음으로 안 돌아감). 값은 HealerConfig의 crossRadiusMul·crossDepthSlack·crossTimeoutMul·crossStrictOrder.
 - 12/10 추가: 빛손(성호를 그을 수 있는 상태)일 때 성호 네 점 자리에 옅은 빛 점이 뜬다. 다음에 그을 점이 조금 더 밝고, 그은 점은 꺼진다. 판정 점보다 12cm 앞에 띄운다(crossHint, crossHintAhead, crossHintSize, crossHintAlpha, crossHintNext).
+- 12/10 추가: 소리 31개(Audio/Resources/HealerAudio/SFX_*.wav, 44.1kHz 모노). 전부 직접 합성해서 만들었다(받아 온 파일 없음). 빛·종 소리는 D장조 음(성호 네 점은 레·파#·라·높은 레)으로 맞췄다.

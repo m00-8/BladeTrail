@@ -65,6 +65,8 @@ namespace BladeTrail
             open = new InputAction("Options", InputActionType.Button, "<XRController>{LeftHand}/menu");
             open.AddBinding("<XRController>{LeftHand}/{MenuButton}");
             open.AddBinding("<XRController>{LeftHand}/start");
+            open.AddBinding("<XRController>{LeftHand}/menuButton");
+            open.AddBinding("<XRController>{LeftHand}/menuPressed");
             open.AddBinding("<Keyboard>/o");
             open.Enable();
             font = Resources.Load<Font>("TrailHud/TrailHangul");
@@ -400,9 +402,24 @@ namespace BladeTrail
             if (!applied) Apply();
             // T on the keyboard changes the turn too; keep in step with it.
             if (xr && applied && xr.SmoothTurning != smooth) { smooth = xr.SmoothTurning; Save(); Apply(); }
-            if (open.WasPressedThisFrame()) Show(!(panel && panel.gameObject.activeSelf));
+            if (MenuPressed()) Show(!(panel && panel.gameObject.activeSelf));
             if (panel && panel.gameObject.activeSelf) { PlaceFingers(); Touch(); }
             Vignette(Mathf.Max(Time.unscaledDeltaTime, 1e-4f));
+        }
+
+        // The left menu button, asked of the headset itself as well as of the input actions: whichever
+        // controller layout the runtime reports, the button is the one the device calls its menu button.
+        bool menuWas;
+        bool MenuPressed()
+        {
+            bool down = false;
+            var left = UnityEngine.XR.InputDevices.GetDeviceAtXRNode(UnityEngine.XR.XRNode.LeftHand);
+            if (left.isValid && left.TryGetFeatureValue(UnityEngine.XR.CommonUsages.menuButton, out bool held)) down = held;
+            bool edge = down && !menuWas;
+            menuWas = down;
+            bool action = open != null && open.WasPressedThisFrame();
+            if (edge || action) Debug.Log("[TrailOptions] Menu pressed (device " + edge + ", action " + action + ").");
+            return edge || action;
         }
 
         void OnDestroy()

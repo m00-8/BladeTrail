@@ -14,7 +14,7 @@ namespace BladeTrail
     public sealed partial class TrailWalker
     {
         public const int GolemQuota=5, SlimeQuota=10;
-        const float StoneReach=.42f, ForgeTime=1.6f, Carried=.2f;
+        const float SmithNear=9f, StoneReach=.42f, ForgeTime=1.6f, Carried=.2f;
 
         sealed class Stone { public Transform t, aura; public Light glow; public bool dropped, taken; public Vector3 home, from; public float at; public string place; }
         Stone[] stones; int golemsDown, slimesDown; float forgeAt=-1, stoneHintAt=-9; bool queenDown, stonesHooked; Light weaponGlow;
@@ -214,7 +214,8 @@ namespace BladeTrail
                 return;
             }
             var smith=Smith;
-            bool near=smith?Vector3.ProjectOnPlane(Feet-smith.transform.position,Vector3.up).magnitude<3.2f:RigDriver.InCamp(Feet);
+            // He stands behind his counter, off the walkable ground: near is as near as the camp lets anyone come.
+            bool near=RigDriver.InCamp(Feet) && (!smith || Vector3.ProjectOnPlane(Feet-smith.transform.position,Vector3.up).magnitude<SmithNear);
             if(!near)return;
             bool offered=!vr;
             if(vr)

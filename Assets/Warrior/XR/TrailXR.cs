@@ -726,6 +726,12 @@ namespace BladeTrail
             }
         }
 
+        // Filming shortcut: the whole rig is set down somewhere else, and the walk is measured afresh from there.
+        public void DemoWarp(Vector3 by)
+        {
+            by.y = 0; transform.position += by; observedView = false; allowedWarpUntil = 0;
+        }
+
         void ExpectWarp(Vector3 target)
         {
             allowedWarpUntil = Time.unscaledTime + .55f;

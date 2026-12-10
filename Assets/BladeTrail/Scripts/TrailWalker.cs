@@ -363,7 +363,7 @@ namespace BladeTrail
         }
         void PoseHands()
         {
-            Figure();
+            Figure();DemoStep();
             // A hand whose bow is with the smith holds nothing.
             bool empty=rig.Bow && BowAway;
             bool l=rig.WeaponInHand(true)&&!empty||ShieldHeld(true)||rig.ArrowHand==0||(rig.PotionHeld&&Vector3.Distance(left.position,potion.transform.position)<.17f)||(rig.ManaHeld&&Vector3.Distance(left.position,manaVial.transform.position)<.17f)||(rig.Pulling&&!rig.LeftHeld);

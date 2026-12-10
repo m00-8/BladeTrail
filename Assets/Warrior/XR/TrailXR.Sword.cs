@@ -26,7 +26,7 @@ namespace BladeTrail
 
         const float Feel = .42f;   // a hand this near the scabbard begins to feel it
         const float Seat = .25f;   // this near, a squeeze of the grip draws or sheathes: generous, the hip has nothing else on it
-        const float Mouth = .13f;  // and only this near does a sword held still slide home by itself
+        const float Mouth = .21f;  // and only this near does a sword held still slide home by itself
         TrailScabbard scabbard;
         readonly float[] pulseAt = new float[2], dwell = new float[2];
         readonly bool[] away = new bool[2], seated = new bool[2];
@@ -87,9 +87,9 @@ namespace BladeTrail
                 if (!holds) { dwell[i] = 0; away[i] = false; continue; }
                 // A sword just drawn has to leave before it can go home again.
                 if (far > Feel + .05f) away[i] = true;
-                dwell[i] = far < Mouth && away[i] && handSpeed[i].magnitude < .7f ? dwell[i] + dt : 0;
+                dwell[i] = far < Mouth && away[i] && handSpeed[i].magnitude < 1.1f ? dwell[i] + dt : 0;
                 // Held at the mouth for a moment, it slides home by itself.
-                if (dwell[i] > .3f && now - releasedAt >= ReleaseGuard) { dwell[i] = 0; ReturnRelic(); }
+                if (dwell[i] > .22f && now - releasedAt >= ReleaseGuard) { dwell[i] = 0; ReturnRelic(); }
             }
 
             // Home: a hard knock and a second, lighter one as it seats.

@@ -71,14 +71,17 @@ namespace BladeTrail
         public void TrackedPose(XRHandCalibration calibration,bool left,Quaternion bowInPalm)
         {
             int side=left?-1:1;
-            Quaternion neutral=calibration.Glove(left);
+            // A controller's grip pose runs up its handle: a glove left on it stands on end. The free glove
+            // lies along where the controller points instead (bowInPalm is that turn, once it is measured).
+            Quaternion flat=calibration.Glove(left);
+            Quaternion neutral=Quaternion.Angle(bowInPalm,Quaternion.identity)>=1f?bowInPalm*flat:flat;
             bowBlend=Mathf.MoveTowards(bowBlend,Tight?1f:0f,Time.unscaledDeltaTime/.12f);
             if(bowBlend==0)
             {
                 transform.SetLocalPositionAndRotation(neutral*WristOffset,neutral);
                 return;
             }
-            Quaternion trim=neutral*Quaternion.Inverse(Quaternion.Euler(0,0,-side*90f));
+            Quaternion trim=flat*Quaternion.Inverse(Quaternion.Euler(0,0,-side*90f));
             Quaternion round=trim*BowTurn(22,side);
             var at=bowInPalm*(BowPalm(round,side)+round*WristOffset);
             float k=Mathf.SmoothStep(0,1,bowBlend);

@@ -351,11 +351,11 @@ namespace BladeTrail
         {
             // A hand whose bow is with the smith holds nothing.
             bool empty=rig.Bow && BowAway;
-            bool l=rig.WeaponInHand(true)&&!empty||rig.ArrowHand==0||(rig.PotionHeld&&Vector3.Distance(left.position,potion.transform.position)<.17f)||(rig.ManaHeld&&Vector3.Distance(left.position,manaVial.transform.position)<.17f)||(rig.Pulling&&!rig.LeftHeld);
+            bool l=rig.WeaponInHand(true)&&!empty||ShieldHeld(true)||rig.ArrowHand==0||(rig.PotionHeld&&Vector3.Distance(left.position,potion.transform.position)<.17f)||(rig.ManaHeld&&Vector3.Distance(left.position,manaVial.transform.position)<.17f)||(rig.Pulling&&!rig.LeftHeld);
             // Drawing the string on the desktop, the right hand does not make a fist: its fingers hook
             // round the string at the nock over the open hand (TrailGrasp.Hook).
             bool hook=desk && rig.Held && rig.Bow && rig.LeftHeld && desk.OnString;
-            bool r=!hook && (rig.WeaponInHand(false)&&!empty||rig.ArrowHand==1||(rig.PotionHeld&&Vector3.Distance(right.position,potion.transform.position)<.17f)||(rig.ManaHeld&&Vector3.Distance(right.position,manaVial.transform.position)<.17f)||(rig.Pulling&&rig.LeftHeld));
+            bool r=!hook && (rig.WeaponInHand(false)&&!empty||ShieldHeld(false)||rig.ArrowHand==1||(rig.PotionHeld&&Vector3.Distance(right.position,potion.transform.position)<.17f)||(rig.ManaHeld&&Vector3.Distance(right.position,manaVial.transform.position)<.17f)||(rig.Pulling&&rig.LeftHeld));
             if(l!=gripL){gripL=l;TrailArt.Play(handL,l?"Grip":"Open");}
             // Both desktop and tracked hands can hold the bow.
             bool bowHand=rig.Held&&rig.Bow&&!empty&&(vr || !rig.PotionHeld&&!rig.ManaHeld);
@@ -365,6 +365,12 @@ namespace BladeTrail
             {
                 if(grasp)grasp.TrackedPose(xrHands,true,rig.BowInPalm(true));
                 if(graspR)graspR.TrackedPose(xrHands,false,rig.BowInPalm(false));
+                // Round the sword the fist lies along the hilt. See TrailWalker.Gloves.cs.
+                if(rig.Held && rig.HeldItem && rig.HeldItem.job==JobId.Swordsman)
+                {
+                    var fist=rig.LeftHeld?handL:handR;
+                    if(fist){GloveRest(rig.LeftHeld?-1:1,out Vector3 fistAt,out Quaternion fistTurn);fist.transform.SetLocalPositionAndRotation(fistAt,fistTurn);}
+                }
             }
             if(r!=gripR){gripR=r;TrailArt.Play(handR,r?"Grip":"Open");}
         }
@@ -467,7 +473,7 @@ namespace BladeTrail
                 {
                     bool best=result==Result.Perfect;
                     Note(best?"완벽 패링  ·  시간 감속":"패링 성공",.75f);
-                    fx.Sound(best?"Perfect":"Guard");rig.Buzz(rig.LeftHeld,.8f,.14f);if(shieldGuard)rig.Buzz(ShieldLeft,1f,.18f);hud.Flash(false);
+                    fx.Sound(best?"Perfect":"Guard");rig.Buzz(rig.LeftHeld,.8f,.14f);if(shieldGuard){rig.Buzz(ShieldLeft,1f,.18f);OpenCounter();}hud.Flash(false);
                     fx.Spark(head.position+face*new Vector3(0,-.06f,.87f));
                     if(best){Time.timeScale=.36f;slowEnd=Now+.42f;}
                     if(game.Attack==Pattern.None)TrailArt.Play(boss,"Idle");

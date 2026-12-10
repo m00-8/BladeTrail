@@ -47,7 +47,8 @@ namespace BladeTrail
             bool worn = SwordClass;
             // Another job's equipment has been chosen: the scabbard is not worn with it.
             if (scabbard && scabbard.gameObject.activeSelf != worn) scabbard.gameObject.SetActive(worn);
-            if (!worn || !head) return;
+            if (!worn || !head) { ShieldOut = ShieldTrigger = false; return; }
+            ShieldHands();
             if (!scabbard) scabbard = TrailScabbard.Create(Ranger, head);
             float now = Time.unscaledTime, dt = Mathf.Max(Time.unscaledDeltaTime, 1e-4f);
             Vector3 flat = Vector3.ProjectOnPlane(head.forward, Vector3.up);
@@ -104,6 +105,34 @@ namespace BladeTrail
             swordWasHeld = swordHeld;
 
             Strokes(now);
+        }
+
+        // ---------------------------------------------------------------- the shield on the back
+
+        readonly bool[] backNear = new bool[2];
+
+        // A hand without the sword, reaching over a shoulder, feels the shield there; closing on it
+        // takes it, and the same reach with the shield puts it back.
+        void ShieldHands()
+        {
+            bool swordHeld = Held && !Bow;
+            for (int i = 0; i < 2; i++)
+            {
+                var hand = i == 0 ? leftInteractor : rightInteractor;
+                if (!hand) continue;
+                bool left = i == 0;
+                bool reach = !(swordHeld && ReferenceEquals(gripOwner, hand)) && !hand.hasSelection && !FlaskInHand(left) &&
+                    !ShieldFlying && (!ShieldOut || ShieldLeft == left) && OverShoulder(hand.transform);
+                if (reach && !backNear[i]) Buzz(left, .18f, .03f);
+                backNear[i] = reach;
+                if (!reach || !hand.selectInput.ReadWasPerformedThisFrame()) continue;
+                ShieldOut = !ShieldOut;
+                if (ShieldOut) ShieldLeft = left;
+                Buzz(left, .65f, .07f);
+            }
+            // The sword taken in the shield's hand: the shield goes to the other.
+            if (ShieldOut && swordHeld && LeftHeld == ShieldLeft) ShieldLeft = !ShieldLeft;
+            ShieldTrigger = ShieldOut && (ShieldLeft ? leftTrigger : rightTrigger).IsPressed();
         }
 
         // ---------------------------------------------------------------- skills by the stroke

@@ -152,7 +152,8 @@ namespace BladeTrail
     {
         public int Index { get; private set; }
         float lastTime,started,px,py,lockUntil; bool have;
-        public const float Radius=.095f;
+        // How near a stroke has to pass a seal. Wide enough for the tip of a swung sword in the headset.
+        public const float Radius=.15f;
         public static float X(int i) => -.20f+.2f*i;
         public static float Y(int i) => .14f-.14f*i;
         public void Clear(){have=false;Index=0;lockUntil=0;}

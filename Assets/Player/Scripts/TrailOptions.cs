@@ -18,6 +18,7 @@ namespace BladeTrail
     //   Snap angle      15 to 90 degrees
     //   Turn speed      30 to 240 degrees a second, for Continuous Turn
     //   Vignette        off, light, medium or strong: the view narrows while the player is moved or turned
+    //   Status panels   on the wrist and only when something changes, or always in view (TrailHudComfort)
     //   Defaults, restart the game, close
     //
     // What is chosen is kept between runs (PlayerPrefs). Like the rest of the game it builds itself at play.
@@ -38,6 +39,11 @@ namespace BladeTrail
 
         // The settings.
         bool smooth; float snapAngle = 30, turnRate = 90; int vignette = 1;
+        // The status panels always in view, as they used to be, instead of on the wrist. Read by TrailHudComfort.
+        public static bool HudAlways { get; private set; }
+        // How large the status sheet is in the view, against the size it is built at (which reaches past what the lenses show clearly).
+        public static float HudSize { get; private set; } = .7f;
+        Image hudWristPlate, hudAlwaysPlate; Text hudSizeText;
 
         TrailXR xr; RigDriver rig; Camera eye; Font font;
         InputAction open;
@@ -70,6 +76,8 @@ namespace BladeTrail
             snapAngle = PlayerPrefs.GetFloat(Key + "SnapAngle", 30);
             turnRate = PlayerPrefs.GetFloat(Key + "TurnRate", 90);
             vignette = Mathf.Clamp(PlayerPrefs.GetInt(Key + "Vignette", 1), 0, 3);
+            HudAlways = PlayerPrefs.GetInt(Key + "HudAlways", 0) == 1;
+            HudSize = Mathf.Clamp(PlayerPrefs.GetFloat(Key + "HudSize", .7f), .5f, 1f);
         }
 
         void Save()
@@ -78,6 +86,8 @@ namespace BladeTrail
             PlayerPrefs.SetFloat(Key + "SnapAngle", snapAngle);
             PlayerPrefs.SetFloat(Key + "TurnRate", turnRate);
             PlayerPrefs.SetInt(Key + "Vignette", vignette);
+            PlayerPrefs.SetInt(Key + "HudAlways", HudAlways ? 1 : 0);
+            PlayerPrefs.SetFloat(Key + "HudSize", HudSize);
             PlayerPrefs.Save();
         }
 
@@ -103,12 +113,16 @@ namespace BladeTrail
                 shutPlate[i].color = i == vignette ? Lit : Plate;
                 shutPlate[i].GetComponentInChildren<Text>().color = i == vignette ? Dark : Ink;
             }
+            hudWristPlate.color = HudAlways ? Plate : Lit; hudAlwaysPlate.color = HudAlways ? Lit : Plate;
+            hudWristPlate.GetComponentInChildren<Text>().color = HudAlways ? Ink : Dark;
+            hudAlwaysPlate.GetComponentInChildren<Text>().color = HudAlways ? Dark : Ink;
+            hudSizeText.text = Mathf.RoundToInt(HudSize * 100) + "%";
         }
 
         void Set(System.Action change)
         {
             change();
-            snapAngle = Mathf.Clamp(snapAngle, 15, 90); turnRate = Mathf.Clamp(turnRate, 30, 240);
+            snapAngle = Mathf.Clamp(snapAngle, 15, 90); turnRate = Mathf.Clamp(turnRate, 30, 240); HudSize = Mathf.Clamp(Mathf.Round(HudSize * 10) / 10f, .5f, 1f);
             Save(); Apply();
             if (rig) { rig.Buzz(true, .25f, .03f); rig.Buzz(false, .25f, .03f); }
         }
@@ -125,36 +139,47 @@ namespace BladeTrail
             canvas.sortingOrder = 20;
             panel.gameObject.AddComponent<TrackedDeviceGraphicRaycaster>();
             var sheet = (RectTransform)panel;
-            sheet.sizeDelta = new Vector2(560, 640);
+            sheet.sizeDelta = new Vector2(560, 800);
             panel.localScale = Vector3.one * .001f;
-            Box(sheet, "Sheet", 0, 0, 560, 640, Sheet).raycastTarget = false;
-            Words(sheet, "설정", 0, 280, 400, 50, 34, Ink);
-            Box(sheet, "Rule", 0, 248, 500, 2, Lit).raycastTarget = false;
+            Box(sheet, "Sheet", 0, 0, 560, 800, Sheet).raycastTarget = false;
+            Words(sheet, "설정", 0, 360, 400, 50, 34, Ink);
+            Box(sheet, "Rule", 0, 328, 500, 2, Lit).raycastTarget = false;
 
-            Words(sheet, "턴 방식", -180, 195, 160, 40, 22, Ink, TextAnchor.MiddleLeft);
-            snapPlate = Press(sheet, "스냅 턴", 10, 195, 150, 56, () => Set(() => smooth = false));
-            smoothPlate = Press(sheet, "연속 턴", 175, 195, 150, 56, () => Set(() => smooth = true));
+            Words(sheet, "턴 방식", -180, 275, 160, 40, 22, Ink, TextAnchor.MiddleLeft);
+            snapPlate = Press(sheet, "스냅 턴", 10, 275, 150, 56, () => Set(() => smooth = false));
+            smoothPlate = Press(sheet, "연속 턴", 175, 275, 150, 56, () => Set(() => smooth = true));
 
-            snapRow = Row(sheet, "Snap angle", 115);
+            snapRow = Row(sheet, "Snap angle", 195);
             Words(snapRow.transform, "스냅 각도", -180, 0, 160, 40, 22, Ink, TextAnchor.MiddleLeft);
             Press(snapRow.transform, "−", -5, 0, 64, 56, () => Set(() => snapAngle -= 15));
             snapText = Words(snapRow.transform, "", 92, 0, 110, 40, 24, Ink);
             Press(snapRow.transform, "+", 190, 0, 64, 56, () => Set(() => snapAngle += 15));
 
-            rateRow = Row(sheet, "Turn speed", 35);
+            rateRow = Row(sheet, "Turn speed", 115);
             Words(rateRow.transform, "연속 턴 감도", -180, 0, 170, 40, 22, Ink, TextAnchor.MiddleLeft);
             Press(rateRow.transform, "−", -5, 0, 64, 56, () => Set(() => turnRate -= 15));
             rateText = Words(rateRow.transform, "", 92, 0, 120, 40, 24, Ink);
             Press(rateRow.transform, "+", 190, 0, 64, 56, () => Set(() => turnRate += 15));
 
-            Words(sheet, "시야 좁히기", -180, -45, 170, 40, 22, Ink, TextAnchor.MiddleLeft);
-            for (int i = 0; i < 4; i++) { int level = i; shutPlate[i] = Press(sheet, ShutName[i], -22 + i * 74, -45, 66, 56, () => Set(() => vignette = level)); }
-            Words(sheet, "이동하거나 회전할 때 시야 가장자리를 가려 멀미를 줄입니다", 0, -92, 500, 30, 15, new Color(.6f, .8f, .78f));
+            Words(sheet, "시야 좁히기", -180, 35, 170, 40, 22, Ink, TextAnchor.MiddleLeft);
+            for (int i = 0; i < 4; i++) { int level = i; shutPlate[i] = Press(sheet, ShutName[i], -22 + i * 74, 35, 66, 56, () => Set(() => vignette = level)); }
+            Words(sheet, "이동하거나 회전할 때 시야 가장자리를 가려 멀미를 줄입니다", 0, -12, 500, 30, 15, new Color(.6f, .8f, .78f));
 
-            Press(sheet, "기본값으로", -130, -165, 230, 60, () => Set(() => { smooth = false; snapAngle = 30; turnRate = 90; vignette = 1; }));
-            var again = Press(sheet, "게임 재시작", 130, -165, 230, 60, Restart);
+            Words(sheet, "상태창", -180, -75, 170, 40, 22, Ink, TextAnchor.MiddleLeft);
+            hudWristPlate = Press(sheet, "손목", 10, -75, 150, 56, () => Set(() => HudAlways = false));
+            hudAlwaysPlate = Press(sheet, "항상 표시", 175, -75, 150, 56, () => Set(() => HudAlways = true));
+            Words(sheet, "손목: 변화가 있을 때만 잠깐 뜨고, 빈손을 얼굴 쪽으로 들면 전부 보입니다", 0, -122, 520, 30, 15, new Color(.6f, .8f, .78f));
+
+            Words(sheet, "상태창 크기", -180, -180, 170, 40, 22, Ink, TextAnchor.MiddleLeft);
+            Press(sheet, "−", -5, -180, 64, 56, () => Set(() => HudSize -= .1f));
+            hudSizeText = Words(sheet, "", 92, -180, 110, 40, 24, Ink);
+            Press(sheet, "+", 190, -180, 64, 56, () => Set(() => HudSize += .1f));
+            Words(sheet, "가장자리가 시야 밖으로 나가 안 보이면 줄이세요", 0, -224, 520, 30, 15, new Color(.6f, .8f, .78f));
+
+            Press(sheet, "기본값으로", -130, -275, 230, 60, () => Set(() => { smooth = false; snapAngle = 30; turnRate = 90; vignette = 1; HudAlways = false; HudSize = .7f; }));
+            var again = Press(sheet, "게임 재시작", 130, -275, 230, 60, Restart);
             restartText = again.GetComponentInChildren<Text>();
-            Press(sheet, "닫기", 0, -250, 230, 60, () => Show(false));
+            Press(sheet, "닫기", 0, -350, 230, 60, () => Show(false));
         }
 
         static RectTransform Rect(Transform parent, string name, float x, float y, float w, float h)

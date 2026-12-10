@@ -358,7 +358,7 @@ namespace BladeTrail
                     trace.Clear();
                     if(game.Area==Zone.Guardian && (Nave>=87 || game.Attack!=Pattern.None)) Battle();
                 }
-                else if(game.InField) SwordAttack(Quaternion.Inverse(Facing)*(Palm.position-head.position));
+                else if(game.InField) SwordAttack(BladeLocal());
                 else if(game.Area==Zone.Guardian && (InRange || game.Attack!=Pattern.None)) Battle();
                 else trace.Clear();
                 Archery();
@@ -439,7 +439,7 @@ namespace BladeTrail
                 if(result==Result.Evade)Note("회피 성공",.68f);
                 if(game.Attack==Pattern.Double && game.HasImpact)fx.Sound("Warning",.55f);
             }
-            if(!Archer)SwordAttack(local);
+            if(!Archer)SwordAttack(BladeLocal());
         }
         void SwordAttack(Vector3 local)
         {
@@ -547,8 +547,11 @@ namespace BladeTrail
                 fx.Guide.SetPositionAndRotation(head.position+f*new Vector3(0,-.24f,.86f),f);
                 fx.Seal(trace.Index);
                 Vector3 local=Quaternion.Inverse(f)*(Palm.position-head.position);
-                fx.Point.position=head.position+f*new Vector3(Mathf.Clamp(local.x,-.36f,.36f),Mathf.Clamp(local.y,-.52f,.12f),.845f);
+                // In the headset the marker rides on the point of the sword, and that is what draws the stroke.
+                if(BladeDraws)fx.Point.position=BladeTip;
+                else fx.Point.position=head.position+f*new Vector3(Mathf.Clamp(local.x,-.36f,.36f),Mathf.Clamp(local.y,-.52f,.12f),.845f);
             }
+            fx.Point.localScale=Vector3.one*(show&&BladeDraws?.034f:.022f);
             bool line=game.HasImpact && (a==Pattern.Double||a==Pattern.Overhead||a==Pattern.Sweep);
             fx.Warning.gameObject.SetActive(line);fx.Floor.gameObject.SetActive(a==Pattern.Rush&&game.HasImpact);
             if(line)

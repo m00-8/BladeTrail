@@ -17,7 +17,8 @@ namespace BladeTrail
     //   Turn            Snap Turn or Continuous Turn
     //   Snap angle      15 to 90 degrees
     //   Turn speed      30 to 240 degrees a second, for Continuous Turn
-    //   Vignette        off, light, medium or strong: the view narrows while the player is moved or turned
+    //   Field of view   40 to 110 degrees, by the degree, on a bar dragged with a fingertip: the view narrows
+    //                   to this while the player is moved or turned (110 leaves it open)
     //   Status panels   on the wrist and only when something changes, or always in view (TrailHudComfort)
     //   Defaults, restart the game, close
     //
@@ -27,8 +28,7 @@ namespace BladeTrail
         const string Key = "BladeTrail.Option.";
         static readonly Color Sheet = new Color(.05f, .11f, .13f, .94f), Plate = new Color(.12f, .24f, .27f, 1f),
             Lit = new Color(.25f, 1f, .9f, 1f), Ink = new Color(.86f, 1f, .97f, 1f), Dark = new Color(.03f, .1f, .1f, 1f), Warn = new Color(.9f, .42f, .32f, 1f);
-        static readonly float[] Shut = { 2f, .72f, .52f, .37f };   // how far the vignette closes, by level
-        static readonly string[] ShutName = { "끔", "약", "중", "강" };
+        const float FovLow = 40, FovHigh = 110;   // at the top of the bar the view is left open
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         static void Boot()
@@ -38,7 +38,7 @@ namespace BladeTrail
         }
 
         // The settings.
-        bool smooth; float snapAngle = 30, turnRate = 90; int vignette = 1;
+        bool smooth; float snapAngle = 30, turnRate = 90, fov = 80;
         // The status panels always in view, as they used to be, instead of on the wrist. Read by TrailHudComfort.
         public static bool HudAlways { get; private set; }
         // How large the status sheet is in the view, against the size it is built at (which reaches past what the lenses show clearly).
@@ -50,7 +50,12 @@ namespace BladeTrail
         Transform panel; Canvas canvas;
         readonly List<XRPokeInteractor> pokes = new List<XRPokeInteractor>();
         Image snapPlate, smoothPlate; Text snapText, rateText, restartText; CanvasGroup snapRow, rateRow;
-        readonly Image[] shutPlate = new Image[4];
+        RectTransform fovBar, fovFill, fovKnob; Text fovText;
+        // What a fingertip can press, and when each was last pressed.
+        sealed class Key_ { public RectTransform r; public Button b; public float at = -9; }
+        readonly List<Key_> keys = new List<Key_>();
+        readonly bool[] touching = new bool[2];
+        bool sliding;
         Material shade; Transform card; float shutNow = 2f; Vector3 wasAt; float wasYaw; bool wasSet, applied;
         float restartAsked = -9;
 
@@ -75,7 +80,7 @@ namespace BladeTrail
             smooth = PlayerPrefs.GetInt(Key + "Smooth", 0) == 1;
             snapAngle = PlayerPrefs.GetFloat(Key + "SnapAngle", 30);
             turnRate = PlayerPrefs.GetFloat(Key + "TurnRate", 90);
-            vignette = Mathf.Clamp(PlayerPrefs.GetInt(Key + "Vignette", 1), 0, 3);
+            fov = Mathf.Clamp(PlayerPrefs.GetFloat(Key + "Fov", 80), FovLow, FovHigh);
             HudAlways = PlayerPrefs.GetInt(Key + "HudAlways", 0) == 1;
             HudSize = Mathf.Clamp(PlayerPrefs.GetFloat(Key + "HudSize", .7f), .5f, 1f);
         }
@@ -85,7 +90,7 @@ namespace BladeTrail
             PlayerPrefs.SetInt(Key + "Smooth", smooth ? 1 : 0);
             PlayerPrefs.SetFloat(Key + "SnapAngle", snapAngle);
             PlayerPrefs.SetFloat(Key + "TurnRate", turnRate);
-            PlayerPrefs.SetInt(Key + "Vignette", vignette);
+            PlayerPrefs.SetFloat(Key + "Fov", fov);
             PlayerPrefs.SetInt(Key + "HudAlways", HudAlways ? 1 : 0);
             PlayerPrefs.SetFloat(Key + "HudSize", HudSize);
             PlayerPrefs.Save();
@@ -108,11 +113,10 @@ namespace BladeTrail
             snapText.text = Mathf.RoundToInt(snapAngle) + "°";
             rateText.text = Mathf.RoundToInt(turnRate) + "°/초";
             snapRow.alpha = smooth ? .35f : 1; rateRow.alpha = smooth ? 1 : .35f;
-            for (int i = 0; i < 4; i++)
-            {
-                shutPlate[i].color = i == vignette ? Lit : Plate;
-                shutPlate[i].GetComponentInChildren<Text>().color = i == vignette ? Dark : Ink;
-            }
+            float along = Mathf.InverseLerp(FovLow, FovHigh, fov), wide = fovBar.sizeDelta.x;
+            fovFill.sizeDelta = new Vector2(wide * along, fovFill.sizeDelta.y);
+            fovKnob.anchoredPosition = new Vector2(-wide * .5f + wide * along, 0);
+            fovText.text = fov >= FovHigh - .5f ? "끔" : Mathf.RoundToInt(fov) + "°";
             hudWristPlate.color = HudAlways ? Plate : Lit; hudAlwaysPlate.color = HudAlways ? Lit : Plate;
             hudWristPlate.GetComponentInChildren<Text>().color = HudAlways ? Ink : Dark;
             hudAlwaysPlate.GetComponentInChildren<Text>().color = HudAlways ? Dark : Ink;
@@ -161,9 +165,14 @@ namespace BladeTrail
             rateText = Words(rateRow.transform, "", 92, 0, 120, 40, 24, Ink);
             Press(rateRow.transform, "+", 190, 0, 64, 56, () => Set(() => turnRate += 15));
 
-            Words(sheet, "시야 좁히기", -180, 35, 170, 40, 22, Ink, TextAnchor.MiddleLeft);
-            for (int i = 0; i < 4; i++) { int level = i; shutPlate[i] = Press(sheet, ShutName[i], -22 + i * 74, 35, 66, 56, () => Set(() => vignette = level)); }
-            Words(sheet, "이동하거나 회전할 때 시야 가장자리를 가려 멀미를 줄입니다", 0, -12, 500, 30, 15, new Color(.6f, .8f, .78f));
+            Words(sheet, "시야각", -180, 35, 170, 40, 22, Ink, TextAnchor.MiddleLeft);
+            // A bar to drag: the fingertip on it sets the angle, a degree at a time.
+            fovBar = Box(sheet, "Field of view", 70, 35, 250, 16, Plate).rectTransform;
+            var fill = Box(fovBar, "Fill", 0, 0, 250, 16, Lit); fill.raycastTarget = false;
+            fovFill = fill.rectTransform; fovFill.anchorMin = fovFill.anchorMax = fovFill.pivot = new Vector2(0, .5f); fovFill.anchoredPosition = Vector2.zero;
+            var knob = Box(fovBar, "Knob", 0, 0, 22, 46, Ink); knob.raycastTarget = false; fovKnob = knob.rectTransform;
+            fovText = Words(sheet, "", 232, 35, 70, 40, 22, Ink);
+            Words(sheet, "이동·회전 중에만 이 각도로 좁아집니다  ·  막대를 손끝으로 끌어 1° 단위로", 0, -12, 500, 30, 15, new Color(.6f, .8f, .78f));
 
             Words(sheet, "상태창", -180, -75, 170, 40, 22, Ink, TextAnchor.MiddleLeft);
             hudWristPlate = Press(sheet, "손목", 10, -75, 150, 56, () => Set(() => HudAlways = false));
@@ -176,7 +185,7 @@ namespace BladeTrail
             Press(sheet, "+", 190, -180, 64, 56, () => Set(() => HudSize += .1f));
             Words(sheet, "가장자리가 시야 밖으로 나가 안 보이면 줄이세요", 0, -224, 520, 30, 15, new Color(.6f, .8f, .78f));
 
-            Press(sheet, "기본값으로", -130, -275, 230, 60, () => Set(() => { smooth = false; snapAngle = 30; turnRate = 90; vignette = 1; HudAlways = false; HudSize = .7f; }));
+            Press(sheet, "기본값으로", -130, -275, 230, 60, () => Set(() => { smooth = false; snapAngle = 30; turnRate = 90; fov = 80; HudAlways = false; HudSize = .7f; }));
             var again = Press(sheet, "게임 재시작", 130, -275, 230, 60, Restart);
             restartText = again.GetComponentInChildren<Text>();
             Press(sheet, "닫기", 0, -350, 230, 60, () => Show(false));
@@ -219,7 +228,11 @@ namespace BladeTrail
             button.targetGraphic = plate;
             var tints = button.colors; tints.highlightedColor = new Color(.8f, 1f, .96f); tints.pressedColor = new Color(.55f, .8f, .76f); tints.fadeDuration = .05f;
             button.colors = tints;
-            button.onClick.AddListener(act);
+            // A fingertip may reach a button twice over, through the XR Poke Interactor and through the
+            // plain test in Touch below, so a press that comes straight after another is the same press.
+            var key = new Key_ { r = plate.rectTransform, b = button };
+            keys.Add(key);
+            button.onClick.AddListener(() => { if (Time.unscaledTime - key.at < .35f) return; key.at = Time.unscaledTime; act(); });
             Words(plate.transform, label, 0, 0, w, h, 24, Ink);
             return plate;
         }
@@ -299,6 +312,53 @@ namespace BladeTrail
             if (rig && rig.OnRestart != null) rig.OnRestart();
         }
 
+        // ---------------------------------------------------------------- a fingertip on the panel
+
+        // The panel is pressed by where the fingertips are, whatever else is listening: a tip that
+        // comes up to the face of the panel over a button presses it once, and a tip on the bar drags it.
+        void Touch()
+        {
+            sliding = false;
+            for (int i = 0; i < pokes.Count && i < 2; i++)
+            {
+                if (!pokes[i]) continue;
+                // In the panel's own millimetres; in front of its face is negative.
+                Vector3 tip = panel.InverseTransformPoint(pokes[i].transform.position);
+                bool on = tip.z > -14f && tip.z < 60f, was = touching[i];
+                if (tip.z < -30f || tip.z > 90f) touching[i] = false; else if (on) touching[i] = true;
+                if (!touching[i]) continue;
+                if (Over(fovBar, tip, 14, 34))
+                {
+                    Vector3 mid = panel.InverseTransformPoint(fovBar.position);
+                    float wide = fovBar.sizeDelta.x, to = Mathf.Round(Mathf.Lerp(FovLow, FovHigh, Mathf.InverseLerp(mid.x - wide * .5f, mid.x + wide * .5f, tip.x)));
+                    sliding = true;
+                    if (!Mathf.Approximately(to, fov))
+                    {
+                        fov = to; Apply();
+                        if (rig) rig.Buzz(pokes[i].handedness == InteractorHandedness.Left, .12f, .01f);
+                    }
+                    continue;
+                }
+                if (was) continue;
+                foreach (var key in keys)
+                {
+                    if (!key.r || !key.r.gameObject.activeInHierarchy || !Over(key.r, tip, 0, 0)) continue;
+                    key.b.onClick.Invoke();
+                    break;
+                }
+            }
+            if (wasSliding && !sliding) Save();
+            wasSliding = sliding;
+        }
+        bool wasSliding;
+
+        bool Over(RectTransform r, Vector3 tip, float padX, float padY)
+        {
+            Vector3 mid = panel.InverseTransformPoint(r.position);
+            Vector2 half = r.rect.size * .5f;
+            return Mathf.Abs(tip.x - mid.x) <= half.x + padX && Mathf.Abs(tip.y - mid.y) <= half.y + padY;
+        }
+
         // ---------------------------------------------------------------- the vignette
 
         void Vignette(float dt)
@@ -309,7 +369,8 @@ namespace BladeTrail
             float yaw = body.eulerAngles.y;
             bool moved = wasSet && ((body.position - wasAt).magnitude / dt > .35f || Mathf.Abs(Mathf.DeltaAngle(wasYaw, yaw)) / dt > 25f);
             wasAt = body.position; wasYaw = yaw; wasSet = true;
-            float want = moved && vignette > 0 && !TrailOpening.Running ? Shut[vignette] : 2f;
+            // The card stands a quarter of a metre off and is half a metre from middle to edge.
+            float want = moved && fov < FovHigh - .5f && !TrailOpening.Running ? Mathf.Tan(fov * .5f * Mathf.Deg2Rad) * .5f : 2f;
             // Quick to close, slow to open again.
             shutNow = Mathf.MoveTowards(shutNow, want, dt * (want < shutNow ? 6f : 1.6f));
             if (shutNow >= 1.95f && !card) return;
@@ -340,7 +401,7 @@ namespace BladeTrail
             // T on the keyboard changes the turn too; keep in step with it.
             if (xr && applied && xr.SmoothTurning != smooth) { smooth = xr.SmoothTurning; Save(); Apply(); }
             if (open.WasPressedThisFrame() && !TrailOpening.Running) Show(!(panel && panel.gameObject.activeSelf));
-            if (panel && panel.gameObject.activeSelf) PlaceFingers();
+            if (panel && panel.gameObject.activeSelf) { PlaceFingers(); Touch(); }
             Vignette(Mathf.Max(Time.unscaledDeltaTime, 1e-4f));
         }
 

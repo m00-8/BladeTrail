@@ -352,7 +352,7 @@ namespace BladeTrail
             {
                 if(Vector3.Distance(head.position,previousHead)>3f && Now-startedAt>.5f)hud.Fade();
                 previousHead=head.position;
-                Hands();Trade();Arrival();Pursuit();Hunt();
+                Hands();ShieldStep();Trade();Arrival();Pursuit();Hunt();
                 targetSlime=game.InField ? Aim(Feet,Facing*Vector3.forward,Archer?bowSight:swordReach) : null;
                 if(Archer)
                 {
@@ -409,10 +409,13 @@ namespace BladeTrail
             }
             Quaternion face=Facing; Vector3 local=Quaternion.Inverse(face)*(Palm.position-head.position);
             bool guardPose=desk?desk.Guarding:(local.z>.08f && local.z<.92f && Mathf.Abs(local.x)<.27f && Mathf.Abs(local.y+.07f)<.16f);
-            guarded=!Archer && rig.Held && guardPose && game.HasImpact && (game.Attack==Pattern.Overhead || game.Attack==Pattern.Double);
+            // The shield parries as the sword does, and needs no sword in the other hand.
+            shieldGuard=ShieldUp(face,out float shieldSquare);
+            if(shieldGuard)guardPose=true;
+            guarded=!Archer && (rig.Held||shieldGuard) && guardPose && game.HasImpact && (game.Attack==Pattern.Overhead || game.Attack==Pattern.Double);
             if(guarded&&!lastGuard)lastGuardStart=Now;
             lastGuard=guarded;
-            align=desk?1:Mathf.Abs(Vector3.Dot(Palm.right,face*Vector3.right));
+            align=desk?1:Mathf.Max(Mathf.Abs(Vector3.Dot(Palm.right,face*Vector3.right)),shieldSquare);
             if(game.HasImpact && (animationSignal||game.Clock>=Due()+(game.InField?0:.065f)))
             {
                 animationSignal=false;
@@ -428,7 +431,7 @@ namespace BladeTrail
                 {
                     bool best=result==Result.Perfect;
                     Note(best?"완벽 패링  ·  시간 감속":"패링 성공",.75f);
-                    fx.Sound(best?"Perfect":"Guard");rig.Buzz(rig.LeftHeld,.8f,.14f);hud.Flash(false);
+                    fx.Sound(best?"Perfect":"Guard");rig.Buzz(rig.LeftHeld,.8f,.14f);if(shieldGuard)rig.Buzz(ShieldLeft,1f,.18f);hud.Flash(false);
                     fx.Spark(head.position+face*new Vector3(0,-.06f,.87f));
                     if(best){Time.timeScale=.36f;slowEnd=Now+.42f;}
                     if(game.Attack==Pattern.None)TrailArt.Play(boss,"Idle");
@@ -506,6 +509,7 @@ namespace BladeTrail
         void OnSlimeHit(FieldSlime attacker)
         {
             if(!game.InField || !attacker.Alive || Now-recentDash<.54f)return;
+            if(ShieldStops(attacker))return;
             var result=game.ReceiveSlimeHit(attacker.Kind==SlimeKind.Golem?22:6);
             if(attacker.Kind==SlimeKind.Golem)Note("골렘의 내려찍기  ·  팔을 들면 옆으로 피하세요",.9f);
             fx.Sound(result==Result.Death?"Lose":"Hurt");hud.Flash(true);
@@ -546,14 +550,16 @@ namespace BladeTrail
             }
             if(show){
                 fx.Point.GetComponent<Renderer>().sharedMaterial=fx.Gold;
-                fx.Guide.SetPositionAndRotation(head.position+f*new Vector3(0,-.24f,.86f),f);
+                // In the headset the seals hang further off, and larger by as much, so they fill the same of the view.
+                float off=BladeDraws?SealFar/SealPlane:1;
+                fx.Guide.SetPositionAndRotation(head.position+f*(new Vector3(0,-.24f,.86f)*off),f);fx.Guide.localScale=Vector3.one*off;
                 fx.Seal(trace.Index);
                 Vector3 local=Quaternion.Inverse(f)*(Palm.position-head.position);
                 // In the headset the marker rides on the point of the sword, and that is what draws the stroke.
-                if(BladeDraws)fx.Point.position=BladeTip;
+                if(BladeDraws)fx.Point.position=BladeMark;
                 else fx.Point.position=head.position+f*new Vector3(Mathf.Clamp(local.x,-.36f,.36f),Mathf.Clamp(local.y,-.52f,.12f),.845f);
             }
-            fx.Point.localScale=Vector3.one*(show&&BladeDraws?.034f:.022f);
+            fx.Point.localScale=Vector3.one*(show&&BladeDraws?.05f:.022f);
             bool line=game.HasImpact && (a==Pattern.Double||a==Pattern.Overhead||a==Pattern.Sweep);
             fx.Warning.gameObject.SetActive(line);fx.Floor.gameObject.SetActive(a==Pattern.Rush&&game.HasImpact);
             if(line)

@@ -33,7 +33,7 @@ namespace BladeTrail
         const float Cell = .3f;           // the size of a piece of wall
         const float Spread = .42f;        // seconds the cracks take to run a metre
         const float Warn = .3f;           // a piece glows this long before it breaks
-        const int Throws = 3;             // windows smashed before the room gives way
+        const int Throws = 2;             // windows smashed before the room gives way
         static readonly Color Teal = new Color(.25f, 1f, .9f, 1f);
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]

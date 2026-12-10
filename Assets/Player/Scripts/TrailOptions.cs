@@ -400,7 +400,7 @@ namespace BladeTrail
             if (!applied) Apply();
             // T on the keyboard changes the turn too; keep in step with it.
             if (xr && applied && xr.SmoothTurning != smooth) { smooth = xr.SmoothTurning; Save(); Apply(); }
-            if (open.WasPressedThisFrame() && !TrailOpening.Running) Show(!(panel && panel.gameObject.activeSelf));
+            if (open.WasPressedThisFrame()) Show(!(panel && panel.gameObject.activeSelf));
             if (panel && panel.gameObject.activeSelf) { PlaceFingers(); Touch(); }
             Vignette(Mathf.Max(Time.unscaledDeltaTime, 1e-4f));
         }

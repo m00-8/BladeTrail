@@ -835,11 +835,21 @@ namespace BladeTrail
         // hand, towards an elbow that hangs below and outside it; from that elbow the upper arm
         // heads for the shoulder. The forearm is as long as it is; the upper arm, which the eyes only
         // ever see end on, runs as far as the shoulder so that it never stops short in view.
+        // In the headset the hands float: a glove and its gauntlet, no arm behind them to twist when the
+        // hand moves faster or further than an arm could.
+        public static bool FloatingHands = true;
+
         void Arms()
         {
             for (int i = 0; i < 2; i++)
             {
                 if (!sleeve[i]) continue;
+                if (headset && FloatingHands)
+                {
+                    if (sleeve[i].gameObject.activeSelf) sleeve[i].gameObject.SetActive(false);
+                    if (fore[i]) fore[i].localRotation = rest[i];
+                    continue;
+                }
                 int side = i == 0 ? -1 : 1;
                 // A controller that has lost its tracking leaves its hand far out of any arm's reach.
                 bool shown = palm[i] && palm[i].gameObject.activeInHierarchy &&

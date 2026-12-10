@@ -306,7 +306,7 @@ namespace BladeTrail
             double now=Now;
             // Resolve the old stack's final tick and decay before any contact can renew it.
             AdvancePoison(now);
-            if(!Context.Rig.WearsDaggers || !Application.isFocused)return;
+            if(!Context.Rig.WearsDaggers || !Application.isFocused && !UnityEngine.XR.XRSettings.isDeviceActive)return;
             Hand(left,true,frame,now);Hand(right,false,frame,now);
             if(hidden && (!frame.HeadTracked || now>=revealedAt))Reveal();
             if(clone)

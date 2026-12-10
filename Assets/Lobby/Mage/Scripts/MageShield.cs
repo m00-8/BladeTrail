@@ -11,10 +11,12 @@ namespace BladeTrail.Lobby.Mage
     // Headset: squeeze the left grip: a guide star appears in front of the hand (its top point at the hand). Keep
     // the grip and trace it in one stroke, point to point (the next point pulses; traced lines light up). Back at
     // the top: a disc of light with a pentagram rises in front of you for a few seconds. Desk: hold N: the guide
-    // appears in the middle of the screen; trace it with the mouse pointer.
+    // appears in the middle of the screen; trace it with the mouse pointer. No star can be drawn while the barrier
+    // stands nor through its cooldown after it fades.
     // While it stands:
-    //  - field slimes in front are held off at the barrier (and stung when they leap at it), so their attacks
-    //    never reach (no team file changes: they are only moved and hurt through their public API);
+    //  - field slimes in front are held off at the barrier (and stung when they leap at it);
+    //  - any hunt foe's blow or charm that still reaches the player is stopped, from every side (TryBlock):
+    //    the team's TrailWalker asks the job through IJobWard (MageModule) before it applies the hit;
     //  - the guardian's strikes count as guarded: the team's MageModule reports this barrier through
     //    IJobDefense (TrailWalker reads that when the mage job is active).
     public sealed class MageShield : MonoBehaviour
@@ -32,17 +34,23 @@ namespace BladeTrail.Lobby.Mage
         public float distance = .8f, drop = .2f, size = 1.5f;
         [Tooltip("Slimes in front closer than this to the eyes (on the ground, m) are held back to it.")]
         [Min(.5f)] public float holdOff = 2.4f;
+        [Tooltip("While it stands, foes' blows and charms are stopped from up to this many degrees off the front (180 = from every side, 90 = the front half).")]
+        [Range(0, 180)] public float guardArc = 180f;
         [Tooltip("Damage to a slime that leaps at the barrier.")]
         public int sting = 4;
         public Color ward = new Color32(101, 236, 212, 255);    // TrailHud Aqua
         public Color arcane = new Color32(150, 120, 255, 255);
         [Tooltip("Log the drawing's measures and the barrier's steps to the Console.")]
         public bool log = true;
+        [Tooltip("Test aid (desk): tick in Play to raise the barrier at once, as if a star were drawn. It unticks itself.")]
+        public bool raiseNow;
 
         public static MageShield Current { get; private set; }
         public bool Up => Time.unscaledTime < upUntil;
         public bool Drawing => drawing;
         public float CooldownLeft => Mathf.Max(0, readyAt - Time.unscaledTime);
+        // A star can be drawn: the barrier is down and its cooldown (counted from when it fades) is over.
+        public bool Ready => !Up && Time.unscaledTime >= readyAt;
         // For the team's guard check: a strike that lands within this long after the barrier rose is perfect.
         public bool Perfect => Up && Time.unscaledTime - raisedAt < .3f;
         // While it stands, every strike counts as newly guarded (TrailWalker compares this with its last impact).
@@ -70,7 +78,7 @@ namespace BladeTrail.Lobby.Mage
         Action<string> sound;
         Action<float, float> buzzLeft, buzzRight;
 
-        bool drawing, wasUp;
+        bool drawing, wasUp, refused;
         readonly List<Vector3> path = new List<Vector3>();
         LineRenderer ink;
         Material inkMat;
@@ -82,6 +90,7 @@ namespace BladeTrail.Lobby.Mage
         float upUntil, readyAt, raisedAt, rippleAt = -9, scan;
         readonly List<FieldSlime> foes = new List<FieldSlime>();
         readonly Dictionary<FieldSlime, float> stung = new Dictionary<FieldSlime, float>();
+        readonly List<FieldSlime> stingLater = new List<FieldSlime>();
 
         public void Setup(Transform body, Transform eye, Transform leftHand, bool headset, Func<bool> blocked,
             Action<string> sound, Action<float, float> buzzLeft, Action<float, float> buzzRight, StaffCaster staff = null)
@@ -122,6 +131,12 @@ namespace BladeTrail.Lobby.Mage
         void Update()
         {
             if (!body || !eye) return;
+            if (stingLater.Count > 0)
+            {
+                foreach (var s in stingLater) if (s && s.Alive) MageHit.Deal(s, sting);
+                stingLater.Clear();
+            }
+            if (raiseNow) { raiseNow = false; TryRaise("the Inspector toggle"); }
             bool can = blocked == null || !blocked();
             Draw(can);
             if (Up) Hold();
@@ -139,8 +154,21 @@ namespace BladeTrail.Lobby.Mage
         {
             bool squeezed;
             if (headset) squeezed = grip != null && (grip.IsPressed() || (gripValue != null && gripValue.ReadValue<float>() > .3f));
-            else { var k = Keyboard.current; squeezed = k != null && Application.isFocused && k.nKey.isPressed; }
+            else { var k = Keyboard.current; squeezed = k != null && Application.isFocused && (k.nKey.isPressed || k.digit2Key.isPressed || k.numpad2Key.isPressed); }   // N, or 2 (skill 2 of 3)
             bool held = can && squeezed;
+            // While the barrier stands and through its cooldown the guide does not open: one short buzz per squeeze.
+            if (!squeezed) refused = false;
+            if (held && !drawing && !Ready)
+            {
+                if (!refused)
+                {
+                    refused = true;
+                    Log(Up ? "already up: no drawing until it fades and cools down"
+                           : "cooling down (" + CooldownLeft.ToString("0.0") + " s): no drawing yet");
+                    buzzLeft?.Invoke(.15f, .03f);
+                }
+                return;
+            }
             if (held && !drawing)
             {
                 drawing = true; path.Clear(); letGo = 0;
@@ -345,6 +373,7 @@ namespace BladeTrail.Lobby.Mage
 
         // ---------- the barrier ----------
 
+
         void TryRaise(string how)
         {
             if (Up) { upUntil = Time.unscaledTime + duration; Log("renewed by " + how); return; }
@@ -415,6 +444,34 @@ namespace BladeTrail.Lobby.Mage
             }
         }
 
+        // A hunt foe's blow or charm reaching the player, asked through MageModule.Wards before the team applies
+        // it: stopped while the barrier stands, from any side within guardArc (all round by default: the golems
+        // circle the player and strike from behind). Holding the slimes off is not enough on its own: the quarry
+        // golems reach 3.7 m and the succubi charm from afar.
+        public bool TryBlock(FieldSlime foe)
+        {
+            if (!Up || !foe || !eye || !body) return false;
+            var off = foe.transform.position - eye.position; off.y = 0;
+            float facing = off.sqrMagnitude > 1e-4f ? Vector3.Dot(off.normalized, Facing) : 1f;
+            float angle = Mathf.Acos(Mathf.Clamp(facing, -1, 1)) * Mathf.Rad2Deg;
+            if (angle > guardArc)
+            {
+                Log("a " + foe.Kind + " hit landed outside the guard arc (" + angle.ToString("0") + "° off the front)");
+                return false;
+            }
+            rippleAt = Time.unscaledTime;
+            // One sound and sting per attack: a slime stung as it leapt (Hold) is not stung again at the impact.
+            if (!stung.TryGetValue(foe, out var t) || Time.unscaledTime - t > 1.5f)
+            {
+                stung[foe] = Time.unscaledTime;
+                stingLater.Add(foe);   // dealt next frame, not inside the foe's own update
+                sound?.Invoke("Guard");
+                buzzLeft?.Invoke(.45f, .06f);
+            }
+            Log("blocked a " + foe.Kind + (foe.Kind == SlimeKind.Succubus ? " charm" : " blow"));
+            return true;
+        }
+
         // Slimes in front are held at the barrier; one that leaps at it is stung (once per leap).
         void Hold()
         {
@@ -442,7 +499,7 @@ namespace BladeTrail.Lobby.Mage
                 if (s.State == SlimeState.Attack && (!stung.TryGetValue(s, out var t) || Time.unscaledTime - t > .8f))
                 {
                     stung[s] = Time.unscaledTime;
-                    s.TakeDamage(sting);
+                    MageHit.Deal(s, sting);
                     rippleAt = Time.unscaledTime;
                     sound?.Invoke("Guard");
                     buzzLeft?.Invoke(.45f, .06f);

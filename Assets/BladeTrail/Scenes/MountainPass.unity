@@ -57224,6 +57224,9 @@ PrefabInstance:
     - targetCorrespondingSourceObject: {fileID: 4400538835371138748, guid: 832e2bb2898bbd945a0ae6ba75db8241, type: 3}
       insertIndex: -1
       addedObject: {fileID: 498438157}
+    - targetCorrespondingSourceObject: {fileID: 8522288916656322567, guid: 832e2bb2898bbd945a0ae6ba75db8241, type: 3}
+      insertIndex: -1
+      addedObject: {fileID: 1598324360}
     m_AddedComponents: []
   m_SourcePrefab: {fileID: 100100000, guid: 832e2bb2898bbd945a0ae6ba75db8241, type: 3}
 --- !u!4 &1615987788 stripped
@@ -75913,6 +75916,7 @@ MonoBehaviour:
   - {fileID: 1615987789}
   - {fileID: 1615987790}
   - {fileID: 1277093602}
+  - {fileID: 1598324361}
 --- !u!114 &13028
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -76340,3 +76344,81 @@ SceneRoots:
   m_ObjectHideFlags: 0
   m_Roots:
   - {fileID: 10001}
+--- !u!4 &572632145 stripped
+Transform:
+  m_CorrespondingSourceObject: {fileID: 8522288916656322567, guid: 832e2bb2898bbd945a0ae6ba75db8241, type: 3}
+  m_PrefabInstance: {fileID: 1615987787}
+  m_PrefabAsset: {fileID: 0}
+--- !u!1001 &1598324359
+PrefabInstance:
+  m_ObjectHideFlags: 0
+  serializedVersion: 2
+  m_Modification:
+    serializedVersion: 3
+    m_TransformParent: {fileID: 572632145}
+    m_Modifications:
+    - target: {fileID: 1403743116560419878, guid: 33d97d5aedb0330468aa177af98d146b, type: 3}
+      propertyPath: m_Name
+      value: MageStaff
+      objectReference: {fileID: 0}
+    - target: {fileID: 1949966041398034300, guid: 33d97d5aedb0330468aa177af98d146b, type: 3}
+      propertyPath: m_LocalPosition.x
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 1949966041398034300, guid: 33d97d5aedb0330468aa177af98d146b, type: 3}
+      propertyPath: m_LocalPosition.y
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 1949966041398034300, guid: 33d97d5aedb0330468aa177af98d146b, type: 3}
+      propertyPath: m_LocalPosition.z
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 1949966041398034300, guid: 33d97d5aedb0330468aa177af98d146b, type: 3}
+      propertyPath: m_LocalRotation.w
+      value: -0.00000004360491
+      objectReference: {fileID: 0}
+    - target: {fileID: 1949966041398034300, guid: 33d97d5aedb0330468aa177af98d146b, type: 3}
+      propertyPath: m_LocalRotation.x
+      value: 0.0000000030491523
+      objectReference: {fileID: 0}
+    - target: {fileID: 1949966041398034300, guid: 33d97d5aedb0330468aa177af98d146b, type: 3}
+      propertyPath: m_LocalRotation.y
+      value: 0.06975647
+      objectReference: {fileID: 0}
+    - target: {fileID: 1949966041398034300, guid: 33d97d5aedb0330468aa177af98d146b, type: 3}
+      propertyPath: m_LocalRotation.z
+      value: 0.9975641
+      objectReference: {fileID: 0}
+    - target: {fileID: 1949966041398034300, guid: 33d97d5aedb0330468aa177af98d146b, type: 3}
+      propertyPath: m_LocalEulerAnglesHint.x
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 1949966041398034300, guid: 33d97d5aedb0330468aa177af98d146b, type: 3}
+      propertyPath: m_LocalEulerAnglesHint.y
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 1949966041398034300, guid: 33d97d5aedb0330468aa177af98d146b, type: 3}
+      propertyPath: m_LocalEulerAnglesHint.z
+      value: 0
+      objectReference: {fileID: 0}
+    m_RemovedComponents: []
+    m_RemovedGameObjects: []
+    m_AddedGameObjects: []
+    m_AddedComponents: []
+  m_SourcePrefab: {fileID: 100100000, guid: 33d97d5aedb0330468aa177af98d146b, type: 3}
+--- !u!4 &1598324360 stripped
+Transform:
+  m_CorrespondingSourceObject: {fileID: 1949966041398034300, guid: 33d97d5aedb0330468aa177af98d146b, type: 3}
+  m_PrefabInstance: {fileID: 1598324359}
+  m_PrefabAsset: {fileID: 0}
+--- !u!114 &1598324361 stripped
+MonoBehaviour:
+  m_CorrespondingSourceObject: {fileID: 202928349970251543, guid: 33d97d5aedb0330468aa177af98d146b, type: 3}
+  m_PrefabInstance: {fileID: 1598324359}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: c99df0b6637431b4498691db29587b27, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::BladeTrail.JobEquipment

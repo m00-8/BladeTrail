@@ -158,11 +158,12 @@ namespace BladeTrail.Lobby.Mage
             buzz?.Invoke(1f, .2f);
         }
 
-        // The team's field slimes through their public TakeDamage, the lab dummies through Hit.
+        // The field slimes and the guardian through MageHit (the team's resolver in the hunt), the lab dummies through Hit.
         void Hurt(Vector3 at)
         {
             var done = new HashSet<Component>();
-            foreach (var col in Physics.OverlapSphere(at + Vector3.up * .6f, blast, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore))
+            // Collide: the field slimes' bodies are triggers (FieldSlime); only dummies and slimes are hurt below.
+            foreach (var col in Physics.OverlapSphere(at + Vector3.up * .6f, blast, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Collide))
             {
                 var centre = col.bounds.center;
                 var flat = centre - at; flat.y = 0;
@@ -170,8 +171,8 @@ namespace BladeTrail.Lobby.Mage
                 int amount = Mathf.Max(1, Mathf.RoundToInt(damage * falloff));
                 var dummy = col.GetComponentInParent<MageTarget>();
                 if (dummy && done.Add(dummy)) dummy.Hit(amount, centre, flat.sqrMagnitude > 1e-4f ? flat.normalized : Vector3.up);
-                var slime = col.GetComponentInParent<FieldSlime>();
-                if (slime && done.Add(slime)) slime.TakeDamage(amount);
+                var foe = MageHit.Foe(col);
+                if (foe is Component body && done.Add(body)) MageHit.Deal(foe, amount);
             }
         }
 

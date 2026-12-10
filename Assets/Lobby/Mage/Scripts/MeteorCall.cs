@@ -41,7 +41,7 @@ namespace BladeTrail.Lobby.Mage
         [Tooltip("Blast radius of each meteor (m).")]
         [Min(.5f)] public float blastRadius = 2.2f;
         [Tooltip("Damage of each meteor at its centre; it falls to half at the edge of its blast.")]
-        public int damage = 20;
+        public int damage = 40;
         [Min(0)] public float cooldown = 10f;
         public Color fire = new Color(1f, .45f, .16f);
         public Color heat = new Color(1f, .88f, .55f);
@@ -70,6 +70,8 @@ namespace BladeTrail.Lobby.Mage
         float lockedFor;
 
         public bool Busy => phase != Phase.Idle;
+        // The staff raised or charged to strike (not only a spot aimed or fixed).
+        public bool Striking => phase == Phase.Raising || phase == Phase.Charged;
         public float CooldownLeft => Mathf.Max(0, readyAt - Time.unscaledTime);
         public event Action<Vector3> Called;
 
@@ -237,7 +239,7 @@ namespace BladeTrail.Lobby.Mage
         void Desk(bool can)
         {
             var k = Keyboard.current;
-            bool held = can && k != null && Application.isFocused && k.mKey.isPressed;
+            bool held = can && k != null && Application.isFocused && (k.mKey.isPressed || k.digit1Key.isPressed || k.numpad1Key.isPressed);   // M, or 1 (skill 1 of 3, like the team's skill keys)
             if (held && phase == Phase.Idle) { SetPhase(Phase.Charged); sound?.Invoke("Charge"); }
             if (phase == Phase.Charged)
             {

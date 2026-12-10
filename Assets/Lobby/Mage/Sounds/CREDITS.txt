@@ -1,0 +1,13 @@
+Mage sound effects from OpenGameArt.org, licensed CC0 (public domain, no attribution required):
+
+- "80 CC0 RPG SFX" (https://opengameart.org/content/80-cc0-rpg-sfx)
+    spell_fire_07 -> Resources/LobbyMage/Sounds/MageBolt.ogg (the staff bolt)
+    Candidates/spell_*.ogg
+- "75 CC0 breaking / falling / hit sfx" (https://opengameart.org/content/75-cc0-breaking-falling-hit-sfx)
+    bfh1_hit_02            -> Resources/LobbyMage/Sounds/GolemSmash.ogg (the ice golem's blow)
+    bfh1_rock_breaking_01  -> Resources/LobbyMage/Sounds/GolemCrumble.ogg (layered with the blow)
+    Candidates/bfh1_*.ogg, Candidates/stones_03.ogg
+
+MageBoltHit.wav and GolemSummon.wav are synthesized for this project.
+Candidates/ holds alternatives to audition; swap one in by copying it over the file in Resources/LobbyMage/Sounds
+under the same name (MageBolt / GolemSmash / GolemCrumble).

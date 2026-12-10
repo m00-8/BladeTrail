@@ -94,6 +94,7 @@ namespace BladeTrail
         {
             if(!game.InField || game.Finished || game.Concealed)return;
             if(Now-recentDash<.54f){Note("매혹 회피",.6f);return;}
+            if((jobs.Active as IJobWard)?.Wards(caster)==true)return;
             var result=game.ReceiveSlimeHit(8);
             (jobs.Active as IJobImpactListener)?.OnPlayerImpact(result,game.Hp);
             if(result==WarriorRun.Outcome.None)return;

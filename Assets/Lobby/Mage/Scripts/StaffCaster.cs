@@ -7,8 +7,14 @@ namespace BladeTrail.Lobby.Mage
     // toward where the player faces counts, measured in the player's tracking space (so walking and snap turns
     // are not swings): when that forward speed rises past flickSpeed, the crystal has travelled minTravel
     // forward, and it then snaps to a stop (drops below releaseRatio of its peak), a bolt leaves the crystal
-    // where the staff points, bent a little toward the flick, and is helped onto a target inside assistAngle.
-    // Sideways, backward and small shakes never cast. No button: the swing is the cast.
+    // along the aim line and is helped onto a target inside assistAngle.
+    // The aim line (headset): a thin line from the crystal where the hand points (aimSource: the controller's
+    // aim pose, like the Quest's own rays; the staff itself sits tilted up in the grip) shows where the bolt goes, brighter
+    // and ending on the foe it will be helped onto. While the crystal moves fast (the wind-up and the flick) the
+    // line holds still, so the bolt goes where the line pointed before the flick, not where the wrist ends it.
+    // Sideways, backward and small shakes never cast. No button: the swing is the cast. With castOnSwing off
+    // (the mage in the headset: MageArms fires on a tap of the trigger instead) the swing casts nothing and the
+    // aim line simply follows the hand.
     [DisallowMultipleComponent]
     public sealed class StaffCaster : MonoBehaviour
     {
@@ -19,6 +25,8 @@ namespace BladeTrail.Lobby.Mage
         public Transform head;
         [Tooltip("Read the swing every frame (headset). Off on the desk, where Cast is called from the mouse.")]
         public bool detectSwing = true;
+        [Tooltip("A flick casts the bolt. Off: only Fire casts (the owner's button); the aim line still shows and follows the hand.")]
+        public bool castOnSwing = true;
 
         [Tooltip("The player's tracking space the swing is measured in. Empty: the head's parent (the rig's Camera Offset).")]
         public Transform space;
@@ -32,8 +40,21 @@ namespace BladeTrail.Lobby.Mage
         [Tooltip("How far the flick may stray from straight ahead (degrees, up/down included). Sideways and backward shakes do not cast.")]
         [Range(10, 90)] public float maxFlickAngle = 55f;
         [Range(.2f, .9f)] public float releaseRatio = .55f;
-        [Min(0)] public float cooldown = .28f;
-        [Range(0, 1)] public float followSwing = .35f;      // 0 = staff direction only, 1 = swing direction only
+        [Tooltip("Seconds between bolts.")]
+        [Min(0)] public float cooldown = 1.5f;
+
+        [Header("Aim line (headset)")]
+        [Tooltip("Headset: a thin line from the crystal shows where a flick sends the bolt.")]
+        public bool aimLine = true;
+        [Tooltip("The line's length when it meets nothing (m).")]
+        [Min(1)] public float aimLineLength = 12f;
+        [Tooltip("Crystal speed (m/s) above which the line holds still: the flick fires where it pointed before.")]
+        [Min(.1f)] public float holdAimSpeed = .7f;
+        // Set by the owner each frame: the line may show (the staff in hand, no other spell using it).
+        [NonSerialized] public bool showAim = true;
+        // Set by the owner: where the staff hand points (the headset: the controller's aim pose). Empty: the staff's
+        // own axis, which the grip tilts up from where the hand points.
+        [NonSerialized] public Func<Vector3> aimSource;
 
         [Header("Bolt")]
         public float boltSpeed = 22f, boltRange = 32f;
@@ -49,7 +70,8 @@ namespace BladeTrail.Lobby.Mage
         Vector3 last; bool hasLast; Transform lastFrame;
         float speed, peak, armedFor, cool, travel;
         bool spoiled;   // a long fast sweep: wait for the staff to slow down before arming again
-        Vector3 peakVelocity;
+        Vector3 restAxis; bool hasRest;   // the aim: the staff's direction, held still while the crystal moves fast
+        TrialFx aimFx; LineRenderer aimRenderer; Collider aimTarget; float lookAimAt;
         Material crystal; Color crystalBase; float flare, spell;
 
         // A spell being charged (0..1, e.g. the meteor): the crystal glows hot while it builds.
@@ -77,8 +99,48 @@ namespace BladeTrail.Lobby.Mage
         void Update()
         {
             if (detectSwing && tip) Sample(tip.position, Time.deltaTime);
-            else cool -= Time.deltaTime;
+            else { cool -= Time.deltaTime; hasRest = false; }   // not sampled (the blink aims): Aim follows the hand live
             flare = Mathf.MoveTowards(flare, 0, Time.deltaTime * 4f);
+            DrawAim();
+        }
+
+        void OnDisable() { if (aimFx) aimFx.gameObject.SetActive(false); }
+        void OnDestroy() { if (aimFx) Destroy(aimFx.gameObject); }
+
+        // Where a flick would send the bolt now.
+        public Vector3 Aim => hasRest ? restAxis : Pointing;
+
+        Vector3 Pointing
+        {
+            get
+            {
+                var d = aimSource != null ? aimSource() : transform.up;
+                return d.sqrMagnitude > 1e-6f ? d.normalized : transform.up;
+            }
+        }
+
+        // The aim line: to the foe the bolt would be helped onto, else to what it meets, else aimLineLength.
+        void DrawAim()
+        {
+            bool show = aimLine && showAim && detectSwing && tip;
+            if (!show) { if (aimFx && aimFx.gameObject.activeSelf) aimFx.gameObject.SetActive(false); return; }
+            if (!aimFx) { aimFx = TrialFx.Create("Staff aim line"); aimRenderer = aimFx.Line("Line", .006f, glow); }
+            if (!aimFx.gameObject.activeSelf) aimFx.gameObject.SetActive(true);
+            var from = tip.position;
+            var dir = Aim;
+            if (Time.unscaledTime >= lookAimAt) { aimTarget = Assist(from, dir); lookAimAt = Time.unscaledTime + .1f; }
+            bool on = aimTarget && aimTarget.enabled && aimTarget.gameObject.activeInHierarchy;
+            Vector3 end;
+            if (on) end = aimTarget.bounds.center;
+            else if (Physics.Raycast(from, dir, out var hit, aimLineLength, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore)
+                     && !hit.transform.IsChildOf(transform))
+                end = hit.point;
+            else end = from + dir * aimLineLength;
+            aimRenderer.SetPosition(0, from);
+            aimRenderer.SetPosition(1, end);
+            aimRenderer.widthMultiplier = on ? .011f : .006f;
+            aimRenderer.startColor = new Color(core.r, core.g, core.b, on ? .9f : .55f);
+            aimRenderer.endColor = new Color(glow.r, glow.g, glow.b, on ? .95f : 0f);
         }
 
         Transform Frame() => space ? space : head ? head.parent : null;
@@ -97,7 +159,7 @@ namespace BladeTrail.Lobby.Mage
         // Forget the swing so far: after the staff jumps (drawn from the back), its first move is not a flick.
         public void ResetSwing()
         {
-            hasLast = false; speed = peak = armedFor = 0; spoiled = false;
+            hasLast = false; speed = peak = armedFor = 0; spoiled = false; hasRest = false;
         }
 
         // One frame of the crystal's path. Returns the bolt when this frame fired one.
@@ -114,6 +176,10 @@ namespace BladeTrail.Lobby.Mage
             if (frame) step = frame.TransformVector(step);   // back to world directions, without the rig's motion
             var velocity = step / dt;
             if (velocity.sqrMagnitude > 30f * 30f) { Disarm(); speed = 0; return null; }   // a tracking jump
+            // The aim follows the staff (smoothed) while the crystal is nearly still and holds while it moves fast.
+            if (!hasRest) { restAxis = Pointing; hasRest = true; }
+            else if (!castOnSwing || (velocity.magnitude < holdAimSpeed && peak <= 0))
+                restAxis = Vector3.Slerp(restAxis, Pointing, 1 - Mathf.Exp(-25f * dt)).normalized;
 
             // Only the part of the motion toward where the player faces, and only when the motion is mostly that way.
             float ahead = Vector3.Dot(velocity, Ahead());
@@ -133,18 +199,16 @@ namespace BladeTrail.Lobby.Mage
             if (speed >= flickSpeed)
             {
                 armedFor += dt;
-                if (speed > peak) { peak = speed; peakVelocity = velocity; }
+                if (speed > peak) peak = speed;
                 if (armedFor > .45f) { Disarm(); spoiled = true; }   // a long sweep, not a flick
                 return null;
             }
             if (peak > 0 && speed < peak * releaseRatio)
             {
-                var swing = peakVelocity.normalized;
                 bool far = travel >= minTravel;
                 Disarm();
-                if (!far || cool > 0) return null;
-                var aim = Vector3.Slerp(transform.up, swing, followSwing).normalized;
-                return Fire(aim);
+                if (!far || cool > 0 || !castOnSwing) return null;
+                return Fire(Aim);
             }
             if (peak <= 0) armedFor = 0;
             return null;
@@ -153,6 +217,7 @@ namespace BladeTrail.Lobby.Mage
         // Fires along a direction (the desk calls this with the mouse ray). Null when it would go backward.
         public MageBolt Fire(Vector3 aim)
         {
+            if (cool > 0) return null;   // still recovering from the last bolt (the desk's key comes straight here)
             if (head)
             {
                 var forward = head.forward; forward.y = 0; forward.Normalize();
@@ -167,7 +232,7 @@ namespace BladeTrail.Lobby.Mage
             cool = cooldown;
             flare = 1;
             buzz?.Invoke(.55f, .06f);
-            sound?.Invoke("Dash", from);
+            sound?.Invoke("MageBolt", from);   // Resources/LobbyMage/Sounds/MageBolt.wav
             Cast?.Invoke(bolt);
             return bolt;
         }

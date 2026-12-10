@@ -55,6 +55,12 @@ namespace BladeTrail
         bool Perfect { get; }
         float GuardStarted { get; }
     }
+    // A job that can stop a hunt foe's blow or charm as it reaches the player (the mage's barrier).
+    // TrailWalker asks before the hit is applied; true cancels that hit. Jobs without it are unchanged.
+    public interface IJobWard
+    {
+        bool Wards(FieldSlime attacker);
+    }
     public interface IJobImpactListener
     {
         void OnPlayerImpact(WarriorRun.Outcome outcome,int remainingHealth);

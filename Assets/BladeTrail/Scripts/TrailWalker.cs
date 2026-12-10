@@ -476,6 +476,7 @@ namespace BladeTrail
         void OnSlimeHit(FieldSlime attacker)
         {
             if(game.Concealed || !game.InField || !attacker.Alive || Now-recentDash<.54f)return;
+            if((jobs.Active as IJobWard)?.Wards(attacker)==true)return;
             var result=game.ReceiveSlimeHit(attacker.Kind==SlimeKind.Golem?22:6);
             (jobs.Active as IJobImpactListener)?.OnPlayerImpact(result,game.Hp);
             if(result==Result.None)return;

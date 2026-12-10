@@ -10,11 +10,19 @@ namespace BladeTrail
         HuntGround quarry,hollow;
         // The hollow's own weather, and the queen who is called up out of its floor.
         HollowMood dusk;HollowBoss court;
-        float charmUntil=-9;Vector3 charmSource;
+        float charmUntil=-9,charmNear=1.5f;Vector3 charmSource;
+        // The queen's call: the feet are carried towards her for as long as she keeps saying so.
+        float lureUntil=-9,lureSpeed;Vector3 lureTo;
         public const float CharmTime=.5f,CharmPull=5.5f;
         // A swat sends the player sliding back: this fast at first, slowing, about a fifth of it in metres.
         Vector3 shove;
         public const float SwatPush=27f,SwatDrag=5f;
+        // What the player walks at, on the desktop (TrailDesktop) and in the headset (TrailXR). Her call
+        // pulls at a share of it, so it is as hard to walk against in the one as in the other.
+        const float DeskWalk=4f,HeadsetWalk=2.65f;
+        float WalkPace=>(vr?HeadsetWalk:DeskWalk)*rig.Pace;
+        // How near the queen's own charms bring the player: far enough that she does not fill the view.
+        public const float QueenNear=4f;
 
         void PrepareHunt()
         {
@@ -38,6 +46,7 @@ namespace BladeTrail
             court.Feet=()=>Feet;court.Say=(text,seconds)=>Note(text,seconds);
             court.Sound=(key,at,volume,reach,pitch)=>fx.At(key,at,volume,reach,pitch);
             court.Shake=OnCourtShake;court.Strike=OnCourtStrike;
+            court.Sight=()=>head.forward;court.Lure=(to,share)=>{lureTo=to;lureSpeed=share*WalkPace;lureUntil=Now+.12f;};court.Enthral=OnEnthral;court.Even=vr;
             // The star answers an archer only once they carry the bow of cleansing.
             court.Lacking=SealLack;court.Earning=SealProgress;court.Bearing=()=>game.HasPurifier?"정화의 활":null;
             court.Build(hollow,skills,dusk);
@@ -106,9 +115,19 @@ namespace BladeTrail
             {
                 // Charmed: the feet walk towards her on their own.
                 Vector3 here=head.position,to=charmSource-here;to.y=0;
-                if(to.sqrMagnitude>2.25f)
+                if(to.sqrMagnitude>charmNear*charmNear)
                 {
                     var next=ValleyWalk.Move(here,to.normalized*CharmPull*Mathf.Min(Time.deltaTime,.05f));
+                    transform.position+=next-here;
+                }
+            }
+            if(Now<lureUntil && !game.Finished)
+            {
+                // Called: the feet are carried towards her, slower than a walk, and can be walked against.
+                Vector3 here=head.position,to=lureTo-here;to.y=0;
+                if(to.sqrMagnitude>QueenNear*QueenNear)
+                {
+                    var next=ValleyWalk.Move(here,to.normalized*lureSpeed*Mathf.Min(Time.deltaTime,.05f));
                     transform.position+=next-here;
                 }
             }
@@ -127,7 +146,7 @@ namespace BladeTrail
         {
             if(quarry && quarry.Running)quarry.End();
             if(hollow && hollow.Running)hollow.End();
-            charmUntil=-9;shove=Vector3.zero;
+            charmUntil=lureUntil=-9;shove=Vector3.zero;
         }
 
         // A charm that lands hurts a little and pulls for half a second. One already at work is not renewed.
@@ -140,9 +159,27 @@ namespace BladeTrail
             rig.Buzz(true,.5f,.2f);rig.Buzz(false,.5f,.2f);
             if(result==WarriorRun.Outcome.Death){field.End();EndHunt();return;}
             if(Now<charmUntil)return;
-            charmUntil=Now+CharmTime;charmSource=caster.transform.position;
+            charmUntil=Now+CharmTime;charmSource=caster.transform.position;charmNear=1.5f;
             rig.CancelInput();
             Note(caster.Boss?"매혹!  ·  여왕 쪽으로 끌려갑니다":"매혹!  ·  서큐버스 쪽으로 끌려갑니다",.8f);
+        }
+
+        // A charm laid by the queen herself, by her look or in her arms: it costs what she says and walks
+        // the feet to her for as long as she says. A dash made as it lands slips it.
+        void OnEnthral(Vector3 source,float seconds,int damage)
+        {
+            if(!game.InField || game.Finished)return;
+            if(Now-recentDash<.54f){Note("매혹 회피",.6f);return;}
+            if(damage>0)
+            {
+                var result=game.ReceiveSlimeHit(damage);
+                fx.Sound(result==WarriorRun.Outcome.Death?"Lose":"Hurt");hud.Flash(true);
+                if(result==WarriorRun.Outcome.Death){field.End();EndHunt();return;}
+            }
+            rig.Buzz(true,.5f,.25f);rig.Buzz(false,.5f,.25f);
+            charmUntil=Mathf.Max(charmUntil,Now+seconds);charmSource=source;charmNear=QueenNear;
+            rig.CancelInput();
+            Note("매혹당했습니다  ·  여왕 쪽으로 끌려갑니다",Mathf.Min(seconds,1.8f));
         }
 
         // The back of her hand: it hurts a little, breaks whatever the hands were doing and throws the player back from her.

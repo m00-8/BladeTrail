@@ -78,14 +78,110 @@ const DEEP = f => [[f * .5, .9, 1.5], [f, 1, 1.05], [f * 1.2, .6, .8], [f * 1.5,
 const GLASS = f => [[f, 1, .42], [f * 1.5, .5, .34], [f * 2.01, .4, .26], [f * 3, .2, .16]];
 const IRON = f => [[f, 1, .1], [f * 2.38, .7, .08], [f * 3.61, .5, .06], [f * 5.18, .32, .045], [f * 6.73, .2, .035]];
 
+// A woman's voice without words: a soft pulse and a little breath through three formants. `note(t)` is
+// its pitch in Hz and `open(t)` how far the mouth is open, 0 an "oo", .5 an "oh", 1 an "ah". It wavers
+// as a singer does once a note is held, and never sits dead on its pitch.
+const VOWEL = [[[330, 60, 1], [800, 90, .22], [2650, 150, .03]], [[480, 70, 1], [880, 90, .4], [2700, 150, .05]], [[800, 90, 1], [1200, 110, .6], [2800, 150, .13]]];
+function voice(x, at, dur, seed, note, open, shape, gain, o = {}) {
+  const r = rng(seed), s = N(at), e = Math.min(x.length, s + N(dur));
+  const form = [0, 1, 2].map(() => new Biquad("bp", 500, 5)), level = [1, 0, 0], tilt = new Biquad("lp", o.tilt || 1500, .6);
+  const rate = (o.rate || 5.3) + r() * .7, depth = o.vib === undefined ? .011 : o.vib, after = o.after === undefined ? .22 : o.after, breath = o.breath === undefined ? .12 : o.breath;
+  let ph = r(), wob = r() * 6.28, drift = 0;
+  for (let i = s; i < e; i++) {
+    const t = (i - s) / SR;
+    if ((i - s) % 32 === 0) {
+      const k = Math.min(1.999, Math.max(0, open(t) * 2)), lo = Math.floor(k), mixv = k - lo;
+      for (let j = 0; j < 3; j++) {
+        const A = VOWEL[lo][j], B = VOWEL[lo + 1][j], f = A[0] + (B[0] - A[0]) * mixv, bw = A[1] + (B[1] - A[1]) * mixv;
+        form[j].set(f, f / bw); level[j] = A[2] + (B[2] - A[2]) * mixv;
+      }
+    }
+    drift = drift * .9996 + (r() - .5) * .00035;
+    wob += 2 * Math.PI * rate / SR;
+    const f0 = note(t) * (1 + depth * Math.min(1, Math.max(0, (t - after) / .35)) * Math.sin(wob) + drift), dt = f0 / SR;
+    ph += dt; if (ph >= 1) ph -= 1;
+    let saw = 2 * ph - 1;
+    if (ph < dt) { const u = ph / dt; saw -= u + u - u * u - 1; } else if (ph > 1 - dt) { const u = (ph - 1) / dt; saw -= u * u + u + u + 1; }
+    const src = tilt.run(saw) + (r() * 2 - 1) * breath * (.6 + .4 * Math.cos(2 * Math.PI * ph));
+    let y = 0;
+    for (let j = 0; j < 3; j++) y += form[j].run(src) * level[j];
+    x[i] += y * shape(t) * gain;
+  }
+}
+// Several of them on each note, none quite together.
+function choir(x, at, dur, seed, notes, open, shape, gain, o = {}) {
+  const r = rng(seed * 7 + 3), per = o.per || 2;
+  notes.forEach((n, k) => {
+    for (let d = 0; d < per; d++) {
+      const off = 1 + (r() - .5) * .011, late = .03 * r();
+      voice(x, at + late, dur - late, seed + 31 * k + 211 * d, typeof n === "function" ? t => n(t) * off : () => n * off, open, shape, gain / per, o);
+    }
+  });
+}
+// The court's own echo: a long dark hall. Returns a new buffer the same length.
+function hall(x, wet = .5, room = .86, damp = .4) {
+  const combs = [1116, 1188, 1277, 1356, 1422, 1491, 1557, 1617].map(d => ({ buf: new Float32Array(d), i: 0, f: 0 }));
+  const alls = [556, 441, 341, 225].map(d => ({ buf: new Float32Array(d), i: 0 })), y = new Float32Array(x.length);
+  for (let n = 0; n < x.length; n++) {
+    const inp = x[n] * .015; let s = 0;
+    for (const c of combs) { const o = c.buf[c.i]; c.f = o * (1 - damp) + c.f * damp; c.buf[c.i] = inp + c.f * room; c.i = (c.i + 1) % c.buf.length; s += o; }
+    for (const al of alls) { const o = al.buf[al.i]; al.buf[al.i] = s + o * .5; s = o - s; al.i = (al.i + 1) % al.buf.length; }
+    y[n] = x[n] + s * wet;
+  }
+  return y;
+}
+const HZ = { A2: 110, D3: 146.83, F3: 174.61, A3: 220, Bb3: 233.08, "C#4": 277.18, D4: 293.66, E4: 329.63, F4: 349.23, G4: 392, A4: 440, Bb4: 466.16, "C#5": 554.37, D5: 587.33, E5: 659.26, F5: 698.46 };
+
 // ---- the seal
-{ // A point of the star catches: fire taking in two bowls, a stone note under it, a glass note over it.
-  const x = new Float32Array(N(1.0));
-  thump(x, 0, 95, 46, .04, .11, 1.1);
-  air(x, 0, .7, 11, "lp", t => 900 - 600 * Math.min(1, t / .5), .8, t => env(t, .025, .2), 1.4);
-  air(x, .02, .8, 12, "bp", t => 2400, 1.1, t => env(t, .03, .22) * (.6 + .4 * Math.sin(t * 90) ** 2), .25);
-  ring(x, .01, GLASS(392), .34);
-  finish("SealLit", x, .86);
+// A gong struck soft and far down: the low of it at once, the middle a moment after, and the high
+// shimmer swelling late. It has no struck edge, so it is never a chime; and its low is one note alone,
+// with nothing near it to beat against, so nothing down there wavers.
+function gong(x, at, f, gain, bloom = 1) {
+  ring(x, at, [[f, .7, .5]], gain, .02);
+  ring(x, at, [[f * 2.09, .6, .6], [f * 2.76, .5, .52], [f * 3.41, .36, .45], [f * 4.23, .26, .4]], gain * bloom, .09);
+  ring(x, at, [[f * 5.37, .2, .36], [f * 6.71, .15, .3], [f * 8.2, .11, .26], [f * 10.3, .07, .22]], gain * bloom, .22);
+}
+// A bowl of oil taking fire: the rush of it going up, the body of the flame after, and it spitting as it settles.
+function flare(x, at, seed, size) {
+  air(x, at, .5, seed, "bp", t => 380 + 1500 * bell(t, .07, .07), .8, t => env(t, .035, .1), 2.4 * size);
+  air(x, at, 1.4, seed + 1, "lp", t => 240 + 700 * Math.exp(-t / .25), .7, t => env(t, .05, .4), 1.9 * size);
+  air(x, at, 1.2, seed + 3, "bp", t => 700 + 500 * Math.exp(-t / .3), .7, t => env(t, .06, .3), 1.5 * size);
+  const r = rng(seed + 2);
+  for (let k = 0; k < 16; k++) {
+    const t0 = at + .06 + 1.0 * Math.pow(r(), 1.5);
+    air(x, t0, .05, seed * 7 + k, "bp", () => 1500 + 2500 * r(), 1.4, t => env(t, .001, .011), .6 * size * Math.exp(-(t0 - at) / .6));
+  }
+}
+// A point of the star catches, one sound for each of the five. Each is the seal struck like a slab of
+// stone, the two bowls beside the point taking fire, and a gong under them. The gong steps down from
+// point to point and the fire grows; from the second the line just walked hisses alight behind it, from
+// the third the chains that hold the heart shiver, and the ground begins to growl as the star closes.
+[110, 103.8, 98, 92.5, 82.4].forEach((f, k) => {
+  const step = k / 4, x = new Float32Array(N(2.3 + .25 * step));
+  thump(x, 0, 96, 38, .05, .2 + .06 * step, 1.2);
+  thump(x, 0, 190, 95, .02, .05, .5);
+  air(x, 0, .12, 300 + k, "lp", () => 700, .7, t => env(t, .003, .03), .8);
+  flare(x, .03, 310 + 10 * k, .8 + .45 * step);
+  flare(x, .12, 360 + 10 * k, .7 + .45 * step);
+  gong(x, .01, f, .42 + .1 * step, .8 + .5 * step);
+  if (k > 0) air(x, .02, .6, 420 + k, "bp", t => 3600 - 2300 * Math.min(1, t / .55), 2.0, t => bell(t, .22, .2), .3 + .1 * step);
+  if (k > 1) for (let j = 0; j < k + 1; j++) {
+    const t0 = .3 + .12 * j + .03 * (j % 2);
+    ring(x, t0, IRON(340 + 70 * ((j * 3) % 5)), .1 + .03 * step, .002);
+    thump(x, t0, 150, 90, .02, .03, .06);
+  }
+  if (k > 0) air(x, 0, 2.2, 440 + k, "lp", () => 115, .9, t => env(t, .3, .45), .4 * step);
+  finish("SealLit" + (k + 1), x, .8 + .1 * step, 1.3 + .2 * step);
+});
+{ // The star wakes to what was carried in: breath drawn across the floor, embers stirring, and the gong far off.
+  const x = new Float32Array(N(2.4));
+  air(x, 0, 1.6, 461, "bp", t => 420 + 900 * Math.min(1, t / 1.1) ** 2, 1.4, t => bell(t, .7, .42), 1.7);
+  air(x, .2, 2.0, 462, "lp", () => 180, .8, t => env(t, .5, .45), .7);
+  gong(x, .75, 110, .34, .7);
+  thump(x, .75, 84, 40, .05, .2, .7);
+  const r = rng(463);
+  for (let k = 0; k < 10; k++) { const t0 = .5 + 1.2 * r(); air(x, t0, .05, 470 + k, "bp", () => 1700 + 2200 * r(), 1.4, t => env(t, .001, .012), .22); }
+  finish("SealWake", x, .7, 1.2);
 }
 { // The star goes out: a breath of ash and a dull knock.
   const x = new Float32Array(N(.9));
@@ -94,44 +190,162 @@ const IRON = f => [[f, 1, .1], [f * 2.38, .7, .08], [f * 3.61, .5, .06], [f * 5.
   ring(x, .03, [[196, 1, .3], [233, .5, .22]], .22);
   finish("SealBreak", x, .7);
 }
-{ // A chain parts: the clank of the link, the stone under it, and the loose end rattling down.
-  const x = new Float32Array(N(.75));
-  thump(x, 0, 120, 58, .03, .07, 1.0);
-  ring(x, 0, IRON(430), .8, .002);
-  air(x, 0, .1, 31, "bp", () => 2600, .9, t => env(t, .002, .02), .7);
-  [.09, .16, .22, .3, .41].forEach((t, k) => { ring(x, t, IRON(520 + 90 * k), .34 - .05 * k, .002); thump(x, t, 150, 90, .02, .03, .18); });
-  finish("ChainSnap", x, .8);
+{ // A chain parts: the link cracking through, the dead weight of iron on stone, and the loose end
+  // dragging down after it. Low iron, nothing that pings.
+  const x = new Float32Array(N(1.0));
+  thump(x, 0, 118, 46, .04, .13, 1.4);
+  air(x, 0, .12, 31, "bp", () => 1700, .9, t => env(t, .002, .022), 1.3);
+  air(x, 0, .25, 32, "lp", () => 900, .7, t => env(t, .003, .05), 1.0);
+  ring(x, 0, IRON(176), .55, .002); ring(x, .004, IRON(117), .4, .002);
+  [.1, .17, .25, .34, .46].forEach((t, k) => { ring(x, t, IRON(230 + 45 * ((k * 3) % 5)), .2 - .03 * k, .002); thump(x, t, 130, 70, .02, .04, .3 - .04 * k); air(x, t, .06, 33 + k, "bp", () => 1300, 1.1, u => env(u, .002, .014), .35 - .05 * k); });
+  air(x, .08, .6, 39, "bp", t => 800 - 300 * Math.min(1, t / .5), 1.2, t => bell(t, .2, .18), .5);
+  air(x, .02, .9, 40, "lp", () => 140, .8, t => env(t, .04, .22), .8);
+  finish("ChainSnap", x, .84, 1.4);
 }
-{ // The seal gives way: the ground growling up, air drawn in, and a heart beating faster and faster.
-  const x = new Float32Array(N(2.15));
-  air(x, 0, 2.1, 41, "lp", () => 130, .9, t => (t / 2) ** 2 * 2.4, 1.6);
-  air(x, 0, 2.1, 42, "bp", t => 220 + 1500 * (t / 2) ** 2, 1.6, t => (t / 2) ** 1.6, 1.0);
-  [0, .46, .86, 1.18, 1.43, 1.62, 1.76, 1.87, 1.95].forEach((t, k) => { thump(x, t, 86, 48, .035, .09, .55 + .09 * k); thump(x, t + .11, 70, 44, .03, .07, .3 + .05 * k); });
-  finish("SummonBuild", x, .82);
+{ // The seal gives way: the ground growling up, air drawn in, a heart beating faster and faster, and
+  // out of the floor women's voices rising, closed at first and opening as they come.
+  let x = new Float32Array(N(2.15));
+  air(x, 0, 2.1, 41, "lp", () => 130, .9, t => (t / 2) ** 2 * 2.4, 1.5);
+  air(x, 0, 2.1, 42, "bp", t => 220 + 1100 * (t / 2) ** 2, 1.4, t => (t / 2) ** 1.6, .8);
+  [0, .46, .86, 1.18, 1.43, 1.62, 1.76, 1.87, 1.95].forEach((t, k) => { thump(x, t, 82, 42, .04, .11, .6 + .1 * k); thump(x, t + .11, 66, 40, .03, .08, .32 + .05 * k); });
+  const up = (a, b) => t => a * Math.pow(b / a, Math.min(1, t / 1.95) ** 1.5);
+  choir(x, 0, 2.1, 43, [up(HZ.A3, HZ.D4), up(HZ.D4, HZ.F4), up(HZ.F4, HZ.A4), up(HZ.A4, HZ.D5)], t => .1 + .9 * Math.min(1, t / 1.9) ** 2, t => Math.min(1, t / 1.95) ** 1.7, 1.5, { per: 3, vib: .008, after: .5, breath: .2 });
+  x = hall(x, .35);
+  finish("SummonBuild", x, .86, 1.3);
 }
-{ // The heart bursts: a great low blow, the air of it, and crystal going everywhere.
-  const x = new Float32Array(N(1.9));
-  thump(x, 0, 110, 32, .09, .36, 1.6);
-  air(x, 0, 1.1, 51, "lp", t => 3200 * Math.exp(-t / .25) + 300, .7, t => env(t, .004, .26), 1.5);
-  cloud(x, .01, .75, 70, 52, 1400, 6500, .3);
-  ring(x, 0, GLASS(523), .3); ring(x, .02, GLASS(659), .2);
-  air(x, .05, 1.8, 53, "lp", () => 170, .8, t => env(t, .1, .6), 1.1);
-  finish("HeartBurst", x, .92, 1.6);
+{ // The heart bursts: a great low blow and the air of it, what it was made of coming down in dull
+  // pieces, and every voice in the court let out at once on one dark chord that sinks as it dies.
+  let x = new Float32Array(N(3.4));
+  thump(x, 0, 112, 30, .1, .48, 1.9);
+  thump(x, 0, 210, 90, .02, .06, .7);
+  air(x, 0, 1.2, 51, "lp", t => 3000 * Math.exp(-t / .25) + 300, .7, t => env(t, .004, .28), 1.6);
+  cloud(x, .02, .8, 34, 52, 420, 2400, .34, 1.4, .12);
+  ring(x, 0, [[73.4, .8, .9]], .5, .02);
+  const sink = f => t => f * Math.pow(2, -Math.max(0, t - .5) * .45 / 12);
+  choir(x, .01, 3.0, 54, [sink(HZ.D4), sink(HZ.F4), sink(HZ.A4), sink(HZ.D5), sink(HZ.E5)], t => 1 - .45 * Math.min(1, t / 2.2), t => env(t, .05, 9) * Math.min(1, Math.max(0, (2.9 - t) / 1.9)) ** 1.6, 1.25, { per: 3, tilt: 2100, after: .15 });
+  air(x, .05, 2.6, 53, "lp", () => 150, .8, t => env(t, .1, .7), 1.2);
+  x = hall(x, .5);
+  finish("HeartBurst", x, .94, 1.6);
 }
-{ // Her wings thrown open: leather cracking taut, a wall of air behind it.
-  const x = new Float32Array(N(1.4));
-  air(x, 0, .3, 61, "bp", () => 1000, .9, t => env(t, .005, .06), 1.5);
-  thump(x, 0, 92, 38, .06, .22, 1.3);
-  air(x, 0, 1.3, 62, "bp", t => 260 + 900 * bell(t, .16, .14), 1.1, t => bell(t, .2, .2) + .3 * env(t - .3, .1, .4), 1.7);
-  air(x, 0, 1.3, 63, "lp", () => 220, .8, t => env(t, .03, .4), 1.2);
-  finish("WingBurst", x, .9, 1.5);
+{ // Her wings thrown open: leather cracking taut with a wall of air behind it, the court's voices
+  // answering higher than before, and one voice over them that is her own, let out like a breath.
+  let x = new Float32Array(N(3.0));
+  air(x, 0, .3, 61, "bp", () => 900, .9, t => env(t, .005, .07), 2.4);
+  thump(x, 0, 94, 32, .07, .3, 1.7);
+  thump(x, 0, 180, 86, .02, .05, .6);
+  air(x, 0, 1.5, 62, "bp", t => 260 + 900 * bell(t, .16, .14), 1.1, t => bell(t, .2, .2) + .3 * env(t - .3, .1, .45), 2.6);
+  air(x, 0, 1.6, 63, "lp", () => 200, .8, t => env(t, .03, .45), 1.4);
+  choir(x, .04, 2.6, 64, [HZ.F4, HZ.A4, HZ.D5, HZ.F5], t => .9 - .4 * Math.min(1, t / 2), t => env(t, .09, 9) * Math.min(1, Math.max(0, (2.5 - t) / 1.6)) ** 1.5, .8, { per: 3, tilt: 2000 });
+  voice(x, .3, 1.7, 65, t => HZ.A4 * Math.pow(2, (-4 * Math.min(1, t / 1.3) ** 1.4) / 12), t => 1 - .5 * Math.min(1, t / 1.5), t => env(t, .12, 9) * Math.min(1, Math.max(0, (1.6 - t) / 1.1)) ** 1.3, .7, { breath: .5, vib: .006, after: .6, tilt: 1900 });
+  x = hall(x, .5);
+  finish("WingBurst", x, .92, 1.5);
 }
-{ // She sets down.
-  const x = new Float32Array(N(.8));
-  thump(x, 0, 100, 40, .045, .14, 1.4);
-  air(x, 0, .3, 71, "lp", () => 950, .7, t => env(t, .003, .06), .8);
-  air(x, .02, .7, 72, "lp", () => 150, .8, t => env(t, .04, .22), .8);
-  finish("QueenLand", x, .82);
+{ // She sets down: her weight on the stone, her wings folding, and a low voice let out with it.
+  let x = new Float32Array(N(1.9));
+  thump(x, 0, 100, 38, .05, .18, 1.5);
+  air(x, 0, .3, 71, "lp", () => 950, .7, t => env(t, .003, .06), .9);
+  air(x, .05, .7, 73, "bp", t => 1300 - 700 * Math.min(1, t / .5), 1.1, t => bell(t, .22, .18), .6);
+  air(x, .02, .9, 72, "lp", () => 150, .8, t => env(t, .04, .25), .9);
+  choir(x, .08, 1.6, 74, [t => HZ.D4 * Math.pow(2, -Math.min(1, t / 1.2) / 12), t => HZ.A3 * Math.pow(2, -Math.min(1, t / 1.2) * .5 / 12)], t => .35 - .3 * Math.min(1, t / 1.2), t => env(t, .15, 9) * Math.min(1, Math.max(0, (1.5 - t) / 1.1)) ** 1.4, .55, { per: 2, breath: .3, vib: .005 });
+  x = hall(x, .4);
+  finish("QueenLand", x, .84, 1.3);
+}
+{ // Her anger: the wings cracked wide again, the court's voices driven up on a chord that will not
+  // settle, and her own over them, hard and climbing.
+  let x = new Float32Array(N(2.8));
+  air(x, 0, .3, 75, "bp", () => 1000, .9, t => env(t, .005, .07), 2.2);
+  thump(x, 0, 98, 30, .08, .34, 1.8);
+  air(x, 0, 1.4, 76, "bp", t => 300 + 1100 * bell(t, .16, .14), 1.1, t => bell(t, .2, .2) + .3 * env(t - .3, .1, .4), 2.4);
+  air(x, 0, 2.4, 77, "lp", () => 150, .8, t => env(t, .05, .7), 1.5);
+  const climb = f => t => f * Math.pow(2, Math.min(1, t / 1.1) ** 1.3 / 12);
+  choir(x, .03, 2.4, 78, [climb(HZ.D4), climb(HZ.F4), climb(415.3), climb(HZ["C#5"])], t => .85, t => env(t, .05, 9) * Math.min(1, Math.max(0, (2.3 - t) / 1.2)) ** 1.5, 1.0, { per: 3, tilt: 2400, after: .1, vib: .014 });
+  voice(x, .1, 1.5, 79, t => HZ.A4 * Math.pow(2, (5 * Math.min(1, t / .5) ** .8) / 12), t => 1, t => env(t, .06, 9) * Math.min(1, Math.max(0, (1.4 - t) / .8)) ** 1.2, .8, { breath: .3, vib: .016, after: .45, tilt: 2700 });
+  x = hall(x, .5);
+  finish("QueenRage", x, .93, 1.6);
+}
+{ // She is undone: the blow of it, the pieces coming down, and the court's voices falling away from
+  // their chord one by one, closing as they go, until there is only the floor left sounding.
+  let x = new Float32Array(N(4.2));
+  thump(x, 0, 104, 28, .12, .55, 1.9);
+  thump(x, 0, 200, 86, .02, .06, .7);
+  air(x, 0, 1.4, 281, "lp", t => 3200 * Math.exp(-t / .28) + 280, .7, t => env(t, .004, .34), 1.7);
+  cloud(x, .02, 1.0, 40, 282, 380, 2300, .32, 1.3, .12);
+  ring(x, 0, [[61.7, .8, 1.2]], .5, .02);
+  const fall = (f, by, late) => t => f * Math.pow(2, -by * Math.min(1, Math.max(0, (t - late) / 2.6)) ** 1.2 / 12);
+  choir(x, .01, 3.9, 283, [fall(HZ.D4, 5, .3), fall(HZ.F4, 7, .5), fall(HZ.A4, 9, .2), fall(HZ.D5, 12, .4), fall(HZ.F5, 14, .1)], t => 1 - .9 * Math.min(1, t / 3), t => env(t, .05, 9) * Math.min(1, Math.max(0, (3.8 - t) / 2.8)) ** 1.5, 1.2, { per: 3, tilt: 2200, after: .15, vib: .013 });
+  air(x, .05, 3.6, 284, "lp", () => 130, .8, t => env(t, .12, 1.0), 1.4);
+  x = hall(x, .55);
+  finish("QueenEnd", x, .95, 1.6);
+}
+// ---- charm
+{ // She calls: one voice going up to its note and leaning on it, the court's under hers, the air of
+  // the whole place drawn in to her, and a heart beating slowly through it all.
+  let x = new Float32Array(N(4.6));
+  const line = t => { // A4, up to D5 and held, down through C#5 and Bb4, and up again as it closes
+    const semis = t < .5 ? 0 : t < 1.0 ? 5 * ((t - .5) / .5) ** .8 : t < 2.2 ? 5 : t < 2.6 ? 5 - (t - 2.2) / .4 : t < 3.1 ? 4 - 3 * ((t - 2.6) / .5) : t < 3.5 ? 1 : 1 + 4 * Math.min(1, (t - 3.5) / .6);
+    return HZ.A4 * Math.pow(2, semis / 12);
+  };
+  voice(x, .1, 4.3, 301, line, t => .55 + .4 * Math.min(1, t / 1.0) - .25 * bell(t, 3.0, .5), t => Math.min(1, t / .35) * Math.min(1, Math.max(0, (4.25 - t) / .3)) * (.75 + .25 * Math.min(1, t / 3.6)), 1.5, { breath: .22, vib: .013, after: .6, tilt: 2000 });
+  choir(x, 0, 4.4, 302, [HZ.D4, HZ.F4, HZ.A4], t => .15 + .35 * Math.min(1, t / 4), t => Math.min(1, t / 1.2) * Math.min(1, Math.max(0, (4.35 - t) / .4)) * (.5 + .5 * (t / 4.4) ** 2), 1.1, { per: 3, vib: .007, breath: .25 });
+  air(x, 0, 4.4, 303, "bp", t => 300 + 500 * (t / 4.4) ** 2, 1.1, t => Math.min(1, t / .8) * (.4 + .6 * (t / 4.4) ** 2) * Math.min(1, Math.max(0, (4.4 - t) / .15)), 1.0);
+  air(x, 0, 4.4, 304, "lp", () => 140, .8, t => Math.min(1, t / 1) * (.4 + .6 * (t / 4.4) ** 2) * Math.min(1, Math.max(0, (4.4 - t) / .15)), .6);
+  [.25, 1.2, 2.1, 2.9, 3.55, 4.05].forEach((t, k) => { thump(x, t, 78, 40, .04, .11, .38 + .05 * k); thump(x, t + .2, 64, 38, .03, .08, .22 + .03 * k); });
+  x = hall(x, .5);
+  finish("AllureCall", x, .86, 1.3);
+}
+{ // Her wings close on whatever she drew in.
+  let x = new Float32Array(N(2.0));
+  air(x, 0, .25, 311, "bp", () => 800, .9, t => env(t, .004, .06), 2.6);
+  thump(x, 0, 100, 30, .08, .38, 2.0);
+  thump(x, 0, 190, 86, .02, .05, .7);
+  air(x, 0, 1.3, 312, "bp", t => 1300 * Math.exp(-t / .25) + 260, 1.2, t => env(t, .01, .3), 2.2);
+  air(x, .03, 1.8, 313, "lp", () => 140, .8, t => env(t, .06, .45), 1.4);
+  choir(x, .02, 1.7, 314, [HZ.D4, HZ.F4, HZ.A4, HZ.D5], t => .9 - .7 * Math.min(1, t / 1.2), t => env(t, .04, 9) * Math.min(1, Math.max(0, (1.6 - t) / 1.2)) ** 1.6, .7, { per: 3, tilt: 2000, after: .1 });
+  x = hall(x, .45);
+  finish("AllureClose", x, .93, 1.6);
+}
+{ // One tug of her pull: the air about the player snatched in towards her, and a heart's beat landing
+  // under it. Short and dry, so that one can follow another without running together.
+  let x = new Float32Array(N(.62));
+  air(x, 0, .2, 341, "bp", t => 320 + 900 * (t / .19) ** 2, 1.4, t => (t / .19) ** 2 * Math.min(1, Math.max(0, (.2 - t) / .012)), 1.5);
+  thump(x, .17, 92, 42, .035, .1, 1.6);
+  thump(x, .17, 170, 80, .015, .03, .5);
+  air(x, .17, .3, 342, "lp", t => 900 * Math.exp(-t / .07) + 160, .8, t => env(t, .004, .08), .9);
+  x = hall(x, .25);
+  finish("AllureTug", x, .8, 1.4);
+}
+{ // Her eyes open on the player: two voices a hair apart that will not part, whispering round them,
+  // and a heart going faster.
+  let x = new Float32Array(N(2.9));
+  const grow = t => Math.min(1, t / 2.6) ** 1.6 * Math.min(1, Math.max(0, (2.75 - t) / .12));
+  choir(x, 0, 2.8, 321, [HZ.A4, HZ.Bb4, HZ.E5], t => .3 + .7 * Math.min(1, t / 2.6), grow, 2.2, { per: 3, vib: .009, after: .3, tilt: 2100, breath: .25 });
+  choir(x, 0, 2.8, 322, [HZ.D4], t => .2, grow, .8, { per: 3, vib: .006 });
+  const r = rng(323);
+  for (let k = 0; k < 26; k++) { const t0 = .1 + 2.6 * r(), f = 2600 + 2400 * r(); air(x, t0, .16, 330 + k, "bp", () => f, 2.2, t => bell(t, .07, .045), .25 + .5 * (t0 / 2.7)); }
+  air(x, 0, 2.75, 324, "lp", () => 150, .8, t => grow(t), .45);
+  for (let t0 = .15, gap = .52; t0 < 2.7; t0 += gap, gap = Math.max(.2, gap * .84)) { const g = .5 + .5 * (t0 / 2.7); thump(x, t0, 80, 42, .04, .1, .5 * g); thump(x, t0 + Math.min(.16, gap * .4), 66, 40, .03, .07, .28 * g); }
+  x = hall(x, .4);
+  finish("GazeOpen", x, .84, 1.3);
+}
+{ // Caught: the heart misses, and her voice comes down over it sweet and slow.
+  let x = new Float32Array(N(2.4));
+  thump(x, 0, 96, 34, .07, .3, 1.7);
+  thump(x, .26, 74, 36, .05, .2, 1.1);
+  air(x, 0, .8, 341, "lp", t => 1800 * Math.exp(-t / .2) + 240, .7, t => env(t, .005, .22), 1.1);
+  voice(x, .05, 2.1, 342, t => HZ.F5 * Math.pow(2, (-8 * Math.min(1, t / 1.5) ** 1.2) / 12), t => .95 - .5 * Math.min(1, t / 1.6), t => env(t, .08, 9) * Math.min(1, Math.max(0, (2.0 - t) / 1.4)) ** 1.3, .9, { breath: .35, vib: .012, after: .5, tilt: 2000 });
+  choir(x, .03, 2.1, 343, [HZ.Bb3, HZ.D4, HZ.F4], t => .4, t => env(t, .1, 9) * Math.min(1, Math.max(0, (2.0 - t) / 1.5)) ** 1.4, .7, { per: 3, vib: .008, breath: .25 });
+  x = hall(x, .5);
+  finish("GazeCaught", x, .88, 1.4);
+}
+{ // Not met: the look breaks like something thin underfoot, and she lets her breath go.
+  let x = new Float32Array(N(1.5));
+  thump(x, 0, 120, 52, .04, .12, 1.0);
+  air(x, 0, .2, 351, "bp", () => 1500, .9, t => env(t, .003, .03), 1.2);
+  cloud(x, .01, .45, 16, 352, 500, 2200, .3, 1.3, .12);
+  voice(x, .06, 1.1, 353, t => HZ.E4 * Math.pow(2, (-3 * Math.min(1, t / .8)) / 12), t => .7 - .5 * Math.min(1, t / .9), t => env(t, .05, 9) * Math.min(1, Math.max(0, (1.05 - t) / .8)) ** 1.3, .5, { breath: .7, vib: .004, tilt: 1700 });
+  air(x, .05, 1.0, 354, "bp", t => 900 - 400 * Math.min(1, t / .7), 1.0, t => bell(t, .2, .22), .5);
+  x = hall(x, .35);
+  finish("GazeMissed", x, .76, 1.3);
 }
 { // A spell called: something dark drawn in to her hand and let go.
   const x = new Float32Array(N(1.0));
@@ -171,37 +385,53 @@ const IRON = f => [[f, 1, .1], [f * 2.38, .7, .08], [f * 3.61, .5, .06], [f * 5.
   thump(x, .02, 80, 40, .06, .18, .9);
   finish("FireWall", x, .84);
 }
-{ // Rings appear on the floor: crystal answering from overhead, falling in pitch.
-  const x = new Float32Array(N(.75));
-  [1568, 1397, 1175, 1047, 880].forEach((f, k) => ring(x, k * .065, GLASS(f).map(p => [p[0], p[1], p[2] * .45]), .5 - .05 * k, .006));
-  air(x, 0, .6, 141, "bp", t => 3000 - 1500 * t, 1.5, t => bell(t, .2, .2), .18);
-  thump(x, 0, 110, 60, .03, .08, .35);
-  finish("FangMark", x, .6);
+{ // Rings are stamped on the floor and something heavy is loosed far overhead: a knock in the stone, the
+  // air drawn down after it, crystal cracking as it comes, and a low dark note with no struck edge.
+  const x = new Float32Array(N(1.15));
+  thump(x, 0, 92, 42, .05, .18, 1.2);
+  thump(x, 0, 180, 90, .02, .05, .4);
+  air(x, 0, .9, 141, "bp", t => 1900 - 1500 * Math.min(1, t / .7), 1.5, t => bell(t, .3, .26), 1.1);
+  air(x, 0, 1.0, 142, "lp", () => 150, .8, t => env(t, .1, .3), 1.3);
+  cloud(x, .06, .6, 14, 143, 500, 2200, .26, 1.3, .25);
+  ring(x, .02, [[185, 1, .3], [370, .3, .2]], .2, .04);
+  finish("FangMark", x, .74, 1.4);
 }
-{ // A fang of crystal drives into the floor.
-  const x = new Float32Array(N(1.0));
-  thump(x, 0, 120, 38, .05, .2, 1.5);
-  air(x, 0, .3, 151, "lp", () => 2800, .7, t => env(t, .002, .05), 1.1);
-  ring(x, 0, GLASS(740), .3); ring(x, .01, GLASS(1109), .18);
-  cloud(x, .02, .4, 22, 152, 1500, 5200, .22);
-  air(x, .03, .8, 153, "lp", () => 160, .8, t => env(t, .05, .25), .7);
-  finish("FangHit", x, .88, 1.5);
+{ // A fang of crystal drives into the floor: the weight of it first and longest, stone breaking under
+  // it, the crystal itself ringing low, and the paving it threw up coming down.
+  const x = new Float32Array(N(1.45));
+  thump(x, 0, 130, 30, .07, .34, 1.9);
+  thump(x, 0, 220, 90, .02, .06, .8);
+  air(x, 0, .3, 151, "lp", () => 2800, .7, t => env(t, .002, .05), 2.2);
+  air(x, 0, .6, 154, "bp", t => 380 + 500 * Math.exp(-t / .08), .8, t => env(t, .004, .14), 4.2);
+  ring(x, 0, GLASS(370).map(p => [p[0], p[1], p[2] * .4]), .2);          // the crystal cracks; it does not ring on
+  cloud(x, .03, .65, 26, 155, 300, 1700, .8, 1.3, .12);
+  cloud(x, .02, .45, 14, 152, 1500, 5200, .32);
+  air(x, .03, 1.3, 153, "lp", () => 140, .8, t => env(t, .06, .34), 1.4);
+  finish("FangHit", x, .93, 1.7);
 }
-{ // Her wings go wide and high.
-  const x = new Float32Array(N(.9));
-  air(x, 0, .8, 161, "bp", t => 300 + 900 * Math.min(1, t / .5), 1.3, t => bell(t, .42, .2), 1.5);
-  air(x, 0, .8, 162, "lp", () => 240, .8, t => bell(t, .4, .22), 1.3);
-  air(x, .44, .2, 163, "bp", () => 1100, .9, t => env(t, .004, .045), .9);
-  thump(x, .44, 84, 44, .04, .1, .7);
-  finish("WingSpread", x, .76);
+{ // Her wings go wide and high: the air they gather, then the leather of them cracking taut with all
+  // her weight behind it.
+  const x = new Float32Array(N(1.55));
+  air(x, 0, .9, 161, "bp", t => 300 + 800 * Math.min(1, t / .5), 1.1, t => bell(t, .4, .22), 3.6);
+  air(x, 0, .9, 162, "lp", () => 200, .8, t => bell(t, .4, .24), 1.5);
+  air(x, .44, .3, 163, "bp", () => 850, .8, t => env(t, .004, .07), 3.2);
+  air(x, .44, .5, 165, "bp", t => 500 + 900 * Math.exp(-t / .1), .9, t => env(t, .01, .14), 1.8);
+  thump(x, .44, 92, 34, .06, .26, 1.7);
+  thump(x, .44, 170, 85, .02, .05, .5);
+  air(x, .45, .85, 164, "lp", () => 170, .8, t => env(t, .04, .3), 1.3);
+  finish("WingSpread", x, .86, 1.5);
 }
-{ // An edge of wind thrown off a wing.
-  const x = new Float32Array(N(.8));
-  thump(x, 0, 96, 44, .04, .1, 1.1);
-  air(x, 0, .6, 171, "bp", t => 2400 * Math.exp(-t / .16) + 420, 2.2, t => env(t, .012, .17), 2.0);
-  air(x, 0, .7, 172, "lp", () => 300, .8, t => env(t, .02, .2), 1.0);
-  ring(x, .01, [[2960, 1, .1], [4180, .6, .07]], .07, .004);
-  finish("WingEdge", x, .84);
+{ // An edge of wind thrown off a wing: a great low blow as it leaves her, the roar of it going out, and
+  // the floor torn under it all the way down the hall.
+  const x = new Float32Array(N(1.7));
+  thump(x, 0, 88, 30, .08, .36, 1.9);
+  thump(x, 0, 170, 80, .025, .06, .6);
+  air(x, 0, 1.3, 171, "bp", t => 1500 * Math.exp(-t / .32) + 340, 1.2, t => env(t, .02, .38), 5.2);
+  air(x, 0, .5, 175, "bp", t => 2600 * Math.exp(-t / .12) + 900, 1.4, t => env(t, .008, .1), 1.6);
+  air(x, 0, 1.3, 172, "lp", () => 260, .8, t => env(t, .03, .4), 1.4);
+  air(x, .05, 1.6, 173, "lp", () => 130, .8, t => env(t, .15, .42), 1.1);
+  cloud(x, .1, 1.0, 18, 174, 350, 1700, .5, 1.1, .1);
+  finish("WingEdge", x, .92, 1.6);
 }
 { // She takes to the air: one great downbeat and a lighter one after it.
   const x = new Float32Array(N(.95));

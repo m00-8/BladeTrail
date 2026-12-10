@@ -95,6 +95,50 @@ namespace BladeTrail
             if(ware!=null){if(ware.arrows>0)TradeArrows(ware);else TradeWeapon(ware);}
             else if(flask!=null)TradePotion(flask);
             else {dwell=0;handAway=true;if(camp)Greet();}
+            // With nothing else to say at the camp, the bow on the anvil is what there is to watch.
+            if(BowAway && camp && offerGoal==null){offerGoal=TemperGoal();offerHelp="보유 "+game.Gold+" G";}
+        }
+
+        // ---- the bow, made better by the smith
+
+        // An archer does not take a new bow off the rack: the one in hand is given to the smith, who beats
+        // it into the bow that was pointed at (CampTemper) and gives it back. Until then there is no bow
+        // to shoot with.
+        CampTemper tempering; CampForge.Ware tempered; CampKeeper smith;
+        bool BowAway=>tempering;
+        CampKeeper Smith
+        {
+            get
+            {
+                if(!smith && keepers!=null)foreach(var k in keepers)if(k && k.craft==CampKeeper.Craft.Hammer)smith=k;
+                return smith;
+            }
+        }
+        const string BowIsAway="활은 대장장이가 벼리고 있습니다";
+        string TemperGoal()
+        {
+            if(tempering.State==CampTemper.Stage.Waiting || tempering.State==CampTemper.Stage.Handing)return "대장장이에게 활을 건넵니다";
+            if(tempering.State==CampTemper.Stage.Returning)return "벼린 활을 돌려받습니다";
+            int n=tempering.Blow,of=tempering.Blows;
+            return n<=0?"대장장이가 활을 모루로 가져갑니다":n<of?"대장장이가 활을 벼리고 있습니다  ·  망치질 "+n+" / "+of:"다 됐습니다  ·  대장장이가 활을 가져옵니다";
+        }
+        void OnAnvil(int blow,int of,Vector3 where)
+        {
+            bool last=blow>=of;
+            // Heard and felt less from across the camp.
+            float near=Mathf.Clamp01(1.35f-Vector3.Distance(head.position,where)/10f);
+            fx.At(last?"AnvilLast":"Anvil",where,last?1f:.92f,20f,last?1f:.95f+.035f*(blow*7%3));
+            rig.Buzz(true,(last?.65f:.24f)*near,last?.14f:.045f);rig.Buzz(false,(last?.65f:.24f)*near,last?.14f:.045f);
+            if(last)rig.Shake(.14f*near);
+        }
+        void OnTempered()
+        {
+            var ware=tempered;tempering=null;tempered=null;
+            if(ware==null)return;
+            string bonus="공격력 +"+(ware.edge-100)+"%";
+            fx.Sound("ForgeDone",.8f);
+            if(ware==Purifier)Bought(ware.title+" 완성  ·  "+bonus+"  ·  북동 골짜기의 오망성 봉인이 이 활에 깨어납니다",4.5f);
+            else Bought(ware.title+" 완성  ·  "+bonus,2.6f);
         }
 
         // A keeper speaks up when a customer stands at the counter with nothing in hand yet.
@@ -104,20 +148,22 @@ namespace BladeTrail
             foreach(var keeper in keepers)
             {
                 if(!keeper || (Feet-keeper.Front).sqrMagnitude>2.6f*2.6f)continue;
-                offerGoal=keeper.title+"  ·  "+(game.Chosen?keeper.line:"직업을 먼저 선택하세요");
+                // The smith does not sell an archer a bow: the one in hand is worked into the one chosen.
+                bool reforge=Archer && keeper.craft==CampKeeper.Craft.Hammer;
+                offerGoal=keeper.title+"  ·  "+(!game.Chosen?"직업을 먼저 선택하세요":reforge?(BowAway?TemperGoal():game.Tier>=WarriorRun.PurifierTier?"그 활은 더 손댈 데가 없습니다  ·  화살은 언제든 채워 드립니다":"걸려 있는 활을 고르면 들고 있는 활을 그 활로 벼려 드립니다"):keeper.line);
                 offerHelp="보유 "+game.Gold+" G";
                 return;
             }
         }
 
         // True on the frame the offer is taken: the B key, or a hand kept on the ware.
-        bool Taking(string title,int price,string refusal,string detail,string cost=null)
+        bool Taking(string title,int price,string refusal,string detail,string cost=null,string verb="구매")
         {
-            offerGoal=title+"  ·  "+price+" G  ·  "+(refusal??(!vr?"B 키로 구매":handAway?"그립을 쥐면 구매":"구매 완료"));
+            offerGoal=title+"  ·  "+price+" G  ·  "+(refusal??(!vr?"B 키로 "+verb:handAway?"그립을 쥐면 "+verb:verb+" 완료"));
             offerHelp=detail+"   ·   보유 "+game.Gold+" G";
             offerTitle=title;offerCost=cost??price+" G";
             offerBody=detail.Replace("   ·   ","\n")+"\n보유 "+game.Gold+" G";
-            offerHow=refusal??(!vr?"B 키로 구매":handAway?"그립을 쥐면 구매  ·  또는 손을 대고 기다리기":"구매 완료");
+            offerHow=refusal??(!vr?"B 키로 "+verb:handAway?"그립을 쥐면 "+verb+"  ·  또는 손을 대고 기다리기":verb+" 완료");
             offerCan=refusal==null;
             bool press;
             if(vr)
@@ -184,9 +230,12 @@ namespace BladeTrail
 
         void TradeWeapon(CampForge.Ware ware)
         {
+            // An archer's bow is not bought but made from the one in hand, by a smith who can work it.
+            bool reforge=Archer && bow && bow.pivot && ware.role==Role.Archer && Smith && Smith.CanWork;
             string refusal=!game.Chosen?"직업을 먼저 선택하세요":
                 ware.role!=game.Class?(ware.role==Role.Archer?"궁수 전용 무기입니다":"검사 전용 무기입니다"):
-                ware.tier<=game.Tier?"이미 더 좋은 무기를 쓰고 있습니다":
+                BowAway?BowIsAway:
+                ware.tier<=game.Tier?(reforge?"이미 더 좋은 활을 쓰고 있습니다":"이미 더 좋은 무기를 쓰고 있습니다"):
                 game.Gold<ware.price?"골드가 "+(ware.price-game.Gold)+" G 부족합니다":
                 game.Jelly<ware.jelly?"슬라임 젤리가 "+(ware.jelly-game.Jelly)+"개 부족합니다":
                 game.Cores<ware.cores?"골렘 핵이 "+(ware.cores-game.Cores)+"개 부족합니다":
@@ -198,8 +247,24 @@ namespace BladeTrail
             string detail=bonus+(cleansing?"  ·  골짜기의 봉인을 깨웁니다":"")+
                 (ware.jelly>0?"   ·   슬라임 젤리 "+game.Jelly+"/"+ware.jelly+"  (초원의 슬라임)":"")+(ware.cores>0?"   ·   골렘 핵 "+game.Cores+"/"+ware.cores+"  (북쪽 채석장의 골렘)":"")+
                 (ware.gems>0?"   ·   매혹의 수정 "+game.Gems+"/"+ware.gems+"  (북동 골짜기의 서큐버스)":"");
-            if(!Taking(ware.title,ware.price,refusal,detail,needs.Length>0?ware.price+" G"+needs:null))return;
+            if(!Taking(ware.title,ware.price,refusal,detail,needs.Length>0?ware.price+" G"+needs:null,reforge?"강화":"구매"))return;
+            // The smith has to be free to take the bow before anything is paid.
+            if(reforge && Smith.Busy){Note("대장장이가 다른 일을 하고 있습니다",1.3f);return;}
             if(!game.Buy(ware.role,ware.tier,ware.price,ware.edge,ware.cores,ware.gems,ware.jelly))return;
+            if(reforge)
+            {
+                // The last bow takes more blows than the first.
+                tempering=CampTemper.Begin(forge,Smith,ware,bow.gameObject,bow.pivot,cleansing?6:4);
+                if(tempering)
+                {
+                    tempered=ware;
+                    tempering.Struck+=OnAnvil;tempering.Returned+=OnTempered;
+                    Slacken();
+                    fx.Sound("Select");rig.Buzz(true,.4f,.08f);rig.Buzz(false,.4f,.08f);
+                    Note("대장장이에게 활을 맡겼습니다  ·  "+ware.title+"로 벼립니다",2.6f);
+                    return;
+                }
+            }
             forge.Sell(ware,Archer&&bow?bow.gameObject:relic);
             if(cleansing)Bought(ware.title+"을 얻었습니다  ·  "+bonus+"  ·  북동 골짜기의 오망성 봉인이 이 활에 깨어납니다",4.5f);
             else Bought(ware.title+" 구매  ·  "+bonus);

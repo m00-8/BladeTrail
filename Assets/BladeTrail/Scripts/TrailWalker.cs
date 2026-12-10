@@ -313,18 +313,20 @@ namespace BladeTrail
             bool red=game.Flasks>0,blue=game.ManaFlasks>0;
             if(potion.activeSelf!=red && !rig.PotionHeld){potion.SetActive(red);if(red)rig.ReturnPotion();}
             if(manaVial.activeSelf!=blue && !rig.ManaHeld){manaVial.SetActive(blue);if(blue)rig.ReturnMana();}
-            bool l=(rig.Held&&rig.LeftHeld)||rig.ArrowHand==0||(rig.PotionHeld&&Vector3.Distance(left.position,potion.transform.position)<.17f)||(rig.ManaHeld&&Vector3.Distance(left.position,manaVial.transform.position)<.17f)||(rig.Pulling&&!rig.LeftHeld);
+            // A hand whose bow is with the smith holds nothing.
+            bool empty=rig.Bow && BowAway;
+            bool l=(rig.Held&&rig.LeftHeld&&!empty)||rig.ArrowHand==0||(rig.PotionHeld&&Vector3.Distance(left.position,potion.transform.position)<.17f)||(rig.ManaHeld&&Vector3.Distance(left.position,manaVial.transform.position)<.17f)||(rig.Pulling&&!rig.LeftHeld);
             // Drawing the string on the desktop, the right hand does not make a fist: its fingers hook
             // round the string at the nock over the open hand (TrailGrasp.Hook).
             bool hook=desk && rig.Held && rig.Bow && rig.LeftHeld && desk.OnString;
-            bool r=!hook && ((rig.Held&&!rig.LeftHeld)||rig.ArrowHand==1||(rig.PotionHeld&&Vector3.Distance(right.position,potion.transform.position)<.17f)||(rig.ManaHeld&&Vector3.Distance(right.position,manaVial.transform.position)<.17f)||(rig.Pulling&&rig.LeftHeld));
+            bool r=!hook && ((rig.Held&&!rig.LeftHeld&&!empty)||rig.ArrowHand==1||(rig.PotionHeld&&Vector3.Distance(right.position,potion.transform.position)<.17f)||(rig.ManaHeld&&Vector3.Distance(right.position,manaVial.transform.position)<.17f)||(rig.Pulling&&rig.LeftHeld));
             if(l!=gripL){gripL=l;TrailArt.Play(handL,l?"Grip":"Open");}
             // The bow hand closes right round the grip. On the desktop the bow is in the left hand; in the
             // headset it is in whichever hand took it, and that glove is turned onto the grip first.
-            bool bowHand=rig.Held&&rig.Bow&&(vr || !rig.PotionHeld&&!rig.ManaHeld);
+            bool bowHand=rig.Held&&rig.Bow&&!empty&&(vr || !rig.PotionHeld&&!rig.ManaHeld);
             if(grasp){grasp.Held=l;grasp.Tight=bowHand&&rig.LeftHeld;}
             if(graspR){graspR.Held=r;graspR.Tight=vr&&bowHand&&!rig.LeftHeld;graspR.Hook=hook;}
-            if(vr){BowGlove(handL,ref bowGloveL,rig.Held&&rig.Bow&&rig.LeftHeld,-1);BowGlove(handR,ref bowGloveR,rig.Held&&rig.Bow&&!rig.LeftHeld,1);}
+            if(vr){BowGlove(handL,ref bowGloveL,rig.Held&&rig.Bow&&rig.LeftHeld&&!empty,-1);BowGlove(handR,ref bowGloveR,rig.Held&&rig.Bow&&!rig.LeftHeld&&!empty,1);}
             if(r!=gripR){gripR=r;TrailArt.Play(handR,r?"Grip":"Open");}
         }
         void Update()

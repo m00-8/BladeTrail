@@ -68,28 +68,72 @@ namespace BladeTrail
 
         public void Focus(Ware ware) { focus = ware; }
 
-        // The bought look goes onto the weapon in hand: every part with the same mesh takes the ware's materials.
-        public void Sell(Ware ware, GameObject weapon)
+        // What of a ware's look is put on: the wood and metal of the limbs or of the rest, the fittings
+        // that lie on either, and the string.
+        [System.Flags] public enum Fit { Limbs = 1, Riser = 2, LimbFittings = 4, RiserFittings = 8, Cord = 16, All = 31 }
+        // A fitting is a child of this name under the part it lies on.
+        public const string Fitting = "Trim";
+
+        // A ware's look put onto a weapon. Every part with the same mesh takes the ware's materials; the
+        // fittings the ware wears on a part are hung on the weapon's part of the same name in place of
+        // any it had; and a bow's string takes the colour of the ware's.
+        public static void Dress(Transform look, Transform weapon, Fit what = Fit.All)
         {
-            if (ware == null || ware.sold) return;
-            ware.sold = true;
-            if (focus == ware) focus = null;
-            if (!ware.node) return;
-            if (weapon)
+            if (!look || !weapon) return;
+            var parts = weapon.GetComponentsInChildren<MeshFilter>(true);
+            foreach (var shown in look.GetComponentsInChildren<MeshFilter>(true))
             {
-                var parts = weapon.GetComponentsInChildren<MeshFilter>(true);
-                foreach (var shown in ware.node.GetComponentsInChildren<MeshFilter>(true))
+                var skin = shown.GetComponent<MeshRenderer>();
+                if (!skin || !shown.sharedMesh || shown.name == Fitting) continue;
+                bool limb = shown.name.EndsWith("Limb");
+                bool wood = (what & (limb ? Fit.Limbs : Fit.Riser)) != 0, fittings = (what & (limb ? Fit.LimbFittings : Fit.RiserFittings)) != 0;
+                foreach (var part in parts)
                 {
-                    var look = shown.GetComponent<MeshRenderer>();
-                    if (!look || !shown.sharedMesh) continue;
-                    foreach (var part in parts)
+                    if (part.sharedMesh != shown.sharedMesh || part.name == Fitting) continue;
+                    var r = part.GetComponent<MeshRenderer>();
+                    if (r && wood) r.sharedMaterials = skin.sharedMaterials;
+                    if (!fittings || part.name != shown.name) continue;
+                    for (int i = part.transform.childCount - 1; i >= 0; i--)
                     {
-                        if (part.sharedMesh != shown.sharedMesh) continue;
-                        var r = part.GetComponent<MeshRenderer>();
-                        if (r) r.sharedMaterials = look.sharedMaterials;
+                        var old = part.transform.GetChild(i);
+                        if (old.name != Fitting) continue;
+                        // Gone from the part at once, whenever the object itself is cleared away.
+                        old.gameObject.SetActive(false); old.SetParent(null, false);
+                        if (Application.isPlaying) Destroy(old.gameObject); else DestroyImmediate(old.gameObject);
+                    }
+                    foreach (Transform fitting in shown.transform)
+                    {
+                        if (fitting.name != Fitting) continue;
+                        var hung = Instantiate(fitting.gameObject, part.transform, false);
+                        hung.name = Fitting; hung.layer = part.gameObject.layer;
                     }
                 }
             }
+            if ((what & Fit.Cord) == 0) return;
+            foreach (var shown in look.GetComponentsInChildren<MeshRenderer>(true))
+            {
+                if (shown.name != "Cord" || !shown.sharedMaterial) continue;
+                foreach (var line in weapon.GetComponentsInChildren<LineRenderer>(true)) line.sharedMaterial = shown.sharedMaterial;
+                break;
+            }
+        }
+
+        // Paid for, and being made: nobody else can have it, but it hangs where it is until it is done.
+        public void Promise(Ware ware)
+        {
+            if (ware == null) return;
+            ware.sold = true;
+            if (focus == ware) focus = null;
+        }
+
+        // The bought look goes onto the weapon in hand, and the ware leaves the rack.
+        public void Sell(Ware ware, GameObject weapon)
+        {
+            if (ware == null) return;
+            ware.sold = true;
+            if (focus == ware) focus = null;
+            if (!ware.node || !ware.node.gameObject.activeSelf) return;
+            if (weapon) Dress(ware.node, weapon.transform);
             ware.node.gameObject.SetActive(false);
         }
 

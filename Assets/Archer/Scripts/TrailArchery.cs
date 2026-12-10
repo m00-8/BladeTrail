@@ -11,7 +11,8 @@ namespace BladeTrail
         public Vector3 Way;
         public Transform Shaft;
         public FieldSlime Slime;
-        public bool Guardian, Focused;
+        // Head: it went through the foe's head (a headshot).
+        public bool Guardian, Focused, Head;
         public int Power;
     }
 
@@ -19,7 +20,7 @@ namespace BladeTrail
     // shapes from their own positions, so a hit never depends on the physics step.
     public sealed class TrailArchery : MonoBehaviour
     {
-        const int Quiver = 8, ArcPoints = 18;
+        const int Quiver = 8, ArcPoints = 18, MarkPoints = 28;
         const float Gravity = 5.9f, ArcStep = .045f, Lifetime = 3.5f, Lodged = 1.6f;
         // An arrow that goes home rides in the foe this long, its head this far in. Its length is the
         // bow's arrow (CampBow) at the size it is drawn.
@@ -37,7 +38,12 @@ namespace BladeTrail
             public bool flying, focused;
         }
         readonly Shaft[] shafts = new Shaft[Quiver];
-        readonly Vector3[] arcPath = new Vector3[ArcPoints];
+        readonly Vector3[] arcPath = new Vector3[ArcPoints], markPath = new Vector3[MarkPoints];
+        // A ring round the head of the foe the aim is on: pale while the arrow would go into its body,
+        // red and drawn tight when it would go through the head. Turned to whoever is looking (Eye).
+        LineRenderer mark;
+        public Transform Eye;
+        Transform skullOwner, skull;
         CampBow bow;
         SlimeField field;
         // Everything an arrow can hit, wherever it lives. Set by the walker.
@@ -73,15 +79,62 @@ namespace BladeTrail
             arc.shadowCastingMode = ShadowCastingMode.Off;
             arc.receiveShadows = false;
             arc.enabled = false;
+            mark = TrailEffects.Root("Aim • head", transform).gameObject.AddComponent<LineRenderer>();
+            mark.useWorldSpace = true; mark.loop = true;
+            mark.sharedMaterial = fx.Ice;
+            mark.positionCount = MarkPoints;
+            mark.shadowCastingMode = ShadowCastingMode.Off;
+            mark.receiveShadows = false;
+            mark.enabled = false;
         }
 
-        // Shows where an arrow loosed now would fly. Gold means it would strike something.
+        void Mark(bool show, Vector3 at, float size, bool locked)
+        {
+            if (!mark) return;
+            Transform eye = Eye ? Eye : Camera.main ? Camera.main.transform : null;
+            if (!show || !eye) { mark.enabled = false; return; }
+            Vector3 to = eye.position - at; float far = to.magnitude;
+            // Nothing is drawn right before the eyes.
+            if (far < 2.5f) { mark.enabled = false; return; }
+            to /= far;
+            Vector3 right = Vector3.Cross(Vector3.up, to);
+            right = right.sqrMagnitude < 1e-4f ? Vector3.right : right.normalized;
+            Vector3 up = Vector3.Cross(to, right);
+            float r = size * (locked ? .9f : 1.2f);
+            for (int i = 0; i < MarkPoints; i++)
+            {
+                float a = i * Mathf.PI * 2 / MarkPoints;
+                markPath[i] = at + (right * Mathf.Cos(a) + up * Mathf.Sin(a)) * r;
+            }
+            mark.SetPositions(markPath);
+            mark.sharedMaterial = locked ? fx.Red : fx.Ice;
+            mark.widthMultiplier = (locked ? .0034f : .0015f) * Mathf.Clamp(far, 4f, 30f);
+            mark.enabled = true;
+        }
+
+        // The guardian's head: the joint of that name in its body, or where a helmet would be.
+        bool GuardianHead(out Vector3 at, out float size)
+        {
+            at = default; size = .3f;
+            if (!Guardian) return false;
+            if (Guardian != skullOwner)
+            {
+                skullOwner = Guardian; skull = null;
+                foreach (var b in Guardian.GetComponentsInChildren<Transform>()) if (b.name == "Head") { skull = b; break; }
+            }
+            at = skull ? skull.position + Vector3.up * .1f : Guardian.position + Vector3.up * 2f;
+            return true;
+        }
+
+        // Shows where an arrow loosed now would fly. Gold means it would strike something, red that it
+        // would go through a head.
         public void Preview(bool show, float draw)
         {
             if (!arc) return;
-            if (!show) { arc.enabled = false; return; }
+            if (!show) { arc.enabled = false; Mark(false, default, 0, false); return; }
             Vector3 p = bow.Nock, v = bow.Aim * Speed(draw);
-            bool struck = false;
+            bool struck = false, headed = false, marked = false;
+            Vector3 skullAt = default; float skullSize = 0;
             int count = 0;
             arcPath[count++] = p;
             while (count < ArcPoints)
@@ -90,7 +143,9 @@ namespace BladeTrail
                 v.y -= Gravity * ArcStep;
                 if (Strike(p, q, false, out var hit))
                 {
-                    struck = hit.Slime || hit.Guardian;
+                    struck = hit.Slime || hit.Guardian; headed = hit.Head;
+                    if (hit.Slime) marked = hit.Slime.HeadAim(out skullAt, out skullSize);
+                    else if (hit.Guardian) marked = GuardianHead(out skullAt, out skullSize);
                     arcPath[count++] = hit.Point;
                     break;
                 }
@@ -98,8 +153,9 @@ namespace BladeTrail
             }
             arc.positionCount = count;
             arc.SetPositions(arcPath);
-            arc.sharedMaterial = struck ? fx.Gold : fx.Mint;
+            arc.sharedMaterial = headed ? fx.Red : struck ? fx.Gold : fx.Mint;
             arc.enabled = true;
+            Mark(marked, skullAt, skullSize, headed);
         }
 
         public void Loose(float draw, int power, bool focused)
@@ -123,6 +179,7 @@ namespace BladeTrail
                 if (shafts[i].body) shafts[i].body.gameObject.SetActive(false);
             }
             if (arc) arc.enabled = false;
+            if (mark) mark.enabled = false;
         }
 
         void Update()
@@ -182,7 +239,7 @@ namespace BladeTrail
         {
             hit = default;
             float best = float.PositiveInfinity;
-            Vector3 step = b - a;
+            Vector3 step = b - a, spot = default; bool spotted = false;
             if (field && field.Running)
             {
                 foreach (var slime in Targets ?? field.Pool)
@@ -191,11 +248,21 @@ namespace BladeTrail
                     float radius = slime.AimSize + .12f;
                     Vector3 centre = slime.transform.position + Vector3.up * slime.AimHeight;
                     float t = Along(a, step, centre);
-                    if ((a + step * t - centre).sqrMagnitude > radius * radius) continue;
+                    bool body = (a + step * t - centre).sqrMagnitude <= radius * radius;
+                    // A head is a mark of its own, inside the body's reach or standing above it. An arrow
+                    // that is going on through it has struck the head, wherever it first touched the foe,
+                    // and stands in the head.
+                    if (slime.HeadAim(out Vector3 crown, out float crownSize) && Through(a, step, crown, crownSize, body ? slime.AimSize * 2 + crownSize : 0, out float along))
+                    {
+                        float first = body ? Enter(a, step, centre, slime.AimSize) : Mathf.Min(1, along);
+                        if (first < best) { best = first; hit.Slime = slime; hit.Guardian = false; hit.Head = true; spot = a + step * along; spotted = true; }
+                        continue;
+                    }
+                    if (!body) continue;
                     // Struck where it goes into the body, not at the body's middle.
                     t = Enter(a, step, centre, slime.AimSize);
                     if (t >= best) continue;
-                    best = t; hit.Slime = slime; hit.Guardian = false;
+                    best = t; hit.Slime = slime; hit.Guardian = false; hit.Head = false; spotted = false;
                 }
             }
             if (Guardian && Guardian.gameObject.activeInHierarchy)
@@ -206,25 +273,48 @@ namespace BladeTrail
                 Vector3 p = a + step * t;
                 Vector3 onSpine = foot + spine * Mathf.Clamp01(Vector3.Dot(p - foot, spine) / spine.sqrMagnitude);
                 t = Along(a, step, onSpine);
-                if ((a + step * t - onSpine).sqrMagnitude <= .72f * .72f)
+                bool body = (a + step * t - onSpine).sqrMagnitude <= .72f * .72f;
+                if (GuardianHead(out Vector3 crown, out float crownSize) && Through(a, step, crown, crownSize, body ? 1.5f : 0, out float along))
+                {
+                    float first = body ? Enter(a, step, onSpine, GuardianBody) : Mathf.Min(1, along);
+                    if (first < best) { best = first; hit.Slime = null; hit.Guardian = true; hit.Head = true; spot = a + step * along; spotted = true; }
+                }
+                else if (body)
                 {
                     t = Enter(a, step, onSpine, GuardianBody);
-                    if (t < best) { best = t; hit.Slime = null; hit.Guardian = true; }
+                    if (t < best) { best = t; hit.Slime = null; hit.Guardian = true; hit.Head = false; spotted = false; }
                 }
             }
             if (b.y <= .02f && a.y > b.y)
             {
                 float t = Mathf.Clamp01((a.y - .02f) / (a.y - b.y));
-                if (t < best) { best = t; hit.Slime = null; hit.Guardian = false; }
+                if (t < best) { best = t; hit.Slime = null; hit.Guardian = false; hit.Head = false; spotted = false; }
             }
             if (scenery && Physics.Linecast(a, b, out var wall, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore)
                 && !wall.rigidbody)
             {
                 float t = step.sqrMagnitude > 1e-8f ? wall.distance / step.magnitude : 0;
-                if (t < best) { best = t; hit.Slime = null; hit.Guardian = false; }
+                if (t < best) { best = t; hit.Slime = null; hit.Guardian = false; hit.Head = false; spotted = false; }
             }
             if (float.IsInfinity(best)) return false;
-            hit.Point = a + step * best;
+            hit.Point = spotted ? spot : a + step * best;
+            return true;
+        }
+
+        // Whether the line a→a+step, carried on as far as `beyond` metres past its end, goes through a
+        // ball. `along` is where it goes in, counted in steps, so it may be more than one.
+        static bool Through(Vector3 a, Vector3 step, Vector3 centre, float radius, float beyond, out float along)
+        {
+            along = 0;
+            float length = step.magnitude;
+            if (length < 1e-4f) return false;
+            Vector3 way = step / length;
+            float reach = Vector3.Dot(centre - a, way), off = (a + way * reach - centre).sqrMagnitude;
+            if (off > radius * radius) return false;
+            float enter = reach - Mathf.Sqrt(radius * radius - off);
+            // Wholly behind where it is now, or further on than it is allowed to count.
+            if (reach + radius < 0 || enter > length + beyond) return false;
+            along = Mathf.Max(0, enter) / length;
             return true;
         }
 

@@ -57,6 +57,29 @@ namespace BladeTrail
             Shine(e.streak, Gold, 1.1f);
         }
 
+        // An arrow through a foe's head: a red reticle shuts on the spot, a thin ring closing to the size
+        // of the head (`size`) and four ticks driven in to it. A mark, not a burst, and left out when the
+        // head is right before the eyes.
+        public void HeadStruck(Vector3 at, float size)
+        {
+            if (view && (view.position - at).sqrMagnitude < 2.5f * 2.5f) return;
+            Color red = new Color(1f, .16f, .12f, 1);
+            Quaternion face = ToEye(at);
+            Emit(thinRing, at, face, Vector3.one * size * 3f, Vector3.one * size, red, .2f).fade = .5f;
+            Emit(thinRing, at, face, Vector3.one * size, Vector3.one * size * 1.12f, Alpha(red, .9f), .34f, .18f).fade = 1.4f;
+            Vector3 to = view ? (view.position - at).normalized : Vector3.back;
+            Vector3 right = Vector3.Cross(Vector3.up, to);
+            right = right.sqrMagnitude < 1e-4f ? Vector3.right : right.normalized;
+            Vector3 up = Vector3.Cross(to, right);
+            for (int i = 0; i < 4; i++)
+            {
+                Vector3 out_ = i == 0 ? right : i == 1 ? -right : i == 2 ? up : -up;
+                var tick = Emit(needle, at + out_ * size * 3.2f, Quaternion.LookRotation(-out_, to), new Vector3(.05f, .05f, size * 1.1f), new Vector3(.03f, .03f, size * .8f), red, .22f);
+                // Driven in until its point is on the ring, and gone.
+                tick.velocity = -out_ * (size * 1.4f / .22f); tick.fade = 1.5f;
+            }
+        }
+
         // It has struck: its wake and streak end there and its blaze cools. `body` when it went into a
         // foe (splinters and a puff off the hide), otherwise into the ground (earth); `way` the way it
         // was flying. A focused shot goes off hot where it lands, small beside the skills' blows.

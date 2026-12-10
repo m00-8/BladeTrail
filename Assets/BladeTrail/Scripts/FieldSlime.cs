@@ -56,6 +56,17 @@ namespace BladeTrail
         // How far off the ground she is flying.
         public float Lift => motion ? motion.Lift : 0;
         public FoeBody Body => motion;
+        // Where its head is and how big, for the foes that have one to aim at: the succubus and the golem.
+        // A slime has none. The succubus's head joint sits at the base of her neck, the golem's at its own.
+        public bool HeadAim(out Vector3 at, out float size)
+        {
+            at = default; size = 0;
+            var head = motion ? motion.Head : null;
+            if (!head || !Alive) return false;
+            if (Kind == SlimeKind.Succubus) { at = head.position + Vector3.up * (.16f * grown) + transform.forward * (.05f * grown); size = .25f * grown; return true; }
+            if (Kind == SlimeKind.Golem) { at = head.TransformPoint(0, .23f, .1f); size = .5f * head.lossyScale.y; return true; }
+            return false;
+        }
         // Where an arrow or a skill should look for the body, and how big it is there. The queen is
         // taken a little low and wide, so a shaft into her gown counts as well as one into her chest.
         public float AimHeight => (Kind == SlimeKind.Golem ? 1.75f : Kind == SlimeKind.Succubus ? (Boss ? 1.62f : 1.8f) * grown : HitRadius) + Lift;

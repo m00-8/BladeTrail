@@ -71,6 +71,7 @@ namespace BladeTrail.Editors
                 var riser = Store(Riser());
                 var limb = Store(Limb());
                 var arrow = Store(Arrow());
+                Store(HunterRiser()); Store(HunterLimb()); Store(PurifierRiser()); Store(PurifierLimb());
                 AssetDatabase.SaveAssets();
                 var bow = Assemble(riser, limb, arrow);
                 Hang(bow);
@@ -189,6 +190,72 @@ namespace BladeTrail.Editors
                 }
             }
 
+            // A round wire along a line of points, as thick at each as asked, closed at both ends.
+            public void Wire(IList<Vector3> line, Func<int, float> radius, int part, int sides)
+            {
+                Vector3 across = Vector3.zero; int last = -1; float run = 0;
+                for (int i = 0; i < line.Count; i++)
+                {
+                    Vector3 along = (line[Mathf.Min(line.Count - 1, i + 1)] - line[Mathf.Max(0, i - 1)]).normalized;
+                    // The section is carried along the wire without twisting.
+                    if (i == 0) across = Vector3.Cross(along, Mathf.Abs(along.y) < .9f ? Vector3.up : Vector3.right).normalized;
+                    else across = (across - along * Vector3.Dot(across, along)).normalized;
+                    Vector3 through = Vector3.Cross(along, across);
+                    if (i > 0) run += Vector3.Distance(line[i - 1], line[i]);
+                    float r = radius(i);
+                    int ring = Ring(line[i], across, through, r, r, run * 6, sides);
+                    if (last >= 0) Join(last, ring, part, sides); else Cap(ring, -along, part, sides);
+                    if (i == line.Count - 1) Cap(ring, along, part, sides);
+                    last = ring;
+                }
+            }
+
+            // A thin plate between two edges of as many points each, facing[i] the way it faces at each
+            // pair. It is `thick` through, closed round its rim, and its faces are rounded a little
+            // towards the edges so that it catches the light as worked metal does.
+            public void Leaf(Vector3[] a, Vector3[] b, Vector3[] facing, float thick, int part)
+            {
+                int rows = a.Length;
+                for (int side = -1; side <= 1; side += 2)
+                {
+                    int first = points.Count;
+                    for (int i = 0; i < rows; i++)
+                    {
+                        Vector3 face = facing[i] * side, spread = a[i] - b[i];
+                        spread = spread.sqrMagnitude > 1e-8f ? spread / spread.magnitude : Vector3.zero;
+                        float v = rows > 1 ? (float)i / (rows - 1) : 0;
+                        points.Add(a[i] + face * (thick * .5f)); normals.Add((face + spread * .45f).normalized); coords.Add(new Vector2(0, v));
+                        points.Add(b[i] + face * (thick * .5f)); normals.Add((face - spread * .45f).normalized); coords.Add(new Vector2(1, v));
+                    }
+                    for (int i = 0; i < rows - 1; i++)
+                    {
+                        int k = first + i * 2;
+                        Face(k, k + 1, k + 2, part); Face(k + 1, k + 3, k + 2, part);
+                    }
+                }
+                for (int edge = 0; edge < 2; edge++)
+                {
+                    var line = edge == 0 ? a : b; var other = edge == 0 ? b : a;
+                    int first = points.Count;
+                    for (int i = 0; i < rows; i++)
+                    {
+                        Vector3 away = line[i] - other[i];
+                        // Where the two edges meet in a point the rim faces on along the edge.
+                        if (away.sqrMagnitude < 1e-8f) away = line[i] - line[i == 0 ? 1 : i - 1];
+                        away -= facing[i] * Vector3.Dot(away, facing[i]);
+                        away = away.sqrMagnitude > 1e-14f ? away / away.magnitude : facing[i];
+                        float v = rows > 1 ? (float)i / (rows - 1) : 0;
+                        points.Add(line[i] + facing[i] * (thick * .5f)); normals.Add(away); coords.Add(new Vector2(0, v));
+                        points.Add(line[i] - facing[i] * (thick * .5f)); normals.Add(away); coords.Add(new Vector2(.1f, v));
+                    }
+                    for (int i = 0; i < rows - 1; i++)
+                    {
+                        int k = first + i * 2;
+                        Face(k, k + 1, k + 2, part); Face(k + 1, k + 3, k + 2, part);
+                    }
+                }
+            }
+
             public void Gem(Vector3 centre, Vector3 size, int part)
             {
                 Vector3[] axes = { Vector3.right, Vector3.up, Vector3.forward };
@@ -260,10 +327,10 @@ namespace BladeTrail.Editors
             return pen.Build("Bow");
         }
 
-        // One limb, drawn upwards from the joint. The lower limb is its mirror image.
-        static Mesh Limb()
+        // The middle of one limb from the joint to its tip, and how far along it each point lies.
+        static List<Vector3> LimbLine(out float[] travelled, out float total)
         {
-            const int sides = 12, steps = 7;
+            const int steps = 7;
             Vector2[] path =
             {
                 new Vector2(0, 0), new Vector2(.12f, -.035f), new Vector2(.26f, -.095f),
@@ -281,9 +348,18 @@ namespace BladeTrail.Editors
                 }
             }
             line.Add(new Vector3(0, path[path.Length - 1].x, path[path.Length - 1].y));
-            float total = 0;
-            var travelled = new float[line.Count];
+            total = 0;
+            travelled = new float[line.Count];
             for (int i = 1; i < line.Count; i++) travelled[i] = total += Vector3.Distance(line[i - 1], line[i]);
+            return line;
+        }
+
+        // One limb, drawn upwards from the joint. The lower limb is its mirror image.
+        static Mesh Limb()
+        {
+            const int sides = 12;
+            float total; float[] travelled;
+            var line = LimbLine(out travelled, out total);
 
             var pen = new Pen(3);
             int last = -1, tipFrom = -1;
@@ -336,6 +412,293 @@ namespace BladeTrail.Editors
                 }, flat, 2);
             }
             return pen.Build("Arrow");
+        }
+
+        // ---- fittings ------------------------------------------------------------------
+
+        // What the smith works onto the bow, grade by grade. Each is a mesh of its own that lies exactly
+        // on the riser or on one limb and is hung on that part, so it bends with the limb as the string is
+        // drawn. The hunter's bow is bound with wound brass wire and tipped with antler; the bow of
+        // cleansing is laced in gold, winged at the roots of its limbs, and carries a crescent at each tip
+        // and small lit stones. The archer sees the bow from behind and edge on, so what is added shows from
+        // there: it lies on the belly and stands out to the sides, and none of it is thick.
+        struct Station { public Vector3 at, along, through; public float wide, deep; }
+
+        sealed class LimbShape
+        {
+            readonly List<Vector3> line; readonly float[] travelled; readonly float total;
+            public LimbShape() { line = LimbLine(out travelled, out total); }
+            public float Length => total;
+            // The limb at t of the way from the joint (0) to the tip (1): its middle, the way it runs, the
+            // way out through its back, and half its width and half its depth there.
+            public Station At(float t)
+            {
+                t = Mathf.Clamp01(t);
+                float d = t * total; int i = 1;
+                while (i < line.Count - 1 && travelled[i] < d) i++;
+                float k = Mathf.InverseLerp(travelled[i - 1], travelled[i], d);
+                Vector3 along = Vector3.Slerp(Tangent(i - 1), Tangent(i), k).normalized;
+                return new Station
+                {
+                    at = Vector3.Lerp(line[i - 1], line[i], k), along = along, through = new Vector3(0, -along.z, along.y),
+                    wide = Mathf.Lerp(.019f, .0105f, Mathf.Pow(t, 1.2f)), deep = Mathf.Lerp(.0115f, .0056f, t)
+                };
+            }
+            Vector3 Tangent(int i) { return (line[Mathf.Min(line.Count - 1, i + 1)] - line[Mathf.Max(0, i - 1)]).normalized; }
+        }
+
+        // Wire wound round the limb from one place on it to another, seated a little into the wood.
+        static void Coil(Pen pen, LimbShape limb, float from, float to, float turns, float wire, float phase, int part)
+        {
+            int steps = Mathf.CeilToInt(Mathf.Abs(turns) * 16);
+            var path = new List<Vector3>();
+            for (int i = 0; i <= steps; i++)
+            {
+                float k = (float)i / steps;
+                var s = limb.At(Mathf.Lerp(from, to, k));
+                float a = phase + turns * k * Mathf.PI * 2;
+                path.Add(s.at + Vector3.right * ((s.wide + wire * .7f) * Mathf.Cos(a)) + s.through * ((s.deep + wire * .7f) * Mathf.Sin(a)));
+            }
+            pen.Wire(path, i => wire, part, 5);
+        }
+
+        // A plate lying on the belly (face -1) or the back (1) of the limb, half as wide at each place as asked.
+        static void Inlay(Pen pen, LimbShape limb, float from, float to, Func<float, float> half, int face, float proud, float thick, int rows, int part)
+        {
+            Vector3[] a = new Vector3[rows], b = new Vector3[rows], n = new Vector3[rows];
+            for (int i = 0; i < rows; i++)
+            {
+                float k = (float)i / (rows - 1);
+                var s = limb.At(Mathf.Lerp(from, to, k));
+                Vector3 mid = s.at + s.through * (face * (s.deep + proud));
+                a[i] = mid + Vector3.right * half(k); b[i] = mid - Vector3.right * half(k); n[i] = s.through * face;
+            }
+            pen.Leaf(a, b, n, thick, part);
+        }
+
+        // A feather of thin metal standing out from the side of the limb: rooted on its edge between two
+        // places and swept on along it to a point, layered over the one before it. Towards its point it
+        // leans back, away from the string, so the wing shows from the side of the bow as well as from behind.
+        static void Feather(Pen pen, LimbShape limb, int side, float root0, float root1, float tipOut, float tipAt, float layer, float lean, int part)
+        {
+            const int rows = 9;
+            Vector3[] a = new Vector3[rows], b = new Vector3[rows], n = new Vector3[rows];
+            for (int i = 0; i < rows; i++)
+            {
+                float k = (float)i / (rows - 1);
+                // The inner edge leaves the limb late and runs straight for the point; the outer one
+                // swells out first, as the edge of a feather does.
+                var inner = limb.At(Mathf.Lerp(root1, tipAt, k)); var outer = limb.At(Mathf.Lerp(root0, tipAt, Mathf.Pow(k, 1.25f)));
+                float inX = Mathf.Lerp(inner.wide * .7f, tipOut, Mathf.Pow(k, 1.9f)), outX = Mathf.Lerp(outer.wide * .7f, tipOut, Mathf.Pow(k, .62f));
+                a[i] = inner.at + Vector3.right * (side * inX) + inner.through * (layer + lean * Mathf.Pow(k, 1.6f));
+                b[i] = outer.at + Vector3.right * (side * outX) + outer.through * (layer + lean * Mathf.Pow(k, 1.6f) * (i == rows - 1 ? 1 : 1.25f));
+                // It faces out through the back, turned a little outward as it leans.
+                n[i] = (Vector3.Slerp(inner.through, outer.through, .5f) - Vector3.right * (side * lean * 9f * k)).normalized;
+            }
+            pen.Leaf(a, b, n, .0011f, part);
+        }
+
+        // The hunter's bow. Parts: brass, antler.
+        static Mesh HunterLimb()
+        {
+            const int Metal = 0, Horn = 1;
+            var limb = new LimbShape();
+            var pen = new Pen(2);
+            // Brass wire wound tight in three places.
+            foreach (float from in new[] { .12f, .38f, .64f }) Coil(pen, limb, from, from + .036f, 4.5f, .0011f, 0, Metal);
+            // A leaf of brass let into the root of the limb, belly and back.
+            foreach (int face in new[] { -1, 1 })
+                Inlay(pen, limb, .012f, .1f, k => .0068f * Mathf.Pow(Mathf.Max(0, Mathf.Sin(Mathf.PI * Mathf.Pow(k, .8f))), .75f), face, .0002f, .0012f, 9, Metal);
+            // The tip is sheathed in antler, which ends in a nock curled back away from the string.
+            const int sides = 10;
+            int last = -1;
+            for (int i = 0; i <= 6; i++)
+            {
+                float t = Mathf.Lerp(.86f, 1f, i / 6f);
+                var s = limb.At(t);
+                float swell = .0026f + .0012f * Mathf.Sin(Mathf.PI * i / 6f);
+                int ring = pen.Ring(s.at, Vector3.right, s.through, s.wide + swell, s.deep + swell, t * limb.Length * 6, sides);
+                if (last >= 0) pen.Join(last, ring, Horn, sides); else pen.Cap(ring, -s.along, Horn, sides);
+                last = ring;
+            }
+            var end = limb.At(1);
+            const float bend = .024f;
+            Vector3 hub = end.at + end.through * bend;
+            for (int i = 1; i <= 8; i++)
+            {
+                float k = i / 8f, a = k * 125f * Mathf.Deg2Rad;
+                Vector3 outward = -end.through * Mathf.Cos(a) + end.along * Mathf.Sin(a), along = end.through * Mathf.Sin(a) + end.along * Mathf.Cos(a);
+                float thin = Mathf.Pow(1 - k, .8f);
+                // Turned the same way round as the sheath's own rings, so the two join without a twist.
+                int ring = pen.Ring(hub + outward * bend, Vector3.right, -outward, Mathf.Max(.0007f, (end.wide + .0026f) * thin), Mathf.Max(.0007f, (end.deep + .0026f) * thin),
+                    (limb.Length + bend * a) * 6, sides);
+                pen.Join(last, ring, Horn, sides);
+                if (i == 8) pen.Cap(ring, along, Horn, sides);
+                last = ring;
+            }
+            return pen.Build("HunterLimb");
+        }
+
+        // The riser's own line, as Riser() draws it.
+        static Vector3 RiserMiddle(float y) { return new Vector3(0, y, .008f * Mathf.Cos(Mathf.PI * y / (Joint * 2))); }
+        static float RiserWide(float y) { return Mathf.Lerp(.0145f, .019f, Ease((Mathf.Abs(y) - .045f) / .055f)); }
+        static float RiserDeep(float y) { return Mathf.Lerp(.018f, .0125f, Ease((Mathf.Abs(y) - .045f) / .055f)); }
+
+        // A slender leaf laid on one cheek of the riser's shoulder, from one height to another.
+        static void Cheek(Pen pen, float from, float to, int side, float half, int part)
+        {
+            const int rows = 9;
+            Vector3[] a = new Vector3[rows], b = new Vector3[rows], n = new Vector3[rows];
+            for (int i = 0; i < rows; i++)
+            {
+                float k = (float)i / (rows - 1), y = Mathf.Lerp(from, to, k), h = half * Mathf.Pow(Mathf.Max(0, Mathf.Sin(Mathf.PI * k)), .7f);
+                Vector3 mid = RiserMiddle(y) + Vector3.right * (side * (RiserWide(y) * .95f + .0008f));
+                a[i] = mid + Vector3.forward * h; b[i] = mid - Vector3.forward * h; n[i] = Vector3.right * side;
+            }
+            pen.Leaf(a, b, n, .0012f, part);
+        }
+
+        // A star of four thin rays laid on the belly (face -1) or the back (1) of the riser round a stone.
+        static void Star(Pen pen, float y, int face, float tall, float broad, int metal, int stone)
+        {
+            const int rows = 7;
+            for (int ray = 0; ray < 2; ray++)
+            {
+                Vector3[] a = new Vector3[rows], b = new Vector3[rows], n = new Vector3[rows];
+                for (int i = 0; i < rows; i++)
+                {
+                    float k = i / (rows - 1f) * 2 - 1, thin = .0024f * Mathf.Pow(1 - Mathf.Abs(k), .8f);
+                    // Upright it runs along the riser; across, it follows the round of it.
+                    float yy = y + (ray == 0 ? k * tall : 0), x = ray == 0 ? 0 : k * broad;
+                    float wide = RiserWide(yy), deep = RiserDeep(yy);
+                    Func<float, float, Vector3> on = (px, py) =>
+                    {
+                        float w = RiserWide(py), d = RiserDeep(py), r = Mathf.Clamp(px / w, -.98f, .98f);
+                        return RiserMiddle(py) + new Vector3(px, 0, face * (d * Mathf.Sqrt(1 - r * r) + .0009f));
+                    };
+                    a[i] = ray == 0 ? on(thin, yy) : on(x, yy + thin);
+                    b[i] = ray == 0 ? on(-thin, yy) : on(x, yy - thin);
+                    float round = Mathf.Clamp(x / wide, -.98f, .98f);
+                    n[i] = new Vector3(round * deep, 0, face * Mathf.Sqrt(1 - round * round) * wide).normalized;
+                }
+                pen.Leaf(a, b, n, .0011f, metal);
+            }
+            pen.Gem(RiserMiddle(y) + Vector3.forward * (face * (RiserDeep(y) + .0014f)), new Vector3(.0042f, .0066f, .003f), stone);
+        }
+
+        // Parts: brass, garnet.
+        static Mesh HunterRiser()
+        {
+            const int Metal = 0, Stone = 1;
+            var pen = new Pen(2);
+            foreach (int end in new[] { -1, 1 })
+            {
+                foreach (int side in new[] { -1, 1 }) Cheek(pen, end * .052f, end * .098f, side, .0052f, Metal);
+                // A garnet on the belly of each shoulder, where the archer sees it.
+                pen.Gem(RiserMiddle(end * .074f) - Vector3.forward * (RiserDeep(end * .074f) + .0012f), new Vector3(.0036f, .0062f, .0028f), Stone);
+            }
+            return pen.Build("HunterRiser");
+        }
+
+        // The bow of cleansing. Parts: gold, lit stone, lit inlay.
+        static Mesh PurifierLimb()
+        {
+            const int Gold = 0, Stone = 1, Glow = 2;
+            const float from = .05f, to = .84f, turns = 3;
+            var limb = new LimbShape();
+            var pen = new Pen(3);
+            // Two gold wires laced round the limb against each other. They cross on the back and on the
+            // belly by turns, and a stone is set at every crossing.
+            Coil(pen, limb, from, to, turns, .0013f, Mathf.PI * .5f, Gold);
+            Coil(pen, limb, from, to, -turns, .0013f, Mathf.PI * .5f, Gold);
+            for (int i = 1; i < turns * 2; i++)
+            {
+                var s = limb.At(Mathf.Lerp(from, to, i / (turns * 2)));
+                int face = i % 2 == 0 ? 1 : -1;
+                pen.Gem(s.at + s.through * (face * (s.deep + .0016f)), new Vector3(.003f, .0052f, .0022f), Stone);
+            }
+            // A hairline of light let into the belly and the back, under the lacing.
+            foreach (int face in new[] { -1, 1 }) Inlay(pen, limb, from, to, k => .0011f, face, .0002f, .0006f, 28, Glow);
+            // Three feathers to either side at the root of the limb, the shortest standing out furthest.
+            foreach (int side in new[] { -1, 1 })
+            {
+                Feather(pen, limb, side, .0f, .04f, .04f, .115f, -.0013f, .03f, Gold);
+                Feather(pen, limb, side, .02f, .065f, .037f, .19f, 0, .024f, Gold);
+                Feather(pen, limb, side, .04f, .09f, .03f, .27f, .0013f, .016f, Gold);
+            }
+            // A crescent cradled on the tip, horns outward, with a stone in its hollow.
+            var tip = limb.At(1);
+            Vector3 hub = tip.at + tip.along * .011f, hollow = hub + tip.along * .007f;
+            const float outer = .019f, inner = .0145f;
+            const int rows = 25;
+            Vector3[] a = new Vector3[rows], b = new Vector3[rows], n = new Vector3[rows];
+            for (int i = 0; i < rows; i++)
+            {
+                float k = (float)i / (rows - 1);
+                // From one horn round under the hub to the other: the two circles meet at the horns.
+                float wide = Mathf.Lerp(131.3f, 408.7f, k) * Mathf.Deg2Rad, close = Mathf.Lerp(149.9f, 390.1f, k) * Mathf.Deg2Rad;
+                a[i] = hub + (Vector3.right * Mathf.Cos(wide) + tip.along * Mathf.Sin(wide)) * outer;
+                b[i] = hollow + (Vector3.right * Mathf.Cos(close) + tip.along * Mathf.Sin(close)) * inner;
+                n[i] = tip.through;
+            }
+            // The horns come to a point.
+            a[0] = b[0] = (a[0] + b[0]) * .5f; a[rows - 1] = b[rows - 1] = (a[rows - 1] + b[rows - 1]) * .5f;
+            pen.Leaf(a, b, n, .0013f, Gold);
+            pen.Gem(hub + tip.along * .005f, new Vector3(.0034f, .0056f, .0026f), Stone);
+            return pen.Build("PurifierLimb");
+        }
+
+        static Mesh PurifierRiser()
+        {
+            const int Gold = 0, Stone = 1, Glow = 2;
+            var pen = new Pen(3);
+            Vector3 x = Vector3.right, z = Vector3.forward;
+            foreach (int end in new[] { -1, 1 })
+            {
+                // A star round a lit stone on the belly of each shoulder, and one on the back of the lower
+                // shoulder to match the stone the bow has always worn on the upper.
+                Star(pen, end * .074f, -1, .021f, .0125f, Gold, Stone);
+                if (end < 0) Star(pen, end * .071f, 1, .019f, .0115f, Gold, Stone);
+                else
+                    foreach (int ray in new[] { -1, 1 })
+                        Inlay2(pen, .071f + ray * .0125f, .071f + ray * .03f, Gold);
+                // A gold leaf on either cheek with a line of light down it.
+                foreach (int side in new[] { -1, 1 })
+                {
+                    Cheek(pen, end * .05f, end * .099f, side, .0058f, Gold);
+                    pen.Gem(RiserMiddle(end * .0745f) + x * (side * (RiserWide(end * .0745f) * .95f + .0022f)), new Vector3(.0022f, .0052f, .003f), Stone);
+                }
+                // Two hairlines of light round the shoulder.
+                foreach (float y in new[] { .0605f, .0835f })
+                    pen.Tube(RiserMiddle(end * (y - .0008f)), RiserMiddle(end * (y + .0008f)), RiserWide(y) + .0005f, RiserDeep(y) + .0005f,
+                        RiserWide(y) + .0005f, RiserDeep(y) + .0005f, x, z, Glow, 14, false);
+            }
+            return pen.Build("PurifierRiser");
+        }
+
+        // A thin upright ray on the back of the riser, from one height to another.
+        static void Inlay2(Pen pen, float from, float to, int part)
+        {
+            const int rows = 5;
+            Vector3[] a = new Vector3[rows], b = new Vector3[rows], n = new Vector3[rows];
+            for (int i = 0; i < rows; i++)
+            {
+                float k = (float)i / (rows - 1), y = Mathf.Lerp(from, to, k), thin = .0022f * (1 - k);
+                Vector3 mid = RiserMiddle(y) + Vector3.forward * (RiserDeep(y) + .0009f);
+                a[i] = mid + Vector3.right * thin; b[i] = mid - Vector3.right * thin; n[i] = Vector3.forward;
+            }
+            pen.Leaf(a, b, n, .0011f, part);
+        }
+
+        // The fittings are kept beside the bow's own meshes. Making them again changes nothing else: the
+        // bow prefab and the camp rack are left as they are.
+        [MenuItem("Tools/Blade Trail/Rebuild Bow Fittings")]
+        public static void RebuildFittings()
+        {
+            if (EditorApplication.isPlayingOrWillChangePlaymode) return;
+            Store(HunterRiser()); Store(HunterLimb()); Store(PurifierRiser()); Store(PurifierLimb());
+            AssetDatabase.SaveAssets();
+            Debug.Log("Blade Trail | 활 장식 4종 준비 완료");
         }
 
         // Keeps the object, and with it every reference to it, when the shape is rebuilt.

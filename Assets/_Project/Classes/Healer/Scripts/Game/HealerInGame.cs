@@ -203,6 +203,14 @@ namespace BladeTrail.Healer
             HealerCombat.DealDamage = (c, amount, point) => TrailWalker.HealerFoe(c) ? walker && walker.HealerHit(c, amount) : prevDeal(c, amount, point);
             HealerCombat.HealPlayer = amount => { if (walker) walker.HealerMend(amount); };
             HealerCombat.Stagger = (enemy, seconds) => { };   // 팀 적에는 경직이 없다
+            // 팀 장갑은 컨트롤러 조준 방향으로 돌아가 있다. 쥐는 자세(손 모델 좌표)를 보이는 장갑에 맞춘다
+            HealerConfig.HandModelTurn = right =>
+            {
+                var hand = healer ? (right ? healer.RightHand : healer.LeftHand) : null;
+                var glove = walker ? walker.HealerGlove(right) : null;
+                if (!hand || !glove) return Quaternion.identity;
+                return Quaternion.Inverse(hand.AttachPoint.rotation) * glove.rotation;
+            };
         }
 
         void OnDestroy()
@@ -215,6 +223,7 @@ namespace BladeTrail.Healer
             HealerCombat.TargetOf = prevTargetOf;
             HealerCombat.HealPlayer = prevHeal;
             HealerCombat.Stagger = prevStagger;
+            HealerConfig.HandModelTurn = null;
         }
     }
 }

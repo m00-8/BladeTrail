@@ -35,36 +35,48 @@ namespace BladeTrail.Healer
                 if (hand) hand.SuppressSpear = false;
                 return;
             }
-            if (index > 0 && Time.time - lastTime > cfg.crossStepTimeout) ResetCross();
+            if (index > 0 && Time.time - lastTime > cfg.crossStepTimeout * cfg.crossTimeoutMul) ResetCross();
             // 이마→가슴은 '천천히 곧게 내리기'와 같은 동작이라, 성호를 긋는 동안은 창 판정을 끈다
             hand.SuppressSpear = index > 0;
 
             Vector3 p = hand.AttachPoint.position;
             int count = Mathf.Min(cfg.crossPoints.Length, cfg.crossRadii.Length);
-            for (int i = 0; i < count; i++)
+            // 12/10 "판정 좋게": 다음 차례 점을 먼저 본다 (반지름을 키워 점끼리 겹쳐도 차례 점이 이긴다). 이미 지난 점은 무시
+            if (index < count && Near(p, index, cfg))
             {
-                if (Vector3.Distance(p, PointWorld(i)) > cfg.crossRadii[i]) continue;
-                if (i == index)
-                {
-                    index++;
-                    lastTime = Time.time;
-                    HealerHaptics.Pulse(hand, 0.25f, 0.04f);
-                    HealerAudio.Play($"SFX_CrossStep{index}", p, 0.6f);   // 점마다 음을 높인 클립 4개
-                    if (index == count) Complete(hand);
-                }
-                else if (i > index) ResetCross();   // 순서를 건너뜀. 이미 지난 점(왼→오른어깨 가며 가슴 스침)은 무시
-                break;
+                index++;
+                lastTime = Time.time;
+                HealerHaptics.Pulse(hand, 0.25f, 0.04f);
+                HealerAudio.Play($"SFX_CrossStep{index}", p, 0.6f);   // 점마다 음을 높인 클립 4개
+                if (index == count) Complete(hand);
+            }
+            else if (cfg.crossStrictOrder)
+            {
+                for (int i = index + 1; i < count; i++)
+                    if (Near(p, i, cfg)) { ResetCross(); break; }   // 순서를 건너뜀
             }
         }
 
-        public Vector3 PointWorld(int i)
+        // 손이 i번 점에 닿았나. 점보다 앞쪽(몸에서 먼 쪽)은 crossDepthSlack만큼 봐준다
+        bool Near(Vector3 p, int i, HealerConfig cfg)
+        {
+            Vector3 d = Quaternion.Inverse(HeadYaw()) * (p - PointWorld(i));
+            if (d.z > 0f) d.z = Mathf.Max(0f, d.z - cfg.crossDepthSlack);
+            return d.magnitude <= cfg.crossRadii[i] * cfg.crossRadiusMul;
+        }
+
+        Quaternion HeadYaw()
         {
             var head = healer.Head;
             Vector3 fwd = Vector3.ProjectOnPlane(head.forward, Vector3.up);
             if (fwd.sqrMagnitude < 1e-4f) fwd = Vector3.ProjectOnPlane(head.up, Vector3.up);
-            var yaw = Quaternion.LookRotation(fwd.normalized, Vector3.up);
+            return Quaternion.LookRotation(fwd.normalized, Vector3.up);
+        }
+
+        public Vector3 PointWorld(int i)
+        {
             Vector3 o = Cfg.crossPoints[i];
-            return head.position + Vector3.up * o.y + yaw * new Vector3(o.x, 0f, o.z);
+            return healer.Head.position + Vector3.up * o.y + HeadYaw() * new Vector3(o.x, 0f, o.z);
         }
 
         void Complete(HandLight hand)
@@ -86,7 +98,7 @@ namespace BladeTrail.Healer
             for (int i = 0; i < count; i++)
             {
                 Gizmos.color = i < index ? Color.yellow : Color.white;
-                Gizmos.DrawWireSphere(PointWorld(i), Cfg.crossRadii[i]);
+                Gizmos.DrawWireSphere(PointWorld(i), Cfg.crossRadii[i] * Cfg.crossRadiusMul);
             }
         }
     }

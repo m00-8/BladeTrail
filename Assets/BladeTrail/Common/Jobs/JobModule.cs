@@ -3,11 +3,11 @@ using UnityEngine;
 
 namespace BladeTrail
 {
-    public enum JobId { None = 0, Swordsman = 1, Archer = 2, Mage = 3, Rogue = 4 }
+    public enum JobId { None = 0, Swordsman = 1, Archer = 2, Mage = 3, Rogue = 4, Healer = 5 }
     public static class JobNames
     {
-        public static bool Valid(JobId id) => id >= JobId.Swordsman && id <= JobId.Rogue;
-        public static string Label(this JobId id) => id == JobId.Swordsman ? "검사" : id == JobId.Archer ? "궁수" : id == JobId.Mage ? "마법사" : id == JobId.Rogue ? "도적" : "미선택";
+        public static bool Valid(JobId id) => id >= JobId.Swordsman && id <= JobId.Healer;
+        public static string Label(this JobId id) => id == JobId.Swordsman ? "검사" : id == JobId.Archer ? "궁수" : id == JobId.Mage ? "마법사" : id == JobId.Rogue ? "도적" : id == JobId.Healer ? "힐러" : "미선택";
     }
     public sealed class JobContext
     {

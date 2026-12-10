@@ -11,7 +11,7 @@ namespace BladeTrail
         public enum Role
         {
             None=(int)JobId.None, Swordsman=(int)JobId.Swordsman, Archer=(int)JobId.Archer,
-            Mage=(int)JobId.Mage, Rogue=(int)JobId.Rogue
+            Mage=(int)JobId.Mage, Rogue=(int)JobId.Rogue, Healer=(int)JobId.Healer
         }
         public Role Class => (Role)SelectedJob;
         public Zone Area { get; private set; }

@@ -211,7 +211,7 @@ namespace BladeTrail
                 rightGate.localRotation=Quaternion.Euler(0,180+angle,0);
                 ValleyWalk.DoorOpen=game.DoorReady;
             }
-            int next=rig.Held && (jobs.Ready || field.repeatTest)?game.Next:-1;
+            int next=(rig.Held && (jobs.Ready || field.repeatTest)) || HealerPlaying?game.Next:-1;
             if(lastStop!=next){lastStop=next;rig.SetDestination(next);}
             if(next<0 || !ValleyWalk.AtStop(next,Feet.x,Feet.z) || !game.Travel(next,field.repeatTest))return;
             rig.SetDestination(-1);lastStop=-1;
@@ -487,7 +487,7 @@ namespace BladeTrail
 
         void OnSlimeHit(FieldSlime attacker)
         {
-            if(game.Concealed || !game.InField || !attacker.Alive || Now-recentDash<.54f)return;
+            if(game.Concealed || !game.InField || !attacker.Alive || Now-recentDash<.54f || HealerBlocks(attacker))return;
             var result=game.ReceiveSlimeHit(attacker.Kind==SlimeKind.Golem?22:6);
             (jobs.Active as IJobImpactListener)?.OnPlayerImpact(result,game.Hp);
             if(result==Result.None)return;
@@ -646,6 +646,7 @@ namespace BladeTrail
             if(!rig.Held && jobs.SelectedEquipment && !RigDriver.InCamp(Feet))
                 help=vr?(jobs.Selected==JobId.Swordsman?"왼쪽 허리 칼집에서 그립으로 다시 잡기":"어깨 뒤에서 그립으로 다시 잡기"):"F / G 키로 다시 장착";
             hud.ShowJobControls(jobs.Active is RogueModule);
+            if(HealerPlaying && !rig.Held)goal="힐러 · "+(game.Next>=0?"표시된 곳으로 이동하세요":"빛손으로 싸우세요");
             if(offerGoal!=null){goal=offerGoal;help=offerHelp;}
             if(vr && !XRSettings.isDeviceActive)goal="헤드셋을 착용하면 VR이 시작됩니다";
             hud.ShowFocus(swordsman || Archer);

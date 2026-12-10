@@ -748,3 +748,15 @@
 - 적 몸통이 트리거 콜라이더여도 맞게 했다 (12/5, 전사 쪽 슬라임이 트리거라서): 검기의 적 찾기·조준 보조는 트리거도 보고, 창은 트리거에 닿으면 피해 대상일 때만 터진다. 벽·바닥 판정은 그대로 트리거를 무시한다. 피해 대상 판정은 HealerCombat.IsDamageable이라 Core가 와도 그대로
 - 슬라임 점프는 패링 가능한 공격으로 쳤다 (테스트 씬만. 본게임 적 공격 종류는 Core 쪽이 정함)
 - PF_Healer 원본 모양 칸 (12/9): 빛 구슬 = 시안 D(손 테두리용 점광, 테스트 씬과 같음), 검기 = 즉발 빔 PF_HealerSlashBeam(12/8), 손 빛 = HealerHandAuraSetup이 양손 모델에 붙임(12/9). 펜던트·빛의 막 칸은 아직 비어 있다(시안만 있음). 테스트 씬은 G로 빛 시안을 돌려 본다. 창은 38차부터 PF_HealerSpear가 PF_Healer·테스트 씬 둘 다에 들어 있다(흰 막대 PF_DevSpear는 안 씀)
+
+## 본게임(MountainPass) 연결 (12/10)
+
+- 고르는 법: MountainPass를 VR 모드로 Play하면 캠프 진열대 장비 옆에 펜던트("힐러 · 펜던트")가 떠 있다. 빈손을 대고 그립을 쥐면 힐러가 된다. 다른 장비를 잡았다가도 다시 집으면 힐러로 돌아온다.
+- 메뉴 Tools > Blade Trail > Healer > Play as Healer를 체크하면 집지 않아도 처음부터 힐러다 (이 PC의 PlayerPrefs에만 남는다).
+- 하는 일: 맵이 열리면 팀 VR 리그(TrailXR)에 PF_Healer를 얹고 직업을 힐러(JobId.Healer = 5)로 정한다. 진열대 장비 없이 맨손으로 캠프를 나가 사냥터가 열린다. 키보드 모드에서는 안 붙는다.
+- 피해: 슬라임·골렘·서큐버스(FieldSlime)와 수문장(GuardianTarget)에 팀 스킬과 같은 길로 들어간다(강화 배율, 피해 숫자, 수문장은 빈틈이 아니면 3분의 1). 궁의 보스 우선은 수문장만 보스로 친다.
+- 회복: 기도와 궁 회복이 팀 체력(WarriorRun.Hp)을 채운다. 포션은 안 쓴다.
+- 막기: 슬라임·골렘 공격이 닿는 순간 빛 방패가 막으면 피해가 없다. 수문장 공격, 서큐버스 매혹·후려치기는 아직 방패와 안 이어져 있다.
+- 파일: Scripts/Game/HealerInGame.cs(얹기, 피해·회복 창구), TrailWalker.Healer.cs·WarriorRun.Healer.cs(팀 클래스 조각), Resources/HealerGame/HealerGameLink.asset(프리팹 연결), Editor/HealerChoice.cs(메뉴).
+- 팀 파일에서 바꾼 곳: JobModule.cs(JobId.Healer), WarriorRun.cs(Role.Healer), TrailWalker.cs 세 줄(맨손 진행, 슬라임 공격 막기, 안내 문구).
+- 확인 안 된 것: 헤드셋에서 실제로 붙는지, 팀 손 모델 위 빛손 모양, 펜던트 잡기, 경직(팀 적에는 없음).

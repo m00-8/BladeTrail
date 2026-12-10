@@ -8,7 +8,9 @@ namespace BladeTrail
     // Three turn the floor of her court against the player: a road of thorns where she points, the star
     // itself set alight, and fangs of crystal called down out of the sky. Three are her own: edges of wind
     // thrown off her wings, a dive from the air, and the spell that ends everything, which takes six
-    // seconds to wind and spares only whoever stands in the warded point of the star. Below half her
+    // seconds to wind and spares only whoever stands in the warded point of the star. And two are what
+    // she is: a call that draws everyone in the court towards her arms, and a look that takes whoever
+    // meets it. Below half her
     // health there is more of each. Every one of them marks the ground before it lands.
     public sealed partial class HollowBoss
     {
@@ -16,7 +18,7 @@ namespace BladeTrail
         // a house: what she throws covers a good part of it.
         // Her wing's edge reaches far, but it is narrow and slow enough to be walked out of: whoever
         // keeps moving round her at a walk is clear of each stroke before it arrives.
-        public const float EdgeRange = 32f, EdgeHalf = 16f, EdgeSpeed = 22f;
+        public const float EdgeRange = 32f, EdgeHalf = 16f, EdgeSpeed = 15f;
         public const float DiveRadius = 6.6f, FangRadius = 3.4f, WardRadius = 2.7f;
         public const float ThornLength = 31f, ThornHalf = 3.3f, ThornSpread = 36f;
         // The star's lines burn on past its points by this much, and this far to either side.
@@ -133,7 +135,7 @@ namespace BladeTrail
                 if (!close) spots.Add(p);
             }
             for (int i = 0; i < spots.Count; i++) Fang(spots[i], FangRadius, 1.3f + i * .15f);
-            Hear("FangMark", feet + Vector3.up * 2, .75f, 50);
+            Hear("FangMark", feet + Vector3.up * 2, .9f, 50);
         }
 
         // ---------------------------------------------------------------- her own: wing scythes
@@ -143,9 +145,9 @@ namespace BladeTrail
         IEnumerator Scythes()
         {
             var body = queen.Body; float t0 = Time.time;
-            int blades = Raged ? 4 : 3; float beat = Raged ? .84f : 1f;
+            int blades = Raged ? 4 : 3; float beat = Raged ? 1.1f : 1.35f;
             Tell("날개 칼날  ·  붉은 부채꼴 밖으로 피하세요", 2.1f);
-            Hear("WingSpread", QueenAt + Vector3.up * 4, .9f, 60);
+            Hear("WingSpread", QueenAt + Vector3.up * 4, 1f, 60);
             while (Time.time - t0 < .8f)
             {
                 queen.TurnTo(Player, 220);
@@ -165,15 +167,26 @@ namespace BladeTrail
                     // Drawn back over most of the beat, thrown forward in a tenth of it, and held there.
                     float power = t < .62f ? -Mathf.SmoothStep(0, 1, t / .62f) : t < .86f ? Mathf.Lerp(-1, 1, Mathf.Clamp01((t - .62f) / .09f)) : Mathf.Lerp(1, 0, (t - .86f) / .14f);
                     if (body) body.Perform(FoeAct.Spread, Time.time - t0, power);
-                    if (fan != null) SignLook(fan, Blood, Mathf.Clamp01(t / .64f), 1.1f);
+                    // The fan fills while she draws back. As the edge leaves her the whole of it flares
+                    // pale and dies away, so that what was marked and what is cut are seen to be one shape.
+                    if (fan != null)
+                    {
+                        if (!sent) SignLook(fan, Blood, Mathf.Clamp01(t / .64f), 1.1f);
+                        else
+                        {
+                            float left = 1 - (t - .66f) / .22f;
+                            if (left <= 0) { Release(fan); fan = null; }
+                            else SignLook(fan, Faded(Color.Lerp(Blood, Blush, left), left), 1, 1.1f + 1.3f * left);
+                        }
+                    }
                     if (!sent && t >= .66f)
                     {
-                        sent = true; Release(fan); fan = null;
+                        sent = true;
                         Edge(from, way);
                         Vector3 chest = from + Vector3.up * (2.2f * Size) + way * 1.5f;
-                        if (fx) fx.WingEdge(chest, way);
-                        Hear("WingEdge", chest, .95f, 70, Random.Range(.94f, 1.06f));
-                        Jolt(from, .22f);
+                        if (fx) fx.WingEdge(chest, way, Flat(from) + Vector3.up * centre.y, EdgeHalf, EdgeRange, EdgeSpeed);
+                        Hear("WingEdge", chest, 1f, 70, Random.Range(.9f, .98f));
+                        Jolt(from, .32f);
                     }
                     yield return null;
                 }
@@ -242,6 +255,177 @@ namespace BladeTrail
                 float l0 = Time.time, down = n == dives - 1 ? 1.3f : .55f;
                 while (Time.time - l0 < down) { if (body) body.Perform(FoeAct.Land, Time.time - l0); yield return null; }
             }
+        }
+
+        // ---------------------------------------------------------------- her own: the beckoning
+
+        // She opens her arms and calls. For as long as the call lasts everyone in the court is drawn
+        // towards her, slower than a walk, and a ring fills on the floor round her feet; when it ends her
+        // wings close on whoever is inside. They are hurt and left charmed, walking in to her hand.
+        public const float AllureCast = 4.2f;
+        float AllureRadius => Raged ? 6.5f : 6f;
+        // How hard she pulls, as a share of the player's own walking pace (the walker turns it into
+        // metres): strong enough to be dragged by, and still under a walk on the desktop and in the
+        // headset alike, so that someone standing right beside her walks out of the ring before it shuts.
+        float AllurePull => Raged ? .62f : .6f;
+        // Read from the head joint, so it stays on her face whatever the pose has done with her height.
+        Vector3 Eyes
+        {
+            get
+            {
+                var body = queen.Body;
+                if (body && body.Head) return body.Head.position + Vector3.up * (.16f * Size) + queen.transform.forward * (.08f * Size);
+                return QueenAt + Vector3.up * (2.1f * Size + (body ? body.Lift : 0));
+            }
+        }
+
+        IEnumerator Allure()
+        {
+            var body = queen.Body; float t0 = Time.time, radius = AllureRadius, pull = AllurePull;
+            Vector3 at = QueenAt, ground = Flat(at) + Vector3.up * centre.y;
+            Tell("유혹  ·  여왕에게 끌려갑니다! 붉은 원 밖에서 버티세요", AllureCast);
+            Hear("AllureCall", at + Vector3.up * 4, 1f, 110);
+            var ring = RingSign(ground, radius);
+            float stream = 0, heart = .7f, tug = 9; bool cued = false;
+            while (Time.time - t0 < AllureCast)
+            {
+                float t = Time.time - t0, p = t / AllureCast;
+                queen.TurnTo(Player, 140);
+                if (body) body.Perform(FoeAct.Beckon, t, 0);
+                SignLook(ring, Blood, p, p > .8f ? 1.5f : 1f);
+                // The pull comes on over the first half second, so that nobody is snatched off their feet,
+                // and then in tugs with her heart: hardest on the beat, slack between, the same on average.
+                tug += Time.deltaTime; heart -= Time.deltaTime;
+                float come = Mathf.Clamp01(t / .5f);
+                // The breath of each tug is drawn a moment before its beat lands.
+                if (!cued && heart <= .17f) { cued = true; Hear("AllureTug", Player + Vector3.up * 1.2f, .75f * come, 30); }
+                if (heart <= 0)
+                {
+                    heart = .42f; tug = 0; cued = false;
+                    // Each tug is felt: in the hands in a headset, in the view on the desktop.
+                    Jolt(Player, .1f * come);
+                    if (fx)
+                    {
+                        fx.AllureHeart(at + Vector3.up * (1.55f * Size) + queen.transform.forward * (.7f * Size));
+                        fx.AllureTug(ground, Player + Vector3.up * centre.y);
+                    }
+                }
+                // In a headset the pull is even, and the same on average: a view that lurches makes people
+                // ill, so there the tugs are left to the hands and the ears.
+                if (Lure != null) Lure(at, pull * (Even ? .95f : .7f + .9f * Mathf.Exp(-tug / .12f)) * come);
+                if (fx)
+                {
+                    stream -= Time.deltaTime;
+                    if (stream <= 0) { stream = .035f; fx.AllureStream(ground, Player, radius, p); }
+                }
+                yield return null;
+            }
+            Release(ring);
+            float c0 = Time.time; bool shut = false;
+            while (Time.time - c0 < 1.2f)
+            {
+                float c = Time.time - c0;
+                if (body) body.Perform(FoeAct.Beckon, AllureCast + c, Mathf.Clamp01(c / .14f) * Mathf.Clamp01((1.2f - c) / .35f));
+                if (!shut && c >= .1f)
+                {
+                    shut = true;
+                    bool caught = Flat(Player - at).magnitude <= radius;
+                    Vector3 chest = at + Vector3.up * (1.5f * Size);
+                    if (fx) fx.AllureClose(ground, radius, chest, caught);
+                    Hear("AllureClose", chest, 1f, 80);
+                    Jolt(at, .45f);
+                    if (caught)
+                    {
+                        Hit(24, at, 0, true);
+                        if (Enthral != null) Enthral(at, 1.1f, 0);
+                    }
+                }
+                yield return null;
+            }
+        }
+
+        // ---------------------------------------------------------------- her own: the look
+
+        // She rises a little and looks straight at the player. Whoever is still looking back at her when
+        // the look lands is charmed: hurt, and walked across the court to her hand. The way out of it is
+        // not to move at all but to turn away, and whoever does leaves her staring at nothing, open.
+        public const float GazeCast = 2.6f, GazeBlind = 80f;
+
+        // Whether the player's eyes are on her: within GazeBlind degrees of the way to her, on the level.
+        bool Meeting()
+        {
+            if (Sight == null || !queen) return false;
+            Vector3 see = Flat(Sight()), to = Flat(QueenAt) - Player;
+            return see.sqrMagnitude > 1e-4f && to.sqrMagnitude > .01f && Vector3.Angle(see, to) < GazeBlind;
+        }
+
+        IEnumerator Gaze()
+        {
+            var body = queen.Body; float t0 = Time.time, glint = .25f, hold = Raged ? 2.5f : 2f;
+            Tell("매혹의 시선  ·  여왕에게서 고개를 돌리세요!", GazeCast);
+            Hear("GazeOpen", Eyes, 1f, 110);
+            var ring = Borrow(GlowRing, ringMesh, glowLook); loose.Add(ring);
+            var line = Borrow(GlowStrip, strip, glowLook); loose.Add(line);
+            ring.t.localScale = line.t.localScale = Vector3.zero;
+            while (Time.time - t0 < GazeCast)
+            {
+                float t = Time.time - t0, p = t / GazeCast;
+                queen.TurnTo(Player, 300);
+                if (body) { body.Lift = 1.1f * Mathf.SmoothStep(0, 1, t / .6f); body.Perform(FoeAct.Gaze, t, p); }
+                bool met = Meeting();
+                Vector3 feet = Player + Vector3.up * centre.y, from = Flat(QueenAt) + Vector3.up * centre.y, way = feet - from; float far = way.magnitude;
+                // A ring under the player's own feet says which it is: red and closing while their eyes
+                // are on her, pale and still once they are off.
+                float wide = met ? Mathf.Lerp(2.6f, 1.3f, p) : 1.7f;
+                ring.t.position = feet + Vector3.up * SignLift; ring.t.localScale = new Vector3(wide, 1, wide);
+                GlowLook(ring, met ? Faded(Blood, .5f + .5f * p) : Faded(Pale, .7f), met ? 1.2f : 1.6f);
+                // The look itself lies along the floor between them, and stops short of the player.
+                float reach = far - 3.8f;
+                Show(line, reach > 1f);
+                if (reach > 1f)
+                {
+                    way /= far;
+                    line.t.SetPositionAndRotation(from + way * 1.2f + Vector3.up * SignLift, Quaternion.LookRotation(way));
+                    line.t.localScale = new Vector3(.22f + .3f * p, 1, reach);
+                    GlowLook(line, Faded(met ? Rose : Blush, (.25f + .6f * p) * (met ? 1 : .45f)), 1.6f);
+                }
+                glint -= Time.deltaTime;
+                if (glint <= 0 && fx) { glint = Mathf.Lerp(.5f, .16f, p); fx.GazeGlint(Eyes, p); }
+                yield return null;
+            }
+            Show(line, true); Release(ring); Release(line);
+            Vector3 eye = Eyes;
+            if (Meeting())
+            {
+                Vector3 head = Player + Vector3.up * (centre.y + 1.3f), back = eye - head;
+                if (fx) fx.GazeTake(eye, head + back.normalized * Mathf.Min(3f, back.magnitude * .5f));
+                Hear("GazeCaught", eye, 1f, 110);
+                Jolt(Player, .3f);
+                if (Enthral != null) Enthral(QueenAt, hold, Raged ? 16 : 12);
+                // She holds out her hand while they come.
+                float h0 = Time.time;
+                while (Time.time - h0 < hold)
+                {
+                    queen.TurnTo(Player, 200);
+                    if (body) { body.Lift = Mathf.MoveTowards(body.Lift, 0, 1.2f * Time.deltaTime); body.Perform(FoeAct.Beckon, 1.2f + Time.time - h0, 0); }
+                    yield return null;
+                }
+            }
+            else
+            {
+                if (fx) fx.GazeBreak(eye);
+                Hear("GazeMissed", eye, 1f, 80);
+                Tell("시선을 피했습니다  ·  여왕이 빈틈을 보입니다", 2.2f);
+                queen.Frail = 1.3f;
+                float s0 = Time.time;
+                while (Time.time - s0 < 1.9f)
+                {
+                    if (body) { body.Lift = Mathf.MoveTowards(body.Lift, 0, 1.5f * Time.deltaTime); body.Perform(FoeAct.Spent, Time.time - s0); }
+                    yield return null;
+                }
+                queen.Frail = 1;
+            }
+            if (body) body.Lift = 0;
         }
 
         // ---------------------------------------------------------------- her own: the end of all charm

@@ -296,24 +296,58 @@ namespace BladeTrail
 
         // ---------------------------------------------------------------- her own blows
 
-        // The stroke that sends an edge of wind off her wings.
-        public void WingEdge(Vector3 chest, Vector3 way)
+        // The stroke that sends an edge of wind off her wings. Everything in it lies inside the fan the
+        // edge is about to cut (`half` degrees a side of `way` from `ground`, `reach` long, going out at
+        // `speed`), so that what is seen is what will hit: the fan's two sides scored into the floor to
+        // its far end for as long as the edge is on its way, and the wind it leaves drawn out along the
+        // floor behind it. Nothing stands across the fan and nothing runs on ahead of the edge: the
+        // edge itself (HollowBoss.Edge) is the only thing in it that cuts.
+        public void WingEdge(Vector3 chest, Vector3 way, Vector3 ground, float half, float reach, float speed)
         {
-            Quaternion facing = Quaternion.LookRotation(way);
-            Boom(chest, way, 4f, Alpha(Blushed, .85f), .28f);
-            Boom(chest + way * .8f, way, 6.5f, Alpha(Gore, .6f), .4f, .04f);
+            Vector3 low = ground + Vector3.up * .1f;
             for (int s = -1; s <= 1; s += 2)
-                Emit(crescent, chest + way * .6f, facing * Quaternion.Euler(0, 0, s * 16f), new Vector3(2.4f, 1, 1.5f), new Vector3(8f, 1, 3.2f), s < 0 ? Gore : Rosy, .3f).fade = 1.2f;
-            HexRays(chest, 9, 6f, Gore, .32f, .05f, way * 1.4f);
-            HexSparks(chest, 10, 9f, Gore, Blushed, .5f, way * 1.2f);
+            {
+                Vector3 side = Quaternion.AngleAxis(s * half, Vector3.up) * way;
+                var line = Emit(needle, low + side * 1.6f, Quaternion.LookRotation(side), new Vector3(.16f, .01f, reach * .2f), new Vector3(.05f, .01f, reach - 1.6f), Alpha(Rosy, .95f), 1.5f);
+                line.fade = .8f; line.soft = .8f;
+            }
+            for (int i = 0; i < 9; i++)
+            {
+                Vector3 out_ = Quaternion.AngleAxis(Mathf.Lerp(-half, half, (i + .5f) / 9f) * .9f + Random.Range(-1f, 1f), Vector3.up) * way;
+                float len = Random.Range(2.4f, 4.4f);
+                // Each starts behind the edge and goes no faster than it, so it is always in its wake.
+                var w = Emit(needle, low + out_ * Random.Range(.2f, 1f), Quaternion.LookRotation(out_), new Vector3(.1f, .01f, len * .3f), new Vector3(.04f, .01f, len), Alpha(i % 2 == 0 ? Gore : Blushed, .9f), Random.Range(.7f, 1.1f), i * .008f);
+                w.velocity = out_ * speed * Random.Range(.7f, .9f); w.fade = .9f; w.soft = .8f;
+            }
+            HexSparks(chest, 8, 8f, Gore, Blushed, .6f, way * 1.2f);
+            Glow(ground + way * 2.5f + Vector3.up * .6f, Gore, 3f, 10f, .35f);
+            for (int i = 0; i < 5; i++)
+            {
+                Vector3 out_ = Quaternion.AngleAxis(Mathf.Lerp(-half, half, i / 4f) + Random.Range(-2.5f, 2.5f), Vector3.up) * way;
+                float len = Random.Range(4.5f, 7f);
+                var c = Emit(needle, low, Quaternion.LookRotation(out_), new Vector3(.12f, .01f, len * .15f), new Vector3(.2f, .01f, len), Alpha(i % 2 == 0 ? Gore : Blushed, .95f), 1.5f, i * .012f);
+                c.fade = .9f; c.soft = .8f;
+            }
+            Shards(low + way * .6f, Gore, Blushed, 8, 6.5f, .1f, .9f);
         }
 
-        // What the edge throws up off the floor as it runs.
-        public void EdgeSpark(Vector3 at, Vector3 way)
+        // What the edge does to the floor as it runs: a score left burning along its way, a chip of the
+        // paving thrown up to fall again, and now and then a spark off the cut.
+        public void EdgeTear(Vector3 at, Vector3 way)
         {
-            Vector3 up = (Vector3.up * 1.1f - way * .5f + Random.insideUnitSphere * .3f).normalized;
-            var p = Emit(needle, at, Quaternion.LookRotation(up), new Vector3(.05f, .05f, .5f), new Vector3(.015f, .015f, 1.5f), Random.value < .35f ? Blushed : Gore, .3f);
-            p.velocity = up * 4.5f + way * 5f; p.fade = 1.1f;
+            float len = Random.Range(1.5f, 2.6f);
+            var score = Emit(needle, at - way * len, Quaternion.LookRotation(way), new Vector3(.13f, .01f, len), new Vector3(.05f, .01f, len), Alpha(Random.value < .3f ? Blushed : Gore, .95f), Random.Range(.8f, 1.2f));
+            score.fade = .9f; score.soft = .8f;
+            float size = Random.Range(.07f, .12f);
+            var chip = Emit(shard, at + Vector3.up * .1f, Random.rotation, new Vector3(size, size * 2.6f, size), new Vector3(size, size * 2.6f, size) * .5f, Random.value < .4f ? Blushed : Gore, Random.Range(.7f, 1f));
+            chip.velocity = Vector3.up * Random.Range(4.5f, 7.5f) + way * Random.Range(1.5f, 4f) + Random.insideUnitSphere * 1.2f;
+            chip.gravity = 15f; chip.spin = new Vector3(420, 280, 190); chip.fade = .6f;
+            if (Random.value < .5f)
+            {
+                Vector3 up = (Vector3.up * 1.1f - way * .5f + Random.insideUnitSphere * .3f).normalized;
+                var p = Emit(needle, at, Quaternion.LookRotation(up), new Vector3(.05f, .05f, .5f), new Vector3(.015f, .015f, 1.5f), Random.value < .35f ? Blushed : Gore, .4f);
+                p.velocity = up * 4f + way * 3.5f; p.fade = 1.1f;
+            }
         }
 
         // She comes down out of the air.
@@ -374,6 +408,143 @@ namespace BladeTrail
             Emit(thinRing, low, Quaternion.identity, Vector3.one * radius * 3.4f, Vector3.one * radius, Alpha(Wardlight, .9f), .5f).fade = .5f;
             Emit(thinRing, low, Quaternion.identity, Vector3.one * radius * 5f, Vector3.one * radius, Alpha(Wardlight, .5f), .7f, .08f).fade = .5f;
             HexCrown(at, radius, 12, 4.5f, Alpha(Wardlight, .8f), .6f, .3f);
+        }
+
+        // ---------------------------------------------------------------- charm
+
+        Mesh heartLine;
+        // The outline of a heart in one thin line, a unit across, lying as a halo's disc does so that
+        // ToEye stands it upright before whoever is looking.
+        Mesh HeartLine
+        {
+            get
+            {
+                if (heartLine) return heartLine;
+                const int cuts = 72; const float thick = .05f;
+                var v = new Vector3[(cuts + 1) * 2]; var uv = new Vector2[v.Length]; var tris = new int[cuts * 6];
+                System.Func<float, Vector2> at = a => new Vector2(16 * Mathf.Pow(Mathf.Sin(a), 3), 13 * Mathf.Cos(a) - 5 * Mathf.Cos(2 * a) - 2 * Mathf.Cos(3 * a) - Mathf.Cos(4 * a) + 2.5f) / 32f;
+                for (int i = 0; i <= cuts; i++)
+                {
+                    float a = i * Mathf.PI * 2 / cuts;
+                    Vector2 p = at(a), ahead = at(a + .01f) - at(a - .01f);
+                    Vector2 n = ahead.sqrMagnitude > 1e-10f ? new Vector2(ahead.y, -ahead.x).normalized : p.normalized;
+                    Vector2 one = p - n * thick, other = p + n * thick;
+                    // The top of the heart is towards -Z: a disc turned to the eye has +Z hanging down.
+                    v[i * 2] = new Vector3(one.x, 0, -one.y); v[i * 2 + 1] = new Vector3(other.x, 0, -other.y);
+                    uv[i * 2] = new Vector2(i / (float)cuts, 0); uv[i * 2 + 1] = new Vector2(i / (float)cuts, 1);
+                    if (i == cuts) break;
+                    int k = i * 6, b = i * 2;
+                    tris[k] = b; tris[k + 1] = b + 1; tris[k + 2] = b + 3; tris[k + 3] = b; tris[k + 4] = b + 3; tris[k + 5] = b + 2;
+                }
+                heartLine = new Mesh { name = "Skill | heart", vertices = v, uv = uv, triangles = tris, hideFlags = HideFlags.DontSave };
+                heartLine.RecalculateBounds();
+                return heartLine;
+            }
+        }
+
+        // A heart drawn in one thin line of light, face on to the eye, growing as it goes.
+        Piece HexHeart(Vector3 at, float from, float to, Color colour, float life, float delay = 0)
+        {
+            var p = Emit(HeartLine, at, ToEye(at), Vector3.one * from, Vector3.one * to, colour, life, delay);
+            p.soft = 1.1f; p.fade = 1.2f;
+            return p;
+        }
+
+        // Her call: threads of light run in over the floor to her, from all round the court and from
+        // about the player's own feet, quicker as the call goes on.
+        public void AllureStream(Vector3 ground, Vector3 feet, float radius, float progress)
+        {
+            for (int n = 0; n < 2; n++)
+            {
+                Vector3 from;
+                if (n == 0) { float a = Random.value * Mathf.PI * 2; from = ground + new Vector3(Mathf.Cos(a), 0, Mathf.Sin(a)) * Random.Range(radius + 2f, radius + 13f); }
+                else { Vector2 r = Random.insideUnitCircle * 5f; from = new Vector3(feet.x + r.x, ground.y, feet.z + r.y); }
+                Vector3 way = ground - from; way.y = 0; float far = way.magnitude;
+                if (far < radius * .6f) continue;
+                way /= far;
+                float len = Random.Range(1.2f, 2.4f), speed = Random.Range(7f, 11f) * (.7f + .6f * progress);
+                var p = Emit(needle, from + Vector3.up * .1f, Quaternion.LookRotation(way), new Vector3(.07f, .01f, len * .4f), new Vector3(.03f, .01f, len), Alpha(Random.value < .3f ? Blushed : Rosy, .85f), Mathf.Min(.7f, (far - radius * .4f) / speed));
+                p.velocity = way * speed; p.fade = .8f; p.soft = .8f;
+            }
+        }
+
+        // A heart let go from her open hand.
+        public void AllureHeart(Vector3 hand)
+        {
+            var h = HexHeart(hand + Random.insideUnitSphere * .25f, .2f, Random.Range(.55f, .85f), Alpha(Random.value < .5f ? Rosy : Blushed, .9f), Random.Range(1f, 1.4f));
+            h.velocity = Vector3.up * Random.Range(.7f, 1.2f) + Random.insideUnitSphere * .3f;
+        }
+
+        // One tug of her pull, drawn on the floor: chevrons running from ahead of the player's feet to her,
+        // one after another. They lie flat, and none starts nearer the player than a metre and a half.
+        public void AllureTug(Vector3 ground, Vector3 feet)
+        {
+            Vector3 way = ground - feet; way.y = 0; float far = way.magnitude;
+            if (far < 3.6f) return;
+            way /= far;
+            Vector3 side = Vector3.Cross(Vector3.up, way);
+            int count = Mathf.Min(4, Mathf.FloorToInt((far - 2.6f) / 1f));
+            for (int i = 0; i < count; i++)
+            {
+                Vector3 tip = new Vector3(feet.x, ground.y + .1f, feet.z) + way * (2.1f + i * 1f);
+                for (int s = -1; s <= 1; s += 2)
+                {
+                    Vector3 tail = tip - way * .55f + side * (s * .5f), arm = tip - tail; float len = arm.magnitude;
+                    var p = Emit(needle, tail, Quaternion.LookRotation(arm / len), new Vector3(.1f, .01f, len), new Vector3(.04f, .01f, len), Alpha(i % 2 == 0 ? Rosy : Blushed, .9f), .34f, i * .05f);
+                    // It runs on towards her and is gone before it reaches her feet.
+                    p.velocity = way * Mathf.Min(5f, (far - 2.3f - i) / .34f); p.fade = .9f; p.soft = .8f;
+                }
+            }
+        }
+
+        // Her wings close: rings of light run in to her feet from the edge of what she marked, and if
+        // anyone was inside it, hearts go up round her.
+        public void AllureClose(Vector3 ground, float radius, Vector3 chest, bool caught)
+        {
+            Vector3 low = ground + Vector3.up * .12f;
+            var a = Emit(FineRing, low, Quaternion.identity, Vector3.one * radius, Vector3.one * .6f, Alpha(Blushed, .9f), .3f); a.fade = .5f; a.soft = 1.4f;
+            var b = Emit(FineRing, low, Quaternion.identity, Vector3.one * radius * 1.25f, Vector3.one * .8f, Alpha(Gore, .8f), .42f, .04f); b.fade = .6f; b.soft = 1.2f;
+            // Kept close in to her: whoever she caught stands 4 m from her and must not have this in their face.
+            HexCrown(ground, radius * .25f, 10, 5.5f, Alpha(Rosy, .7f), .5f, .16f);
+            HexSparks(chest, 14, 7f, Gore, Blushed, .7f);
+            Glow(chest, Gore, 4f, 14f, .5f);
+            if (!caught) return;
+            for (int i = 0; i < 7; i++)
+                HexHeart(chest + Random.insideUnitSphere * 1.6f, .3f, Random.Range(.9f, 1.5f), Alpha(i % 2 == 0 ? Rosy : Blushed, .9f), Random.Range(.8f, 1.2f), .1f + i * .06f).velocity = Vector3.up * Random.Range(.8f, 1.8f);
+        }
+
+        // Her eyes while the look gathers: a hard star of light at them, and an iris of it closing.
+        public void GazeGlint(Vector3 eye, float progress)
+        {
+            HexStar(eye, .7f + 1.5f * progress, Rosy, .22f);
+            Emit(thinRing, eye, ToEye(eye), Vector3.one * (1.4f + 1.1f * progress), Vector3.one * .3f, Alpha(Blushed, .5f + .4f * progress), .36f).fade = .5f;
+        }
+
+        // The look lands: a thread of light from her eyes to just short of whoever met them (`near`),
+        // hearts strung along it and drawn back to her.
+        public void GazeTake(Vector3 eye, Vector3 near)
+        {
+            Vector3 way = near - eye; float far = way.magnitude;
+            if (far < .1f) return;
+            way /= far;
+            Emit(needle, eye, Quaternion.LookRotation(way), new Vector3(.09f, .09f, far * .2f), new Vector3(.03f, .03f, far), Alpha(Blushed, .9f), .5f).fade = 1.1f;
+            HexStar(eye, 2.6f, Rosy, .3f);
+            int count = Mathf.Clamp(Mathf.RoundToInt(far / 2.2f), 3, 9);
+            for (int i = 0; i < count; i++)
+            {
+                float k = (i + .5f) / count;
+                var h = HexHeart(Vector3.Lerp(eye, near, k) + Random.insideUnitSphere * .25f, .3f, Mathf.Lerp(1.7f, .8f, k), Alpha(i % 2 == 0 ? Rosy : Blushed, .9f), Random.Range(.9f, 1.3f), k * .22f);
+                h.velocity = Vector3.up * Random.Range(.4f, .9f) - way * 1.2f;
+            }
+            Glow(eye, Gore, 3.5f, 12f, .5f);
+        }
+
+        // Nobody met it: the look breaks off pale at her own eyes.
+        public void GazeBreak(Vector3 eye)
+        {
+            HexStar(eye, 1.6f, Wardlight, .2f);
+            Emit(thinRing, eye, ToEye(eye), Vector3.one * .4f, Vector3.one * 3.2f, Alpha(Wardlight, .7f), .4f).fade = 1.2f;
+            Shards(eye, Blushed, Rosy, 9, 5f, .06f, .7f);
         }
     }
 }

@@ -54,6 +54,14 @@ namespace BladeTrail
         public System.Action<string, Vector3, float, float, float> Sound;
         public System.Action<Vector3, float> Shake;
         public System.Func<Vector3> Feet;
+        // Her charms. `Sight` is the way the player is looking. `Lure` draws their feet towards a place at
+        // so great a share of their own walking pace, and has to be said again every frame it lasts. `Enthral` lays a charm
+        // on them: where it walks them to, for how long, and what it costs.
+        public System.Func<Vector3> Sight;
+        public System.Action<Vector3, float> Lure;
+        // Set for a player in a headset: whatever carries them is kept even, never in jerks.
+        public bool Even;
+        public System.Action<Vector3, float, int> Enthral;
         // The star sleeps until whoever walks it carries what wakes it. `Lacking` says what they are still
         // without, or nothing, and `Earning` how far along they are to having it; `Bearing` names what
         // they brought, if they had to bring anything.
@@ -122,7 +130,7 @@ namespace BladeTrail
                 string key = Bearing != null ? Bearing() : null;
                 Tell((key != null ? key + "에 봉인이 깨어납니다" : "바닥에 오망성이 새겨져 있습니다") + "  ·  빛나는 꼭짓점부터 선을 따라 차례로 밟으세요", 4.5f);
                 // What was brought is felt in the hands that carry it.
-                if (key != null) { Hear("SealLit", centre + Vector3.up * 1.2f, .6f, 44, .72f); Jolt(feet, .08f); }
+                if (key != null) { Hear("SealWake", centre + Vector3.up * 1.2f, .8f, 50); Jolt(feet, .08f); }
             }
             int next = Path[Lit];
             for (int k = 0; k < HuntMap.StarPoints; k++)
@@ -169,7 +177,8 @@ namespace BladeTrail
             if (Lit >= 2) strokeLitAt[Lit - 2] = now;
             Vector3 at = HuntMap.StarTip(tip);
             if (fx) fx.SealCatch(at, Brazier(tip, -1), Brazier(tip, 1), Lit);
-            Hear("SealLit", at + Vector3.up, .95f, 40, .84f + .09f * Lit);
+            // Each point has its own sound: the fire bigger and the gong lower as the star closes.
+            Hear("SealLit" + Lit, at + Vector3.up, 1f, 50);
             Jolt(at, .12f);
             if (Lit < HuntMap.StarPoints) { Tell("봉인 " + Lit + "/5", 1.2f); return; }
             scene = StartCoroutine(Summon());
@@ -272,7 +281,7 @@ namespace BladeTrail
             {
                 Raged = true; ground.Volley = 3; sealWant = 2.3f;
                 if (fx) fx.QueenRage(queen.transform.position + Vector3.up * queen.AimHeight, centre.y);
-                Hear("WingBurst", queen.transform.position + Vector3.up * 3, .8f, 70, 1.18f);
+                Hear("QueenRage", queen.transform.position + Vector3.up * 3, 1f, 90);
                 Tell("여왕이 분노합니다  ·  패턴이 거세집니다", 2.4f);
             }
             if (move != null) return;
@@ -320,7 +329,7 @@ namespace BladeTrail
         {
             if (bag.Count == 0)
             {
-                bag.Add(0); bag.Add(3); bag.Add(2); bag.Add(4);
+                bag.Add(0); bag.Add(3); bag.Add(2); bag.Add(4); bag.Add(5); bag.Add(6);
                 if (Raged) { bag.Add(1); bag.Add(1); }
                 for (int i = bag.Count - 1; i > 0; i--) { int j = Random.Range(0, i + 1); int swap = bag[i]; bag[i] = bag[j]; bag[j] = swap; }
                 if (bag.Count > 1 && bag[bag.Count - 1] == lastMove) { int swap = bag[0]; bag[0] = bag[bag.Count - 1]; bag[bag.Count - 1] = swap; }
@@ -338,6 +347,8 @@ namespace BladeTrail
                 case 1: return StarFire();
                 case 2: return Fangs();
                 case 3: return Scythes();
+                case 5: return Allure();
+                case 6: return Gaze();
                 default: return Dive();
             }
         }
@@ -409,7 +420,7 @@ namespace BladeTrail
             }
             Vector3 end = at.position + Vector3.up * 2.4f;
             if (fx) fx.QueenEnd(end, centre.y);
-            Hear("HeartBurst", end, 1f, 80, .8f);
+            Hear("QueenEnd", end, 1f, 100);
             Jolt(end, 1f);
             queen.gameObject.SetActive(false);
             queen = null;

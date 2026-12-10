@@ -11,7 +11,7 @@ namespace BladeTrail
         sealed class Number
         {
             public Transform t; public TextMesh face, shade;
-            public float start, life, size; public Vector3 from, drift; public Color colour; public bool busy;
+            public float start, life, size; public Vector3 from, drift; public Color colour; public bool busy, head;
         }
         sealed class Gauge
         {
@@ -45,7 +45,12 @@ namespace BladeTrail
         }
 
         // amount is what the enemy lost. heavy hits are written larger and in gold.
-        public void Pop(Vector3 where, int amount, bool heavy)
+        public void Pop(Vector3 where, int amount, bool heavy) { Pop(where, amount, heavy, false); }
+
+        // A headshot is written larger still, in red, under its own name, and lands white-hot.
+        static readonly Color HeadRed = new Color(1f, .17f, .12f);
+        const float HeadLift = 3.4f;
+        public void Pop(Vector3 where, int amount, bool heavy, bool head)
         {
             if (amount <= 0 || !eye) return;
             Number n = null;
@@ -58,18 +63,20 @@ namespace BladeTrail
                 n.face = Face(n.t, Vector3.zero, ink);
                 numbers.Add(n);
             }
-            string text = amount.ToString();
+            string text = head ? "<size=50>헤드샷</size>\n" + amount : amount.ToString();
             n.face.text = n.shade.text = text;
-            n.busy = true; n.start = Time.unscaledTime; n.life = heavy ? 1.15f : .9f;
-            n.colour = heavy ? new Color(1f, .82f, .25f) : new Color(1f, 1f, .96f);
+            n.busy = true; n.head = head; n.start = Time.unscaledTime; n.life = head ? 1.35f : heavy ? 1.15f : .9f;
+            n.colour = head ? HeadRed : heavy ? new Color(1f, .82f, .25f) : new Color(1f, 1f, .96f);
             // Hits that come together fan out instead of stacking on one spot.
             float side = ((stagger++ % 5) - 2) * .16f;
             Vector3 right = eye.transform.right;
-            n.from = where + right * side;
-            n.drift = Vector3.up * (heavy ? 1.1f : .85f) + right * side * .8f;
+            n.drift = Vector3.up * (head ? 1.25f : heavy ? 1.1f : .85f) + right * side * .8f;
             float distance = Vector3.Distance(eye.transform.position, where);
             // Kept readable from across the field without filling the view up close.
-            n.size = (heavy ? .016f : .012f) * Mathf.Clamp(distance, 2.2f, 16f);
+            n.size = (head ? .018f : heavy ? .016f : .012f) * Mathf.Clamp(distance, 2.2f, 16f);
+            // Two lines stand about their own middle: lifted by half a line, the figure stays where a
+            // figure alone would be and the name rides above it, clear of the foe's health.
+            n.from = where + right * side + (head ? Vector3.up * (n.size * HeadLift) : Vector3.zero);
             n.t.gameObject.SetActive(true);
             Place(n, 0);
         }
@@ -96,7 +103,7 @@ namespace BladeTrail
             n.t.rotation = eye.transform.rotation;
             n.t.localScale = Vector3.one * (n.size * punch);
             float alpha = p < .65f ? 1 : 1 - (p - .65f) / .35f;
-            var c = n.colour; c.a = alpha; n.face.color = c;
+            var c = n.head ? Color.Lerp(Color.white, n.colour, Mathf.Clamp01(p / .16f)) : n.colour; c.a = alpha; n.face.color = c;
             n.shade.color = new Color(.02f, .02f, .03f, alpha * .9f);
         }
 

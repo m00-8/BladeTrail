@@ -23,7 +23,7 @@ namespace BladeTrail
             if(!bow)return;
             bowRest=bow.GetComponent<CampSword>();
             archery=stage.gameObject.AddComponent<TrailArchery>();
-            archery.Build(bow,field,fx);archery.Targets=foes;archery.Landed+=OnArrow;
+            archery.Build(bow,field,fx);archery.Targets=foes;archery.Landed+=OnArrow;archery.Eye=head;
         }
         // The archer's dash is a short leap that covers ground instead of a blink:
         // towards the stick, or straight back when it is centred.
@@ -57,7 +57,8 @@ namespace BladeTrail
         {
             if(desk)desk.Bloom(Archer && game.Chosen);
             bool on=Archer && game.Chosen && !game.Finished && (game.Area==Zone.Guardian && boss && boss.activeSelf || CourtMusic);
-            fx.Music("Hall",on?.42f:0,on?2.5f:1.6f);
+            // The queen's court has music of its own: voices and bowed strings, nothing struck in a row.
+            fx.Music(CourtMusic?"Court":"Hall",on?(CourtMusic?.5f:.42f):0,on?2.5f:1.6f);
         }
         // Lets the string down without a shot.
         void Slacken()
@@ -69,6 +70,8 @@ namespace BladeTrail
         void Archery()
         {
             if(!bow)return;
+            // The bow is with the smith: there is nothing to draw.
+            if(BowAway){if(wasPulling){Slacken();charge=0;}return;}
             archery.Guardian=game.Area==Zone.Guardian && boss.activeSelf?boss.transform:null;
             bool pull=rig.Held && rig.Bow && rig.Pulling;
             if(!pull)
@@ -98,21 +101,29 @@ namespace BladeTrail
             charge=focused?1:Mathf.Min(.99f,draw);
             archery.Preview(draw>=WarriorRun.MinimumDraw,draw);
         }
+        // An arrow through a foe's head does this many times the harm. Skills are not counted: they are
+        // not aimed at a head.
+        public const float HeadBonus=2f;
+        // Set while a headshot's number is being written, so it is written as one (Struck).
+        bool headBlow;
         void OnArrow(ArrowHit hit)
         {
             if(game.Finished || restarting)return;
             Vector3 where=hit.Point;
-            string text;
+            string text;bool headed=false;
             if(hit.Slime)
             {
                 var victim=hit.Slime;
                 if(!game.InField || !victim.Alive)return;
                 where=victim.transform.position+Vector3.up*.55f;
                 var paired=hit.Focused && victim.Kind==SlimeKind.Fragment ? FindSecondFragment(victim) : null;
-                int power=game.Forged(hit.Power);
+                headed=hit.Head;
+                int power=game.Forged(headed?Mathf.RoundToInt(hit.Power*HeadBonus):hit.Power);
                 Vector3 foot=victim.transform.position;int before=victim.Health,most=victim.Maximum;
                 if(!victim.TakeDamage(power))return;
-                StruckSlime(victim,foot,before,most,power,hit.Focused || hit.Power>=14);
+                headBlow=headed;
+                StruckSlime(victim,foot,before,most,power,headed || hit.Focused || hit.Power>=14);
+                headBlow=false;
                 Bounty(victim);
                 if(paired && paired.Alive)
                 {
@@ -120,16 +131,20 @@ namespace BladeTrail
                     if(paired.TakeDamage(power))StruckSlime(paired,foot,before,most,power,true);
                     Bounty(paired);
                 }
-                text=hit.Focused?"집중 사격  ·  별빛 화살":hit.Power>=14?"만작 명중  ·  강한 화살":"명중";
+                text=headed?(hit.Focused?"헤드샷!  ·  집중 사격  ·  피해 2배":"헤드샷!  ·  피해 2배"):hit.Focused?"집중 사격  ·  별빛 화살":hit.Power>=14?"만작 명중  ·  강한 화살":"명중";
             }
             else if(hit.Guardian)
             {
                 bool open=game.Exposed;
-                int dealt=game.Shoot(game.Forged(hit.Power));
+                // Doubled before its armour has its say, so a helmet struck still tells from a breastplate.
+                headed=hit.Head;
+                int dealt=game.Shoot(game.Forged(headed?Mathf.RoundToInt(hit.Power*HeadBonus):hit.Power));
                 if(dealt<=0)return;
-                StruckGuardian(dealt,open && (hit.Focused || hit.Power>=14));
+                headBlow=headed;
+                StruckGuardian(dealt,open && (headed || hit.Focused || hit.Power>=14));
+                headBlow=false;
                 animationSignal=false;
-                text=!open?"갑옷에 막혔습니다  ·  빈틈을 노리세요":hit.Focused?"집중 사격  ·  별빛 화살":hit.Power>=14?"빈틈 명중  ·  강한 화살":"빈틈 명중";
+                text=!open?(headed?"헤드샷!  ·  투구에 막혔습니다 — 빈틈을 노리세요":"갑옷에 막혔습니다  ·  빈틈을 노리세요"):headed?"헤드샷!  ·  빈틈 명중  ·  피해 2배":hit.Focused?"집중 사격  ·  별빛 화살":hit.Power>=14?"빈틈 명중  ·  강한 화살":"빈틈 명중";
                 if(game.Area==Zone.Won){boss.SetActive(false);fx.Sound("Win");endTime=Now;}
             }
             else
@@ -143,6 +158,15 @@ namespace BladeTrail
             if(skills)skills.ArrowStruck(hit.Shaft,hit.Point,hit.Way,true,hit.Focused);
             else {fx.Spark(where);fx.At("Trace",where);}
             if(hit.Focused){rig.Shake(.32f);if(slowEnd<=0){Time.timeScale=.3f;slowEnd=Now+.06f;}}
+            // A headshot is known at once: its own blow in the ears, a red mark shut on the head, and
+            // both hands feel it (the view only trembles on the desktop).
+            if(headed)
+            {
+                if(skills)skills.HeadStruck(hit.Point,hit.Slime && hit.Slime.HeadAim(out _,out float skull)?skull:.3f);
+                fx.At("Headshot",hit.Point,1f,45);
+                rig.Buzz(true,.6f,.09f);rig.Buzz(false,.6f,.09f);
+                if(!hit.Focused)rig.Shake(.2f);
+            }
             hud.Flash(false);
             Note(text,.72f);
         }

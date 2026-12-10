@@ -2,19 +2,26 @@ using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.InputSystem;
 using UnityEngine.InputSystem.XR;
+using UnityEngine.XR.Interaction.Toolkit.Interactables;
 
 namespace BladeTrail.Lobby.Mage
 {
     // In the game scene, when the chosen class is Mage (MageInGame): gives the player the staff (Resources/LobbyMage/Staff).
     // Headset (the team rig is TrailXR): the staff sits in the right hand the rig tracks ("Right palm", which
     // TrailXR re-parents under its XR origin with a TrackedPoseDriver); the hand model is held in its Grip pose
-    // and a flick casts. Desk (TrailDesktop): the same palm, which TrailDesktop poses in front of the camera
-    // every frame, holds the staff in the Grip pose and G casts.
+    // and a tap of the right trigger casts the bolt along the aim line from the crystal (where the controller
+    // points). Desk (TrailDesktop): the same palm, which TrailDesktop poses in front of the camera
+    // every frame, holds the staff in the Grip pose and the left mouse button casts.
     // Holster: bring the right hand over the shoulder behind the head and press the grip (the controller's side
     // button) to put the staff on the back; with the hand empty, the same move draws it again. Desk: B.
-    // Blink (StaffBlink): hold the right trigger, point the staff (a straight beam, a magic circle), release. Desk: V.
+    // Blink (StaffBlink): hold the right trigger past tapTime (a tap is the bolt), point the staff (a straight
+    // beam, a magic circle), release. Desk: V.
     // Barrier (MageShield): hold the left grip, draw a star in the air, release. Desk: N.
     // Meteor (MeteorCall): raise the staff over the head ~1 s, point at the ground, strike down. Desk: hold M.
+    // Grimoire: the left grip at the right breast draws it (desk: X); the staff goes on the back meanwhile and
+    // comes back when the book goes away (drawing the staff puts the book away). Ice golem (GrimoireSummon): hold
+    // the empty right hand over the open pages until they are full (desk: hold Z, or hold 3); while it stands,
+    // point the staff at a foe and pull the trigger (desk: V) to send it there.
     // Bolts damage the field slimes through their public TakeDamage. No team script or scene is changed.
     public sealed class MageArms : MonoBehaviour
     {
@@ -51,6 +58,23 @@ namespace BladeTrail.Lobby.Mage
         StaffBlink blink;
         MageShield shield;
         Grimoire book;
+        GrimoireSummon summon;
+        bool staffBeforeBook;   // the staff was in hand when the book came out: it comes back when the book goes
+        // Headset: the rig's hands whose Keeps is widened to the rack staff (KeepStaffInRig), and whether it is kept.
+        sealed class KeptHand { public StickyHand hand; public System.Func<IXRSelectInteractable, bool> before; }
+        readonly List<KeptHand> keptHands = new List<KeptHand>();
+        bool keepStaff;
+        [Tooltip("Headset: the bolt's aim line goes where the controller points (its aim pose, like the Quest's own rays), tipped down by this many degrees (negative: up). Tunable live.")]
+        [Range(-45, 45)] public float aimDown = 0f;
+        InputAction pointerRotation;
+        [Tooltip("Headset: a right-trigger press shorter than this (s) casts the bolt when let go; held longer, it is the blink.")]
+        [Range(.1f, .6f)] public float tapTime = .3f;
+        InputAction boltTrigger;
+        float boltPressAt = -1;   // when the right trigger went down, -1 while it is up
+        bool boltLong;            // held past tapTime: the blink's, not a bolt
+        // A right-trigger press that may still be a tap: the blink waits until it is held past tapTime (read from the
+        // trigger itself, so the blink waits from the press's first frame whichever script runs first).
+        bool BoltTap => boltTrigger != null && boltTrigger.IsPressed() && !boltLong;
         AudioSource voice;
         readonly Dictionary<string, AudioClip> bank = new Dictionary<string, AudioClip>();
 
@@ -65,11 +89,21 @@ namespace BladeTrail.Lobby.Mage
         void Update()
         {
             if (!staff) { TryArm(); return; }
+            if (vr) { UpdateKeep(); BoltTrigger(); }
+            // The bolt's aim line shows only while the staff is in hand for the bolt: not on the back, nor while
+            // another spell uses it (the golem's command line runs along the staff already).
+            staff.showAim = vr && !Holstered && !TeamWeapon && !rig.PotionHeld && !ValleyWalk.Finished
+                            && !(blink && blink.Aiming) && !(meteor && meteor.Busy) && !(shield && shield.Drawing)
+                            && !(summon && summon.Commanding);
             if (!vr)
             {
                 var k = Keyboard.current;
                 if (k != null && k.bKey.wasPressedThisFrame) holster.Toggle();
-                if (k != null && k.gKey.wasPressedThisFrame && eye && !Holstered && !(meteor && meteor.Busy) && !(blink && blink.Aiming))
+                // The bolt: the left mouse button (G is the team's left-hand pickup). The team's desk rig only records
+                // that button for the mage's staff (MageModule takes no action on it).
+                var m = Mouse.current;
+                if (m != null && Application.isFocused && m.leftButton.wasPressedThisFrame && eye && !Holstered
+                    && !(meteor && meteor.Busy) && !(blink && blink.Aiming))
                     staff.Fire(eye.transform.forward);
             }
             if (!Holstered) KeepGrip();
@@ -92,6 +126,85 @@ namespace BladeTrail.Lobby.Mage
         // rotation), so with the controllers held up the player sees the backs of the hands. Turned about the
         // fingers by roll, the palms face each other (right palm to -X, left to +X), thumbs up.
         public static Quaternion PalmsIn(bool left, float roll) => Quaternion.Euler(0, 0, left ? roll : -roll);
+
+        // The bolt exploding where it hit, heard from there (louder on a foe).
+        void BoltImpact(Vector3 where, bool struck)
+        {
+            if (bank.TryGetValue("MageBoltHit", out var clip)) AudioSource.PlayClipAtPoint(clip, where, struck ? 1f : .6f);
+        }
+
+        void OnDestroy()
+        {
+            MageBolt.Impact -= BoltImpact;
+            if (pointerRotation != null) { pointerRotation.Disable(); pointerRotation.Dispose(); }
+            if (boltTrigger != null) { boltTrigger.Disable(); boltTrigger.Dispose(); }
+            foreach (var k in keptHands) if (k.hand) k.hand.Keeps = k.before;
+            keptHands.Clear();
+        }
+
+        // Headset: the team's hands keep what they hold only while its grip is squeezed (TrailXR: only the bow stays).
+        // With the staff on the back or the book out the right hand is empty and its grip open, and letting go of it
+        // would hand the whole kit back to the camp rack (MageRackLink: the staff and the book vanish). So meanwhile
+        // the rig's hands keep the rack staff the rig carries for this one. Back in the hand, it is kept until the
+        // hand squeezes it again; from then on letting go puts it back as before.
+        void KeepStaffInRig()
+        {
+            foreach (var hand in FindObjectsByType<StickyHand>(FindObjectsInactive.Include, FindObjectsSortMode.None))
+            {
+                var kept = new KeptHand { hand = hand, before = hand.Keeps };
+                // PutsDown stays the team's own (the bow), so the staff is never put down by grip and trigger.
+                hand.Keeps = item => (kept.before != null && kept.before(item)) || (keepStaff && isActiveAndEnabled && IsRackStaff(item));
+                keptHands.Add(kept);
+            }
+        }
+
+        // Headset: a tap of the right trigger, let go within tapTime, casts the bolt along the aim line. Held longer it
+        // is the blink's (StaffBlink waits on BoltTap until then).
+        void BoltTrigger()
+        {
+            if (boltTrigger == null) return;
+            float now = Time.unscaledTime;
+            if (boltTrigger.WasPressedThisFrame()) { boltPressAt = now; boltLong = false; }
+            if (boltPressAt >= 0 && boltTrigger.IsPressed() && now - boltPressAt > tapTime) boltLong = true;
+            if (boltTrigger.WasReleasedThisFrame())
+            {
+                bool tap = boltPressAt >= 0 && !boltLong;
+                boltPressAt = -1; boltLong = false;
+                if (!tap) return;
+                bool can = !Holstered && !TeamWeapon && !rig.PotionHeld && !ValleyWalk.Finished && staff.detectSwing
+                           && !(blink && blink.Aiming) && !(meteor && meteor.Busy) && !(shield && shield.Drawing);
+                if (can && !staff.Fire(staff.Aim) && rig) rig.Buzz(false, .12f, .03f);   // cooling down: a light tap
+            }
+        }
+
+        // Where the right controller points, in the world: its aim pose is in the tracking space the palm (its grip
+        // pose) is tracked in. Without one, the staff's own axis.
+        Vector3 StaffAim()
+        {
+            if (pointerRotation == null || pointerRotation.activeControl == null || !palm) return staff.transform.up;
+            var q = pointerRotation.ReadValue<Quaternion>();
+            if (q.x == 0 && q.y == 0 && q.z == 0 && q.w == 0) return staff.transform.up;
+            var space = palm.parent ? palm.parent.rotation : Quaternion.identity;
+            return space * q * Quaternion.Euler(aimDown, 0, 0) * Vector3.forward;
+        }
+
+        static bool IsRackStaff(IXRSelectInteractable item)
+        {
+            var equipment = item != null && item.transform ? item.transform.GetComponent<JobEquipment>() : null;
+            return equipment && equipment.job == JobId.Mage;
+        }
+
+        void UpdateKeep()
+        {
+            if (Holstered || (book && book.Held)) { keepStaff = true; return; }
+            if (!keepStaff) return;
+            foreach (var k in keptHands)
+            {
+                if (!k.hand || !k.hand.hasSelection || !k.hand.selectInput.ReadIsPerformed()) continue;
+                foreach (var item in k.hand.interactablesSelected)
+                    if (IsRackStaff(item)) { keepStaff = false; return; }
+            }
+        }
 
         void TryArm()
         {
@@ -117,8 +230,10 @@ namespace BladeTrail.Lobby.Mage
             voice = eye.gameObject.AddComponent<AudioSource>();
             voice.playOnAwake = false; voice.spatialBlend = 0;
             foreach (var c in Resources.LoadAll<AudioClip>("TrailSounds")) bank[c.name] = c;
+            foreach (var c in Resources.LoadAll<AudioClip>("LobbyMage/Sounds")) bank[c.name] = c;   // the mage's own
             staff.sound = (key, where) => { if (bank.TryGetValue(key, out var clip)) voice.PlayOneShot(clip, .6f); };
             staff.buzz = (gain, seconds) => { if (rig) rig.Buzz(false, gain, seconds); };
+            MageBolt.Impact += BoltImpact;
 
             // The team picks the mode once, in TrailWalker.Start: TrailXR tracks the palms, TrailDesktop poses
             // them in front of the camera. Follow its choice and check that the palm really is tracked.
@@ -147,9 +262,25 @@ namespace BladeTrail.Lobby.Mage
             Place();
             KeepGrip();
             holster = gameObject.AddComponent<StaffHolster>();
+            // The hand opens when the staff goes on the back, unless something of the team's closes it (the camp
+            // rack's staff, which the rig carries while this one is in hand, does not).
             holster.Setup(staff, palm, eye.transform, hand ? hand.gameObject : null, vr, false, Place,
-                () => (rig.Held && !rig.LeftHeld) || rig.PotionHeld,
+                () => (TeamWeapon && !rig.LeftHeld) || rig.PotionHeld,
                 key => { if (bank.TryGetValue(key, out var clip)) voice.PlayOneShot(clip, .55f); });
+            if (vr)
+            {
+                KeepStaffInRig();
+                // The aim line and the bolt follow where the controller points, not the staff's tilted axis.
+                pointerRotation = new InputAction("Mage staff aim", InputActionType.Value,
+                    "<XRController>{RightHand}/pointerRotation", expectedControlType: "Quaternion");
+                pointerRotation.Enable();
+                staff.aimSource = StaffAim;
+                // The bolt: a tap of the right trigger (the same OpenXR paths as the blink), not a flick.
+                staff.castOnSwing = false;
+                boltTrigger = new InputAction("Mage bolt", InputActionType.Button, "<XRController>{RightHand}/triggerPressed");
+                boltTrigger.AddBinding("<XRController>{RightHand}/trigger");
+                boltTrigger.Enable();
+            }
             // Meteor: hold the left trigger and point the left hand at the spot, raise the staff and strike down.
             // Desk: M. Not while either hand holds the team sword (its trigger is the sword's then).
             meteor = gameObject.AddComponent<MeteorCall>();
@@ -164,7 +295,9 @@ namespace BladeTrail.Lobby.Mage
             blink = gameObject.AddComponent<StaffBlink>();
             blink.Setup(staff, rig.transform, eye.transform, vr, false,
                 (start, delta) => { var end = ValleyWalk.Move(start, delta); return ValleyWalk.Move(start, end - start); },
-                () => Holstered || (TeamWeapon && !rig.LeftHeld) || rig.PotionHeld || ValleyWalk.Finished || (meteor && meteor.Busy),
+                () => Holstered || (TeamWeapon && !rig.LeftHeld) || rig.PotionHeld || ValleyWalk.Finished || (meteor && meteor.Busy)
+                      || (summon && summon.HoldsTrigger)   // the trigger on a foe orders the golem instead
+                      || BoltTap,                          // a tap is the bolt: the blink starts once it is held
                 key => { if (bank.TryGetValue(key, out var clip)) voice.PlayOneShot(clip, .6f); });
             // Barrier: hold the left grip and draw a star in the air; release to raise it. Desk: N. It works with
             // the staff on the back too (it is the free hand's spell), but not while the left hand holds something
@@ -176,10 +309,40 @@ namespace BladeTrail.Lobby.Mage
                 () => (rig.Held && rig.LeftHeld) || rig.PotionHeld || ValleyWalk.Finished || (shield && shield.Drawing),
                 key => { if (bank.TryGetValue(key, out var clip)) voice.PlayOneShot(clip, .6f); },
                 (gain, seconds) => { if (rig) rig.Buzz(true, gain, seconds); });
+            // The book and the staff are never held together: the book coming out puts the staff on the back, the
+            // book going away gives it back, and drawing the staff puts the book away.
+            book.Taking += () =>
+            {
+                staffBeforeBook = !Holstered;
+                if (!Holstered) holster.SetHolstered(true);
+            };
+            book.Stowed += () =>
+            {
+                if (staffBeforeBook && Holstered) holster.SetHolstered(false);
+                staffBeforeBook = false;
+            };
+            holster.Changed += holstered =>
+            {
+                if (holstered || !book || !book.Held) return;
+                staffBeforeBook = false;
+                book.Stow();
+            };
+            // Ice golem: with the book open, hold the empty right hand over its pages until they are full (desk:
+            // hold Z, or 3); while it stands, point the staff at a foe and pull the trigger (desk: V).
+            summon = gameObject.AddComponent<GrimoireSummon>();
+            summon.Setup(book, staff, rig.transform, eye.transform, vr,
+                () => ValleyWalk.Finished,
+                key => { if (bank.TryGetValue(key, out var clip)) voice.PlayOneShot(clip, 1f); },   // the golem is loud
+                (gain, seconds) => { if (rig) rig.Buzz(true, gain, seconds); },
+                (gain, seconds) => { if (rig) rig.Buzz(false, gain, seconds); },
+                palm,
+                () => Holstered && !(TeamWeapon && !rig.LeftHeld) && !rig.PotionHeld && !rig.ManaHeld,
+                () => !Holstered && !TeamWeapon && !rig.PotionHeld && !ValleyWalk.Finished
+                      && !(blink && blink.Aiming) && !(meteor && meteor.Striking));   // a fixed meteor spot does not hide it
             shield = gameObject.AddComponent<MageShield>();
             shield.Setup(rig.transform, eye.transform, LeftPalm(), vr,
                 () => (rig.Held && rig.LeftHeld) || rig.PotionHeld || ValleyWalk.Finished || (meteor && meteor.Busy)
-                      || (book && (book.Held || book.HandAtChest)),
+                      || (book && (book.Held || book.ClaimsGrip)),
                 key => { if (bank.TryGetValue(key, out var clip)) voice.PlayOneShot(clip, .7f); },
                 (gain, seconds) => { if (rig) rig.Buzz(true, gain, seconds); },
                 (gain, seconds) => { if (rig) rig.Buzz(false, gain, seconds); }, staff);

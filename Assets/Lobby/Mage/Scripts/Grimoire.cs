@@ -6,13 +6,16 @@ using UnityEngine.Rendering;
 namespace BladeTrail.Lobby.Mage
 {
     // The mage's grimoire, carried in the right breast of the robe and drawn across the body with the left hand.
-    // Headset: bring the left hand to the right side of the chest (a light buzz says it is at the book) and hold
-    // the grip: the book comes out and opens on the open hand, its spine in the palm. Let go
-    // of the grip and it closes and goes back into the robe.
+    // Headset: bring the left hand to the right side of the chest (a light buzz says it is at the book) and press
+    // the grip: the book comes out and opens on the open hand, and stays there when the grip is let go. Press the
+    // grip again (anywhere) and it closes and goes back into the robe.
     // Desk: X. The left hand reaches across to the chest, takes the book by its spine, pulls it out and holds it
     // open in front of the view; X again puts it back the same way.
-    // An open book lies on the open hand, the back of its spine in the palm and the fingers along it.
-    // The spells of its pages are not written yet: for now it is drawn, opened, read and put away.
+    // An open book lies on the open hand, the back of its spine along the fingers, which carry its lower half;
+    // the palm shows below it. In the headset it rides on the tracked hand.
+    // The book and the staff are never held together: taking the book out puts the staff on the back, and the
+    // staff comes back to the hand when the book goes away (MageArms, through Taking and Stowed).
+    // Its spell, the ice golem, is called by holding the empty right hand over the open pages (GrimoireSummon).
     public sealed class Grimoire : MonoBehaviour
     {
         [Tooltip("Where the book rests in the robe, in the head's yaw frame from the eyes (m): right, down, forward.")]
@@ -21,10 +24,12 @@ namespace BladeTrail.Lobby.Mage
         public float reach = .15f;
         [Tooltip("Desk: where the open book's spine (its middle) is held, from the eyes in the view's frame (m): the whole book stays on screen.")]
         public Vector3 deskHold = new Vector3(0, -.1f, .42f);
-        [Tooltip("On the hand: the spine sits this far back from the knuckles and out from the palm (m).")]
-        public float palmBack = .045f, palmSkin = .02f;
-        [Tooltip("On the hand (read from the finger bones): the fingertips end this far inside the book's top edge, and the back of the book clears the fingers by this much (m).")]
+        [Tooltip("On the hand without finger bones: the back of the book sits this far out from the palm (m).")]
+        public float palmSkin = .02f;
+        [Tooltip("On the hand (read from the finger bones): the fingertips end at least this far inside the book's top edge, and the back of the book clears the fingers by this much (m).")]
         public float tipMargin = .025f, fingerClearance = .012f;
+        [Tooltip("On the hand: where the book's bottom edge sits, from the knuckles toward the fingertips (m). The fingers carry its lower half and the palm stays in sight below it, so the book is seen held; lower values cover more of the palm.")]
+        public float edgeOnHand = -.015f;
         [Tooltip("Desk: the open book leans back on the hand by this many degrees from facing the eyes.")]
         public float deskLean = 25f;
         [Tooltip("Desk: seconds for the hand to reach the chest, to pull the book out, and to come back.")]
@@ -36,6 +41,8 @@ namespace BladeTrail.Lobby.Mage
         public Color leather = new Color(.24f, .1f, .3f);
         public Color parchment = new Color(.93f, .87f, .72f);
         public Color arcane = new Color32(150, 120, 255, 255);
+        [Tooltip("The runes' colour once the book is full of mana (Glow 1).")]
+        public Color charged = new Color32(130, 205, 255, 255);
         public bool log = true;
 
         enum Phase { Robe, Reaching, Pulling, Held, Returning, Releasing }
@@ -44,6 +51,7 @@ namespace BladeTrail.Lobby.Mage
         GameObject handModel;
         FistGrip fist;
         bool headset, inZone;
+        bool gripClaimed;   // this squeeze took the book out or put it away: not the barrier's until let go
         Func<bool> blocked;
         Action<string> sound;
         Action<float, float> buzz;
@@ -62,11 +70,24 @@ namespace BladeTrail.Lobby.Mage
         bool[] isThumb;
         float bookTop, handLift, handAlong;         // the book's top edge above its spine's middle; where it sits on the hand
         bool measured;
+        float runePhase;
 
         public bool Held => phase != Phase.Robe;
-        // The left hand at the book: its grip takes the book, not the barrier.
-        public bool HandAtChest => inZone;
+        // The left grip is the book's, not the barrier's: the hand is at the book, or the squeeze that took it out
+        // or put it away is still held.
+        public bool ClaimsGrip => inZone || gripClaimed;
         public float Open => open;
+        // Open in the hand: the pages can be touched (GrimoireSummon).
+        public bool Ready => phase == Phase.Held && open > .9f && root;
+        // The middle of the open pages (over the spine) and the way they face.
+        public Vector3 PageCenter => root ? root.position + root.forward * (Pages + .01f) : Vector3.zero;
+        public Vector3 PageNormal => root ? root.forward : Vector3.forward;
+        // Along the spine, away from the reader's side of the hand.
+        public Vector3 PageUp => root ? root.up : Vector3.up;
+        // Mana poured into the open pages (GrimoireSummon, 0-1): the runes burn brighter, faster and colder.
+        public float Glow { get; set; }
+        // The book is about to come out of the robe; it has left the hand for the robe.
+        public event Action Taking, Stowed;
 
         public void Setup(Transform body, Transform eye, Transform leftPalm, bool headset, Func<bool> blocked,
             Action<string> sound, Action<float, float> buzzLeft)
@@ -94,6 +115,15 @@ namespace BladeTrail.Lobby.Mage
             PlaceInRobe();
         }
 
+        // The mage's kit put away (the staff back on the camp rack): the book goes with it, not left in the air.
+        void OnDisable()
+        {
+            // Only hidden here (no change of parent while objects are being switched off); back at the chest when
+            // the kit comes back.
+            if (root) root.gameObject.SetActive(false);
+            phase = Phase.Robe; phaseTime = 0; open = 0; inZone = false; gripClaimed = false; Glow = 0;
+        }
+
         void OnDestroy()
         {
             if (grip != null) { grip.Disable(); grip.Dispose(); }
@@ -112,8 +142,11 @@ namespace BladeTrail.Lobby.Mage
                 if (zone && !inZone) buzz?.Invoke(.25f, .04f);   // a light tap: the hand is at the book
                 inZone = zone;
                 bool squeezed = grip.IsPressed() || gripValue.ReadValue<float>() > .3f;
-                if (phase == Phase.Robe && zone && grip.WasPressedThisFrame()) Take();
-                else if (phase == Phase.Held && (!squeezed || !can)) PutAway();
+                if (!squeezed) gripClaimed = false;
+                // A press takes it and a press puts it back: letting go of the grip leaves it in the hand.
+                if (phase == Phase.Robe && zone && grip.WasPressedThisFrame()) { gripClaimed = true; Take(); }
+                else if (phase == Phase.Held && grip.WasPressedThisFrame()) { gripClaimed = true; PutAway(); }
+                else if (phase == Phase.Held && !can) PutAway();
             }
             else
             {
@@ -140,8 +173,10 @@ namespace BladeTrail.Lobby.Mage
 
             switch (phase)
             {
-                case Phase.Robe:
+                case Phase.Robe:   // at the chest, where the hand takes it
+                    Carry(false);
                     PlaceInRobe();
+                    if (!root.gameObject.activeSelf) root.gameObject.SetActive(true);
                     break;
                 case Phase.Reaching:   // desk: the empty hand goes to the chest
                 {
@@ -164,6 +199,7 @@ namespace BladeTrail.Lobby.Mage
                 case Phase.Held:
                     if (!headset) MoveHand(HandForBook(), ReadingHand);
                     InHand();
+                    Carry(true);
                     break;
                 case Phase.Returning:  // desk: the hand brings the closing book back to the chest
                 {
@@ -176,6 +212,7 @@ namespace BladeTrail.Lobby.Mage
                 }
                 case Phase.Releasing:  // the book back into the robe; at the desk the hand goes back to its rest
                 {
+                    Carry(false);
                     float fly = headset ? stowTime : .12f;
                     float t = Ease(phaseTime / fly);
                     RobePose(out var p, out var r);
@@ -190,15 +227,25 @@ namespace BladeTrail.Lobby.Mage
                     break;
                 }
             }
-            // The runes on the pages breathe while it is open.
-            float glow = open * (.75f + .25f * Mathf.Sin(Time.unscaledTime * 3f));
-            glowMat.SetColor("_TintColor", new Color(arcane.r, arcane.g, arcane.b, .6f * glow));
+            // The runes on the pages breathe while it is open, faster, brighter and colder as mana fills it.
+            float mana = Mathf.Clamp01(Glow);
+            runePhase += dt * (3f + 9f * mana);
+            float glow = open * (.75f + .25f * Mathf.Sin(runePhase));
+            var tint = Color.Lerp(arcane, charged, mana);
+            glowMat.SetColor("_TintColor", new Color(tint.r, tint.g, tint.b, Mathf.Clamp01(.6f * glow + .4f * mana * open)));
         }
 
         // ---------- taking and putting away ----------
 
+        // The desk's 3 (GrimoireSummon): the book comes out by itself and goes back after the call. Stow also
+        // puts it away when the staff is drawn (MageArms).
+        public bool InRobe => phase == Phase.Robe;
+        public void Bring() { if (phase == Phase.Robe && root && (blocked == null || !blocked())) Take(); }
+        public void Stow() { if (phase == Phase.Held || phase == Phase.Pulling) PutAway(); }
+
         void Take()
         {
+            Taking?.Invoke();
             inZone = false;
             if (headset || !palm) { Grab(); return; }
             HandStart();
@@ -243,6 +290,7 @@ namespace BladeTrail.Lobby.Mage
             Log("put back in the robe");
             HandStart();
             SetPhase(Phase.Releasing);
+            Stowed?.Invoke();
         }
 
         void SetPhase(Phase p) { phase = p; phaseTime = 0; }
@@ -258,6 +306,14 @@ namespace BladeTrail.Lobby.Mage
         }
 
         static float Ease(float t) => Mathf.SmoothStep(0, 1, Mathf.Clamp01(t));
+
+        // Headset: while it is in the hand the book rides on the tracked palm, so it moves with the hand when the
+        // rig updates the controller pose again just before rendering (a free object would trail it by a frame).
+        void Carry(bool onHand)
+        {
+            var parent = onHand && headset ? palm : null;
+            if (root.parent != parent) root.SetParent(parent, true);
+        }
 
         // Desk only: the team rig poses the hand every frame; this frame's pose is replaced after it.
         void MoveHand(Vector3 position, Quaternion rotation)
@@ -387,13 +443,14 @@ namespace BladeTrail.Lobby.Mage
         }
 
         // Where the book sits on the hand, read from the finger joints as the hand model is posed now. Off the palm
-        // past the highest joint (the Open pose bends the fingers a little toward the book, a fist a lot), and up
-        // the fingers so their tips end tipMargin inside the top edge instead of past it, but never further back
-        // than palmBack (a fist). Without finger bones: palmSkin and palmBack. Eased, so the book does not jump
-        // while the hand's pose blends.
+        // past the highest joint (the Open pose bends the fingers a little toward the book, a fist a lot). Along
+        // the fingers its bottom edge sits at edgeOnHand, so the palm shows below it, and never so low that the
+        // fingertips pass its top edge (tipMargin). Without finger bones: palmSkin off the palm. Eased, so the book
+        // does not jump while the hand's pose blends.
         void MeasureHand(float dt)
         {
-            float lift = palmSkin, along = -palmBack;
+            // The bottom edge at edgeOnHand from the knuckles: the spine's middle bookTop further up the fingers.
+            float lift = palmSkin, along = bookTop + edgeOnHand;
             if (fingerMid != null && palm)
             {
                 HandFrame(out var knuckles, out var normal, out var fingers);
@@ -407,7 +464,8 @@ namespace BladeTrail.Lobby.Mage
                     if (!isThumb[i]) reachTip = Mathf.Max(reachTip, Vector3.Dot(tip - knuckles, fingers));
                 }
                 lift = Mathf.Max(palmSkin, high + fingerClearance);
-                along = Mathf.Clamp(reachTip + tipMargin - bookTop, -palmBack, .03f);
+                // Never so low that the fingertips pass the top edge.
+                along = Mathf.Max(along, reachTip + tipMargin - bookTop);
             }
             float k = measured ? 1 - Mathf.Exp(-12f * dt) : 1;
             handLift = Mathf.Lerp(handLift, lift, k);

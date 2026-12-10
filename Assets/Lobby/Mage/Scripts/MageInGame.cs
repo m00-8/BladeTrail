@@ -3,9 +3,9 @@ using UnityEngine.SceneManagement;
 
 namespace BladeTrail.Lobby
 {
-    // When the chosen class (ChosenClass) is Mage, gives the player the staff in the game scene (MageArms:
-    // mana bolt, meteor, holster). Nothing in the team's scripts or scenes changes; this only adds one object
-    // after the scene loads. Without the lobby, pick the class in the editor: Tools > Blade Trail > Mage > Play as Mage.
+    // Adds the mage to the game scene after it loads (MageRackLink): taking the staff from the camp rack arms
+    // the mage (MageArms: mana bolt, meteor, blink, barrier). With no staff on the rack, the editor's choice
+    // (Tools > Blade Trail > Mage > Play as Mage, ChosenClass) gives the staff from the start as before.
     public static class MageInGame
     {
         public const string GameScene = "MountainPass";
@@ -20,10 +20,10 @@ namespace BladeTrail.Lobby
 
         static void OnLoaded(Scene scene, LoadSceneMode mode)
         {
-            if (scene.name != GameScene || ChosenClass.Current != PlayerClass.Mage) return;
-            var arms = new GameObject("Mage • staff");
-            SceneManager.MoveGameObjectToScene(arms, scene);
-            arms.AddComponent<Mage.MageArms>();
+            if (scene.name != GameScene) return;
+            var link = new GameObject("Mage • rack link");
+            SceneManager.MoveGameObjectToScene(link, scene);
+            link.AddComponent<Mage.MageRackLink>();
         }
     }
 }

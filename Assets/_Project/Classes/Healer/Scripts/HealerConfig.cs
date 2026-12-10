@@ -97,10 +97,20 @@ namespace BladeTrail.Healer
         [Tooltip("Thumb·Pinky로 쥘 때 창 축이 지나는 자리(오른손 기준 손 좌표, m). 전사 손 모델을 쥐었을 때 주먹 구멍 가운데쯤 (마디 줄에서 손바닥 쪽 2.5cm). Front는 안 씀")]
         public Vector3 spearGripOffset = new Vector3(0f, -0.025f, 0f);
 
+        // 손 모델이 잡는 자리(컨트롤러)에서 돌아가 있는 만큼 (오른손이면 true). 본게임에서 팀 장갑이 컨트롤러 조준 방향으로 돌아가 있어서 HealerInGame이 채운다.
+        // 비어 있으면 안 돌린다 (Test_Healer: 손 모델과 잡는 자리가 같은 방향). 아래 창·펜던트 쥐는 자세는 손 모델 좌표라 이만큼 돌려서 쓴다
+        public static System.Func<bool, Quaternion> HandModelTurn;
+        static Quaternion ModelTurn(bool isRight) => HandModelTurn != null ? HandModelTurn(isRight) : Quaternion.identity;
+
         // 창이 손(잡는 자리) 기준으로 놓이는 자세. Front면 예전 그대로(회전·위치 없음)
         public Quaternion SpearGripRotation(bool isRight)
         {
             if (spearGrip == SpearGrip.Front) return Quaternion.identity;
+            return ModelTurn(isRight) * SpearGripInModel(isRight);
+        }
+
+        Quaternion SpearGripInModel(bool isRight)
+        {
             Vector3 thumb = handThumbAxis.sqrMagnitude > 1e-6f ? handThumbAxis.normalized : Vector3.left;
             if (!isRight) thumb.x = -thumb.x;
             Vector3 tip = spearGrip == SpearGrip.Thumb ? thumb : -thumb;
@@ -113,7 +123,7 @@ namespace BladeTrail.Healer
             if (spearGrip == SpearGrip.Front) return Vector3.zero;
             var o = spearGripOffset;
             if (!isRight) o.x = -o.x;
-            return o;
+            return ModelTurn(isRight) * o;
         }
 
         [Header("성호 (주손 빛으로 이마→가슴→왼어깨→오른어깨)")]
@@ -190,6 +200,9 @@ namespace BladeTrail.Healer
             position = spearGripOffset + up * pendantGripLift;
             if (!isRight) { position.x = -position.x; up.x = -up.x; face.x = -face.x; }
             rotation = Quaternion.LookRotation(face, up);
+            var turn = ModelTurn(isRight);
+            position = turn * position;
+            rotation = turn * rotation;
         }
 
         [Header("게이지 (궁이 정해지면 사용, 지금은 보석 발광만)")]

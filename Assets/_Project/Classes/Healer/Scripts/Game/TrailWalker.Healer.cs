@@ -18,6 +18,12 @@ namespace BladeTrail
         // 캠프에서 빈손일 때만 진열대 펜던트를 집을 수 있다
         internal bool HealerCanPick => vr && rig && !rig.Held && !game.Finished && RigDriver.InCamp(Feet);
         internal Transform HealerHead => head;
+        // 팀 장갑(손 모델). 창·펜던트 쥐는 자세를 보이는 손에 맞추는 데 쓴다
+        internal Transform HealerGlove(bool right)
+        {
+            var glove=right?handR:handL;
+            return glove && glove.activeInHierarchy?glove.transform:null;
+        }
         internal void HealerPrompt() { Note("그립을 쥐면 힐러가 됩니다",.4f); }
 
         // 진열대에서 장비들 옆 빈자리 (펜던트를 놓을 곳). 진열대를 못 찾으면 false

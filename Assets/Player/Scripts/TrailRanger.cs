@@ -113,6 +113,9 @@ namespace BladeTrail
 
         // A rig that hangs the flasks on this body hands over the transforms they rest on: each stands
         // in its cup on the belt, now and again once the body has been posed.
+        // Where the cup at a hip is, in the world: -1 the left, 1 the right.
+        public Vector3 CupAt(int side) { Place(); return transform.TransformPoint(Flask(side)); }
+
         public void Hold(bool left, Transform slot)
         {
             slots[left ? 0 : 1] = slot;

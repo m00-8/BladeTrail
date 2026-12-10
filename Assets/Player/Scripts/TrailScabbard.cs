@@ -13,7 +13,7 @@ namespace BladeTrail
 
         // From the eyes of the body's frame to the mouth of the scabbard, and the way the blade points.
         // Behind the left hip: the flask rides on the belt at the side, and a hand reaching for one must not find the other.
-        static readonly Vector3 Hip = new Vector3(-.24f, -.64f, -.05f), Down = new Vector3(-.06f, -.86f, -.5f);
+        static readonly Vector3 Hip = new Vector3(-.24f, -.64f, -.05f), Down = new Vector3(-.05f, -.92f, -.38f);
         const float Long = .98f;
 
         TrailRanger ranger; Transform head; int placed = -1;
@@ -29,6 +29,17 @@ namespace BladeTrail
             brass.SetFloat("_Metallic", .85f); brass.SetFloat("_Glossiness", .6f);
             Part(go.transform, "Body", new Vector3(0, Long * .5f, 0), new Vector3(.085f, Long, .034f), leather);
             Part(go.transform, "Throat", new Vector3(0, .03f, 0), new Vector3(.1f, .06f, .046f), brass);
+            // A wide locket where it hangs from the belt: it takes the place of the flask cup on that hip.
+            var locket = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
+            locket.name = "Locket"; Destroy(locket.GetComponent<Collider>());
+            locket.transform.SetParent(go.transform, false);
+            locket.transform.localPosition = new Vector3(0, .075f, 0); locket.transform.localScale = new Vector3(.165f, .085f, .165f);
+            locket.GetComponent<MeshRenderer>().sharedMaterial = leather;
+            var rim = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
+            rim.name = "Locket rim"; Destroy(rim.GetComponent<Collider>());
+            rim.transform.SetParent(go.transform, false);
+            rim.transform.localPosition = new Vector3(0, -.008f, 0); rim.transform.localScale = new Vector3(.175f, .012f, .175f);
+            rim.GetComponent<MeshRenderer>().sharedMaterial = brass;
             Part(go.transform, "Band", new Vector3(0, Long * .42f, 0), new Vector3(.092f, .03f, .04f), brass);
             Part(go.transform, "Chape", new Vector3(0, Long - .04f, 0), new Vector3(.092f, .1f, .04f), brass);
             Instance = made;
@@ -59,7 +70,9 @@ namespace BladeTrail
                 at = head.position; facing = flat.sqrMagnitude > .01f ? Quaternion.LookRotation(flat) : Quaternion.identity;
             }
             else return;
-            transform.SetPositionAndRotation(at + facing * (Hip * size), facing * Quaternion.LookRotation(Vector3.right, Down.normalized));
+            // On the body it hangs where the left flask cup is, at the front of the hip, its mouth just above the cup's rim.
+            Vector3 mouth = ranger ? ranger.CupAt(-1) + Vector3.up * (.03f * size) : at + facing * (Hip * size);
+            transform.SetPositionAndRotation(mouth, facing * Quaternion.LookRotation(Vector3.right, Down.normalized));
             transform.localScale = Vector3.one * size;
         }
 

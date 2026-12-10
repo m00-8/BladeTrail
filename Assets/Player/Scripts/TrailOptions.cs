@@ -400,13 +400,70 @@ namespace BladeTrail
             if (!applied) Apply();
             // T on the keyboard changes the turn too; keep in step with it.
             if (xr && applied && xr.SmoothTurning != smooth) { smooth = xr.SmoothTurning; Save(); Apply(); }
+            Wrist();
             if (open.WasPressedThisFrame()) Show(!(panel && panel.gameObject.activeSelf));
             if (panel && panel.gameObject.activeSelf) { PlaceFingers(); Touch(); }
             Vignette(Mathf.Max(Time.unscaledDeltaTime, 1e-4f));
         }
 
+        // ---------------------------------------------------------------- the wrist
+
+        // A second way in, for when the menu button does not reach the game: the empty left hand held up
+        // in front of the face shows a small orb over it, and the right hand held on the orb opens the options.
+        Transform wristL, wristR, orb; float orbSeen, orbHeld, orbAt = -9;
+
+        void Wrist()
+        {
+            if (!xr) return;
+            if (!eye) eye = Camera.main;
+            if (!eye) return;
+            if (!wristL || !wristR)
+            {
+                foreach (var hand in FindObjectsByType<XRDirectInteractor>(FindObjectsSortMode.None))
+                {
+                    if (hand.handedness == InteractorHandedness.Left) wristL = hand.transform;
+                    else if (hand.handedness == InteractorHandedness.Right) wristR = hand.transform;
+                }
+                if (!wristL || !wristR) return;
+            }
+            float dt = Time.unscaledDeltaTime;
+            Vector3 local = eye.transform.InverseTransformPoint(wristL.position);
+            bool busy = rig.WeaponInHand(true) || rig.Bow || rig.Pulling || rig.ArrowHand >= 0 || (rig.ShieldOut && rig.ShieldLeft) || rig.PotionHeld || rig.ManaHeld;
+            bool raised = !busy && wristL.gameObject.activeInHierarchy && local.z > .12f && local.z < .6f && Mathf.Abs(local.x) < .32f && local.y > -.38f && local.y < .12f;
+            orbSeen = raised ? orbSeen + dt : 0;
+            bool show = orbSeen > .35f;
+            if (show && !orb)
+            {
+                var ball = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+                ball.name = "Options • wrist orb"; Destroy(ball.GetComponent<Collider>());
+                ball.transform.localScale = Vector3.one * .055f;
+                var look = new Material(Shader.Find("Sprites/Default")) { color = new Color(.2f, .95f, .85f, .9f) };
+                ball.GetComponent<MeshRenderer>().sharedMaterial = look;
+                orb = ball.transform;
+                var label = new GameObject("Label").AddComponent<TextMesh>();
+                label.transform.SetParent(orb, false); label.transform.localPosition = new Vector3(0, 1.1f, 0);
+                label.text = "설정"; label.anchor = TextAnchor.LowerCenter; label.fontSize = 60; label.characterSize = .12f; label.color = Color.white;
+                if (font) { label.font = font; label.GetComponent<MeshRenderer>().sharedMaterial = font.material; }
+            }
+            if (!orb) return;
+            if (orb.gameObject.activeSelf != show) orb.gameObject.SetActive(show);
+            if (!show) { orbHeld = 0; return; }
+            orb.position = wristL.position + Vector3.up * .12f;
+            orb.rotation = Quaternion.LookRotation(orb.position - eye.transform.position);
+            bool on = Vector3.Distance(wristR.position, orb.position) < .1f;
+            orb.localScale = Vector3.one * (on ? .075f : .055f);
+            orbHeld = on ? orbHeld + dt : 0;
+            if (orbHeld > .25f && Time.unscaledTime - orbAt > 1.2f)
+            {
+                orbAt = Time.unscaledTime; orbHeld = 0;
+                rig.Buzz(false, .6f, .07f); rig.Buzz(true, .3f, .05f);
+                Show(!(panel && panel.gameObject.activeSelf));
+            }
+        }
+
         void OnDestroy()
         {
+            if (orb) Destroy(orb.gameObject);
             open?.Dispose();
             if (panel) Destroy(panel.gameObject);
             if (card) Destroy(card.gameObject);

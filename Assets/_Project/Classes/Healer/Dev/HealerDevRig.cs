@@ -226,6 +226,7 @@ namespace BladeTrail.Healer.Dev
 
         void OnDisable()
         {
+            if (TeamGlove == 2) HealerConfig.HandModelTurn = null;
             Application.logMessageReceived -= OnLog;
             HandLight.SlashReleased -= OnSlash;
             foreach (var ix in new[] { rightInteractor, leftInteractor })
@@ -246,6 +247,8 @@ namespace BladeTrail.Healer.Dev
                 gameObject.AddComponent<HealerBodyCapture>().rig = this;    // 12/9 팀 몸통 + 가슴 펜던트 촬영
             else if (Array.IndexOf(Environment.GetCommandLineArgs(), "-healerWrapVideo") >= 0)
                 gameObject.AddComponent<HealerWrapVideoCapture>().rig = this;   // 12/9 궁 감싸기 원 올리기 비교 영상
+            else if (Array.IndexOf(Environment.GetCommandLineArgs(), "-healerGripLook") >= 0)
+                gameObject.AddComponent<HealerGripLookCapture>().rig = this;    // 12/10 본게임 장갑에서 창·펜던트 쥐는 방향 촬영
             else if (Array.IndexOf(Environment.GetCommandLineArgs(), "-healerUltLook") >= 0)
                 gameObject.AddComponent<HealerUltLookCapture>().rig = this;     // 12/9 궁 "천상의 문" 모양 촬영 (계획 M2)
             else if (Array.IndexOf(Environment.GetCommandLineArgs(), "-healerUltDemo") >= 0)
@@ -319,6 +322,11 @@ namespace BladeTrail.Healer.Dev
 
             if (kb.rKey.wasPressedThisFrame) ResetAll();
             if (kb.tKey.wasPressedThisFrame) EnemyAttack(true);
+            if (kb.kKey.wasPressedThisFrame)
+            {
+                SetTeamGlove((TeamGlove + 1) % 3);
+                Note(TeamGlove == 0 ? "장갑: 테스트 씬 그대로" : TeamGlove == 1 ? "장갑: 본게임 회전, 쥐는 자세는 안 따라감 (고치기 전)" : "장갑: 본게임 회전 + 쥐는 자세가 장갑을 따라감 (지금 본게임)");
+            }
             if (kb.yKey.wasPressedThisFrame) EnemyAttack(false);
             if (kb.digit0Key.wasPressedThisFrame && !Busy) ToggleMeadow();
             if (kb.gKey.wasPressedThisFrame) NextOrbLook();
@@ -361,8 +369,37 @@ namespace BladeTrail.Healer.Dev
         {
             if (R == null) return;
             var yaw = BodyYaw;
-            R.ix.transform.SetPositionAndRotation(ToWorld(R.pos), yaw * R.rot);
-            L.ix.transform.SetPositionAndRotation(ToWorld(L.pos), yaw * L.rot);
+            R.ix.transform.SetPositionAndRotation(ToWorld(R.pos), yaw * R.rot * GloveUndo(false));
+            L.ix.transform.SetPositionAndRotation(ToWorld(L.pos), yaw * L.rot * GloveUndo(true));
+        }
+
+        // 12/10 본게임 장갑 흉내 (K로 바꾼다). 본게임에서는 팀 리그가 장갑을 컨트롤러(잡는 자리)에서 굴려 두고(XRHandCalibration.Glove),
+        // 잡는 자리도 조금 돌린다(Equipment). 여기서는 보이는 장갑은 그대로 두고 그 밑의 잡는 자리를 반대로 돌려서 같은 관계를 만든다.
+        //   0 = 끔 (손 모델과 잡는 자리가 같은 방향, 예전 그대로)
+        //   1 = 팀 장갑 회전만 (쥐는 자세가 장갑을 안 따라감 = 고치기 전 본게임)
+        //   2 = 팀 장갑 회전 + 쥐는 자세가 장갑을 따라감 (HealerConfig.HandModelTurn = 지금 본게임)
+        public int TeamGlove { get; private set; }
+        readonly XRHandCalibration teamHands = new XRHandCalibration();
+        Quaternion GloveUndo(bool left) => TeamGlove > 0 ? Quaternion.Inverse(teamHands.Glove(left)) : Quaternion.identity;
+
+        public void SetTeamGlove(int mode)
+        {
+            TeamGlove = Mathf.Clamp(mode, 0, 2);
+            foreach (var (h, left) in new[] { (R, false), (L, true) })
+            {
+                if (h == null) continue;
+                var q = TeamGlove > 0 ? teamHands.Glove(left) : Quaternion.identity;
+                if (h.model) h.model.transform.SetLocalPositionAndRotation(q * handModelOffset, q);
+                if (h.ix.attachTransform) h.ix.attachTransform.localRotation = TeamGlove > 0 ? teamHands.Equipment(left) : Quaternion.identity;
+            }
+            if (TeamGlove == 2)
+                HealerConfig.HandModelTurn = right =>
+                {
+                    var h = right ? R : L;
+                    return h != null && h.model && h.ix.attachTransform ? Quaternion.Inverse(h.ix.attachTransform.rotation) * h.model.transform.rotation : Quaternion.identity;
+                };
+            else HealerConfig.HandModelTurn = null;
+            ApplyHands();
         }
 
         // ManualValue는 다음 프레임에 반영된다. 바뀔 때만 넣어야 한다 (매 프레임 넣으면 계속 밀려서 안 들어간다)
@@ -1148,6 +1185,7 @@ namespace BladeTrail.Healer.Dev
             style ??= new GUIStyle(GUI.skin.label) { fontSize = 13, richText = true };
             GUILayout.BeginArea(new Rect(10, 10, 430, Screen.height - 20), GUI.skin.box);
             GUILayout.Label("<b>힐러 키보드 테스트</b>  (R: 처음 상태로)", style);
+            GUILayout.Label("K: 본게임 장갑 흉내 → " + (TeamGlove == 0 ? "끔" : TeamGlove == 1 ? "장갑만 (고치기 전)" : "장갑 + 쥐는 자세 (지금 본게임)"), style);
             GUILayout.Label(
                 "보기 우클릭+마우스  걷기 WASD\n" +
                 "오른손 그립 좌클릭(누르는 동안) / F(켜고 끄기)  트리거 E\n" +

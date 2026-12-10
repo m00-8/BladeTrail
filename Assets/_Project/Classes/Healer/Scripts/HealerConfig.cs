@@ -211,6 +211,8 @@ namespace BladeTrail.Healer
         public float gaugeOnParry = 15f;
         public float gaugeOnKill = 10f;
         public float gaugeMax = 100f;
+        [Tooltip("궁 게이지가 차는 배수 (명중·막기·패링에 곱한다). 12/10 기획 \"궁게이지 더 잘차게 한 2배\": 검기 10번이면 가득")]
+        public float gaugeGainMul = 2f;
 
         // 12/9 궁 "천상의 문" (설계 ULT_Healer.md, 계획 ULT_Healer_Plan.md). 값은 설계의 (임시) 시작값. HealerConfig.asset엔 아직 안 저장돼 코드 기본값이 들어간다
         [Header("궁 천상의 문: 반 감싸기")]

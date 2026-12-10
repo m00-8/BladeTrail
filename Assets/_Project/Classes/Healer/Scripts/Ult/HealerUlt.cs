@@ -419,7 +419,7 @@ namespace BladeTrail.Healer
             Bind = null;
             pushed = false;
             latch?.Reset();
-            if (refund && cfg) healer.AddGauge(cfg.ultRefundAfterKey);
+            if (refund && cfg) healer.RefundGauge(cfg.ultRefundAfterKey);
             dissolveUntil = Time.time + (cfg ? cfg.ultDissolveTime : 0.5f);
             SetPhase(UltPhase.Dissolving);
         }

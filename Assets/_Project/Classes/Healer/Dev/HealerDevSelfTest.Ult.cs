@@ -1382,8 +1382,8 @@ namespace BladeTrail.Healer.Dev
                 int s0 = slashes, hit0 = hits;
                 yield return SlashTracked();
                 yield return new WaitForSeconds(0.2f);
-                Check(bindHits >= 2 && gaugeBind <= 0.001f && slashes == s0 + 1 && hits > hit0 && Mathf.Abs(h.Gauge - cfg.gaugeOnHit) <= 0.001f,
-                      $"묶는 피해로는 게이지 안 참, 그동안 맞힌 검기는 평소처럼 +{cfg.gaugeOnHit} (묶는 피해 {bindHits}번에 게이지 {gaugeBind:0.#}, 검기 {slashes - s0}번 뒤 {h.Gauge:0.#})");
+                Check(bindHits >= 2 && gaugeBind <= 0.001f && slashes == s0 + 1 && hits > hit0 && Mathf.Abs(h.Gauge - cfg.gaugeOnHit * cfg.gaugeGainMul) <= 0.001f,
+                      $"묶는 피해로는 게이지 안 참, 그동안 맞힌 검기는 평소처럼 +{cfg.gaugeOnHit * cfg.gaugeGainMul} (묶는 피해 {bindHits}번에 게이지 {gaugeBind:0.#}, 검기 {slashes - s0}번 뒤 {h.Gauge:0.#})");
 
                 var ring = ult.Gates;
                 yield return rig.UltPrep(rig.L, rig.R);

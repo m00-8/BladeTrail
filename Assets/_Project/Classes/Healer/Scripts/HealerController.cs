@@ -355,7 +355,9 @@ namespace BladeTrail.Healer
             if (prev < cfg.gaugeMax && Gauge >= cfg.gaugeMax && Ult) Ult.NotifyGaugeFull();   // 12/9 궁: 가득 차는 순간 진동 두 번 + 종소리
         }
 
-        public void AddGauge(float amount) => SetGauge(Gauge + amount);
+        // 얻는 게이지에는 배수(cfg.gaugeGainMul)를 곱한다. 빼는 값과 되돌려 주는 값(RefundGauge)은 그대로
+        public void AddGauge(float amount) => SetGauge(Gauge + (amount > 0f ? amount * cfg.gaugeGainMul : amount));
+        public void RefundGauge(float amount) => SetGauge(Gauge + amount);
 
         public void StartHealCooldown(float seconds) => healReadyAt = Time.time + seconds;
 

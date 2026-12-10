@@ -68,8 +68,7 @@ namespace BladeTrail
 
         void MeasureAim()
         {
-            if (gripTurn == null) return;
-            for (int i = 0; i < 2; i++)
+            for (int i = 0; gripTurn != null && i < 2; i++)
             {
                 Quaternion grip = gripTurn[i].ReadValue<Quaternion>(), aim = aimTurn[i].ReadValue<Quaternion>();
                 // An untracked controller reports nothing, or the same for both.
@@ -86,12 +85,12 @@ namespace BladeTrail
         }
 
         // The grab keeps the bow's grip on the hand's attach point and turns it with that point every
-        // frame, so the point turns in the hand that holds the bow; for anything else it lies straight.
+        // frame. Other equipment uses the hand-specific neutral grip correction.
         void AimBow()
         {
             bool bow = Held && Bow, sword = Held && HeldItem.job == JobId.Swordsman;
-            Grip(leftInteractor, bow && LeftHeld ? aimInGrip[0] : sword && LeftHeld ? SwordInPalm(true) : Quaternion.identity);
-            Grip(rightInteractor, bow && !LeftHeld ? aimInGrip[1] : sword && !LeftHeld ? SwordInPalm(false) : Quaternion.identity);
+            Grip(leftInteractor, bow && LeftHeld ? aimInGrip[0] : sword && LeftHeld ? SwordInPalm(true) : GripCorrection(true));
+            Grip(rightInteractor, bow && !LeftHeld ? aimInGrip[1] : sword && !LeftHeld ? SwordInPalm(false) : GripCorrection(false));
         }
 
         static void Grip(XRDirectInteractor hand, Quaternion turn)

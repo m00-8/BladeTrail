@@ -206,17 +206,24 @@ namespace BladeTrail
             return Mathf.Max(0,d.magnitude-Mathf.Max(0,foe.HitRadius-.5f));
         }
 
-        FieldSlime Aim(Vector3 feet,Vector3 forward,float reach)
+        FieldSlime Aim(Vector3 feet,Vector3 forward,float reach,bool forStatus=false)
         {
-            FieldSlime best=null;float score=float.NegativeInfinity;
+            FieldSlime best=null;float score=float.NegativeInfinity,bestDistance=float.PositiveInfinity;
             forward.y=0;forward.Normalize();
             foreach(var a in foes)
             {
-                if(!a || !a.Alive)continue;
+                if(!a || !a.Alive || forStatus && !a.gameObject.activeInHierarchy)continue;
                 var dir=a.transform.position-feet;dir.y=0;
                 float d=Mathf.Max(0,dir.magnitude-Mathf.Max(0,a.HitRadius-.5f));
                 float dot=Vector3.Dot(forward,dir.normalized);
                 if(d>reach || (d>.35f && dot<=.24f))continue;
+                // A ranged readout follows the reticle; close combat keeps its distance weighting.
+                if(forStatus)
+                {
+                    if(dot>score+.0001f || Mathf.Abs(dot-score)<=.0001f && d<bestDistance)
+                    {best=a;score=dot;bestDistance=d;}
+                    continue;
+                }
                 float rank=dot*3-d*.2f;
                 if(rank>score){score=rank;best=a;}
             }

@@ -49,8 +49,15 @@ namespace BladeTrail
         [System.NonSerialized] public int SkillRequest=-1;
         // Key 7 with empty hands asks to turn the developer's run on or off. The walker takes it and clears it.
         [System.NonSerialized] public bool DeveloperRequest;
-        protected bool CanRequestSkill => !Lab && !Rooted && Host &&
-            (Host.Selected==JobId.Swordsman || Host.Selected==JobId.Archer);
+        // Outside the rogue's practice room, skills belong to the trail, not to the smith's lab.
+        protected bool CanRequestSkill => !Rooted && Host && Host.HasSkillLoadout && (!Lab || Host.Selected==JobId.Rogue);
+        protected void RequestSkill(int slot)
+        {
+            // The rogue has three skills: the fourth input is refused before it can cost anything.
+            if(Host && Host.Selected==JobId.Rogue && slot>=SkillControls.RogueSkills)return;
+            if(slot>=0 && slot<WarriorRun.SkillCount && CanUseWeapon && CanRequestSkill)SkillRequest=slot;
+        }
+        public virtual Quaternion GripCorrection(bool left) => Quaternion.identity;
         public virtual float SkillCast(int skill) => 0f;
         // A blow felt through the view, 0..1. Only the desktop archer's view trembles; a headset is never shaken.
         public virtual void Shake(float amount) {}
@@ -80,11 +87,23 @@ namespace BladeTrail
         public JobHand? PotionHand => PotionHeld ? (PotionLeft ? JobHand.Left : JobHand.Right) :
             ManaHeld ? (ManaLeft ? JobHand.Left : JobHand.Right) : (JobHand?)null;
         public bool Held { get; private set; }
+        int drawnDaggers;
+        public bool WearsDaggers => Held && HeldItem && HeldItem.job==JobId.Rogue;
+        public bool WeaponInHand(bool left) => WearsDaggers ? (drawnDaggers & (left?1:2))!=0 : Held && LeftHeld==left;
+        public bool CanUseWeapon => Held && (!WearsDaggers || drawnDaggers!=0);
+        internal bool ToggleDagger(bool left)
+        {
+            if(!WearsDaggers || FlaskInHand(left))return false;
+            drawnDaggers^=left?1:2;
+            (Host?.Active as RogueModule)?.ResetHand(left);
+            return true;
+        }
         public bool LeftHeld { get; private set; }
         public bool Charging { get; protected set; }
         public uint GripGeneration { get; private set; }
         public event System.Action<bool> GripChanged;
         public event System.Action InputCancelled;
+        internal bool CancellingForFocusLoss { get; private set; }
         protected object gripOwner;
         protected bool waitForNeutral;
 
@@ -100,6 +119,7 @@ namespace BladeTrail
             if (Held)return 0;
             ++GripGeneration;
             gripOwner=owner; HeldItem=item; Held=true; LeftHeld=left;
+            drawnDaggers=(FlaskInHand(true)?0:1)|(FlaskInHand(false)?0:2);
             CancelInput();
             GripChanged?.Invoke(true);
             return GripGeneration;
@@ -119,6 +139,12 @@ namespace BladeTrail
         {
             Charging=false; Pulling=false; SkillRequest=-1; RecallRequest=false; waitForNeutral=true; ArrowHand=-1;
             InputCancelled?.Invoke();
+        }
+        protected void CancelInputForFocusLoss()
+        {
+            CancellingForFocusLoss=true;
+            try { CancelInput(); }
+            finally { CancellingForFocusLoss=false; }
         }
         public void Setup(Camera eye, Transform left, Transform right, GameObject relic,
             GameObject potion, Transform belt, Transform[] targets)

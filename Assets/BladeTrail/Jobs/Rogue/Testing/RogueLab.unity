@@ -239,13 +239,14 @@ MonoBehaviour:
   damage: 12
   attackInterval: 0.3
   reach: 3.4
-  hitsRequired: 3
+  hitsRequired: 5
   poisonDuration: 5
   poisonInterval: 1
   poisonDamage: 4
-  stealthDuration: 4
-  cooldown: 10
+  stealthDuration: 6
   speedBonus: 0.4
+  cloneDuration: 6
+  clonePower: 0.5
 --- !u!1001 &1376640641
 PrefabInstance:
   m_ObjectHideFlags: 0
@@ -260,7 +261,7 @@ PrefabInstance:
       objectReference: {fileID: 0}
     - target: {fileID: 3034519791443665537, guid: 709b49a3971ea114dbfc5badec869496, type: 3}
       propertyPath: maximum
-      value: 240
+      value: 500
       objectReference: {fileID: 0}
     - target: {fileID: 3468599212016627999, guid: 709b49a3971ea114dbfc5badec869496, type: 3}
       propertyPath: m_LocalPosition.x

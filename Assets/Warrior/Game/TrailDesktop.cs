@@ -44,7 +44,7 @@ namespace BladeTrail
             pull=0;cast=-1;follow=0;level=raise=0;
             base.CancelInput();
         }
-        void OnApplicationFocus(bool focus) { if (!focus) CancelInput(); }
+        void OnApplicationFocus(bool focus) { if (!focus) CancelInputForFocusLoss(); }
 
         public override void ReturnPotion(){ drink=-1;PotionHeld=false;potion.SetPositionAndRotation(belt.position,belt.rotation); }
         public override void SetDestination(int index){ destination=index; }
@@ -101,6 +101,7 @@ namespace BladeTrail
                 {
                     if(TryEquip(target,this,useLeft)!=0)takeAt=Time.time;
                 }
+                else if(WearsDaggers)ToggleDagger(useLeft);
                 else if(Held && LeftHeld==useLeft)ReturnRelic();
             }
 #if UNITY_EDITOR || DEVELOPMENT_BUILD
@@ -117,28 +118,26 @@ namespace BladeTrail
                 Dash(new Vector2((k.dKey.isPressed?1:0)-(k.aKey.isPressed?1:0),(k.wKey.isPressed?1:0)-(k.sKey.isPressed?1:0)));
             if(drink<0 && sip<0 && !Pulling)
             {
-                if(canUsePotion && k.hKey.wasPressedThisFrame){PotionLeft=!Held || !LeftHeld;drink=0;}
-                else if(canUseMana && mana && k.uKey.wasPressedThisFrame){ManaLeft=Held && !LeftHeld;sip=0;}
+                if(canUsePotion && k.hKey.wasPressedThisFrame){PotionLeft=FlaskHand(true);drink=0;}
+                else if(canUseMana && mana && k.uKey.wasPressedThisFrame){ManaLeft=FlaskHand(false);sip=0;}
             }
             if(sip>=0){sip+=dt;if(sip>.8f)ReturnMana();}
             ManaHeld=sip>=0;
             if(drink>=0){drink+=dt;if(drink>.8f) ReturnPotion();}
             PotionHeld=drink>=0;
-            bool combatDown=k.leftShiftKey.isPressed || k.rightShiftKey.isPressed || k.lKey.isPressed ||
-                k.jKey.isPressed || k.kKey.isPressed || (m!=null && (m.leftButton.isPressed || m.rightButton.isPressed));
+            bool rogue=Held && HeldItem.job==JobId.Rogue;
+            bool combatDown=(m!=null && m.leftButton.isPressed) || (!rogue &&
+                (k.leftShiftKey.isPressed || k.rightShiftKey.isPressed || k.lKey.isPressed ||
+                k.jKey.isPressed || k.kKey.isPressed || (m!=null && m.rightButton.isPressed)));
             if(!combatDown)waitForNeutral=false;
             if(CanRequestSkill && !waitForNeutral && drink<0 && sip<0)
             {
-                int request=-1;
-                if(k.digit1Key.wasPressedThisFrame || k.numpad1Key.wasPressedThisFrame)request=0;
-                else if(k.digit2Key.wasPressedThisFrame || k.numpad2Key.wasPressedThisFrame)request=1;
-                else if(k.digit3Key.wasPressedThisFrame || k.numpad3Key.wasPressedThisFrame)request=2;
-                else if(k.digit4Key.wasPressedThisFrame || k.numpad4Key.wasPressedThisFrame)request=3;
+                int request=SkillControls.KeyboardSlot(k);
                 if(request>=0)
                 {
-                    if(!Held && !InCamp(eye.transform.position) && TryEquip(Host.SelectedEquipment,this,Host.Selected==JobId.Archer)!=0)
+                    if(!Held && !Lab && !InCamp(eye.transform.position) && TryEquip(Host.SelectedEquipment,this,Host.Selected==JobId.Archer)!=0)
                         takeAt=Time.time;
-                    if(Held)SkillRequest=request;
+                    RequestSkill(request);
                 }
             }
             bool armed=Held && !waitForNeutral;
@@ -148,7 +147,7 @@ namespace BladeTrail
                 Pose(k.cKey.isPressed);
                 return;
             }
-            bool auxiliary=armed && ((m!=null && m.rightButton.isPressed)||k.lKey.isPressed);
+            bool auxiliary=armed && HeldItem.job!=JobId.Rogue && ((m!=null && m.rightButton.isPressed)||k.lKey.isPressed);
             bool shift=armed && (k.leftShiftKey.isPressed||k.rightShiftKey.isPressed);
             bool swordInput=armed && HeldItem.job==JobId.Swordsman;
             Charging=swordInput && shift;
@@ -156,6 +155,13 @@ namespace BladeTrail
             Button(JobButton.Auxiliary,auxiliary);
             swordPose.Read(swordInput,auxiliary,(m!=null && m.leftButton.wasPressedThisFrame)||k.kKey.wasPressedThisFrame,k.jKey.wasPressedThisFrame,dt);
             Pose(k.cKey.isPressed);
+        }
+        bool FlaskHand(bool healing)
+        {
+            if(!WearsDaggers)return healing?!Held || !LeftHeld:Held && !LeftHeld;
+            bool left=!WeaponInHand(true) || WeaponInHand(false);
+            if(WeaponInHand(left))ToggleDagger(left);
+            return left;
         }
         void Pose(bool duck)
         {
@@ -171,13 +177,17 @@ namespace BladeTrail
                 left.SetPositionAndRotation(v.position+f*new Vector3(-.265f,-.28f,.42f),f*Quaternion.Euler(-8,12,16));
                 var pose=swordPose.Offset;
                 right.SetPositionAndRotation(center+f*pose.position,f*pose.rotation);
-                if(Held && LeftHeld)
+                if(WearsDaggers)
+                {
+                    right.SetPositionAndRotation(v.position+f*new Vector3(.265f,-.28f,.42f),f*Quaternion.Euler(-8,-12,-16));
+                }
+                else if(Held && LeftHeld)
                 {
                     var free=left.position;var rotation=left.rotation;
                     left.SetPositionAndRotation(right.position,right.rotation);
                     right.SetPositionAndRotation(free,rotation);
                 }
-                if(HeldItem)HeldItem.FitToHand(LeftHeld?left:right);
+                if(HeldItem && !WearsDaggers)HeldItem.FitToHand(LeftHeld?left:right);
             }
             PoseFlask(potion,belt,drink,PotionLeft,v,f);
             if(mana)PoseFlask(mana,belt2,sip,ManaLeft,v,f);

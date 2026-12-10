@@ -103,6 +103,8 @@ namespace BladeTrail
 
         // The eyes over the body and the way it faces, as they stand this frame. In the headset the
         // body has the player's size, which its scale carries.
+        // Local rear surface of the assembled tunic, jerkin and belt.
+        internal float BackDepth { get; private set; }
         public Transform Frame()
         {
             Place();
@@ -301,7 +303,8 @@ namespace BladeTrail
         void Build()
         {
             paints = Skins();
-            Part("Torso", Torso());
+            var torso=Part("Torso", Torso());
+            BackDepth=torso.GetComponent<MeshFilter>().sharedMesh.bounds.min.z;
             for (int i = 0; i < 2; i++)
             {
                 int side = i == 0 ? -1 : 1;

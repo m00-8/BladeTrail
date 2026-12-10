@@ -12,8 +12,13 @@ namespace BladeTrail
     public sealed class JobContext
     {
         public ICombatSink Combat { get; internal set; }
+        internal RigDriver Rig;
+        internal TrailRanger WornTorso;
+        public Action<System.Collections.Generic.List<ICombatTarget>> CollectEnemies;
         public Func<JobMode> Mode;
         public Func<float, ICombatTarget> Aim;
+        internal Func<float, ICombatTarget> AimForStatus;
+        public Action<float, System.Collections.Generic.List<ICombatTarget>> CollectFront;
         public Func<ICombatTarget, ICombatTarget> NearbyFragment;
         public Action<string, float> Notify;
         public Action<string, Vector3> Effect;

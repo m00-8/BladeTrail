@@ -218,6 +218,7 @@ namespace BladeTrail.Editors
                 anim.cullingType = AnimationCullingType.AlwaysAnimate;
                 rig.AddComponent<TrailMotion>().Bind(motions.Keys.ToArray(), motions.Values.ToArray());
                 Calibrate(wrapper, rig, key);
+                if(key=="Gatekeeper")IgrisBossBuild.Apply(wrapper);
                 if (!PrefabUtility.SaveAsPrefabAsset(wrapper, Output + key + ".prefab"))
                     throw new IOException("프리팹 생성 실패 " + key);
             }

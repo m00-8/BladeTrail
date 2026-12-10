@@ -66,7 +66,8 @@ namespace BladeTrail
                 manager.SelectEnter((IXRSelectInteractor)manaSocket, (IXRSelectInteractable)manaGrab);
         }
         const int CampPhysicsLayer = 30;
-        const float StickThreshold = 0.68f, NeutralThreshold = 0.36f;
+        internal XRHandCalibration handCalibration = new XRHandCalibration();
+        public override Quaternion GripCorrection(bool left) => handCalibration.Equipment(left);
         readonly TeleportationAnchor[] anchors = new TeleportationAnchor[3];
         XRInteractionManager manager;
         TeleportationProvider teleporter;
@@ -82,16 +83,17 @@ namespace BladeTrail
         float releasedAt=-9;
         readonly bool[] behind=new bool[2];
         InputAction stickPress;
-        bool skillLatched;
+        RightStickGesture stickGesture;
         bool HandFreeForFlask(XRDirectInteractor hand,bool healing)
         {
             bool left=hand==leftInteractor;
-            return !(Held && LeftHeld==left) && !(Pulling && stringHand==hand.transform) &&
+            return !WeaponInHand(left) && !(Pulling && stringHand==hand.transform) &&
                 !(healing ? ManaHeld && ManaLeft==left : PotionHeld && PotionLeft==left);
         }
         XRGrabInteractable potionGrab;
         TrackedPoseDriver leftPose,rightPose;
         bool trackedGrip;
+        XRGrabInteractable pairedGrab;
         public override bool Tracks(XRNodeHint node)
         {
             var driver=node==XRNodeHint.Head?headPose:node==XRNodeHint.Left?leftPose:rightPose;
@@ -113,7 +115,7 @@ namespace BladeTrail
         InputAction leftStick, rightStick, advance, restart, campAim, dashButton;
         InputAction leftTrigger,rightTrigger;
         int destination = -1, directPhysicsMask;
-        bool turnLatched, aiming, ready;
+        bool aiming, ready;
         Vector3 previousView;
         // The stick walks; held at its rim, in any direction, it builds up to a run.
         const float WalkSpeed = 2.65f, RunSpeed = 7.2f;
@@ -530,7 +532,7 @@ namespace BladeTrail
         {
             uint generation=0;
             relicGrab.selectFilters.Add(new XRSelectFilterDelegate((who,_) =>
-                who is XRDirectInteractor hand && CanTake(item) && !FlaskInHand(hand==leftInteractor) &&
+                who is XRDirectInteractor hand && !(WearsDaggers && HeldItem==item) && CanTake(item) && !FlaskInHand(hand==leftInteractor) &&
                 (!(bowGrab && relicGrab==bowGrab && HeldItem==item) || ReferenceEquals(hand,gripOwner) ||
                     (!Pulling && OnGrip(hand))) && (!behind[hand==leftInteractor?0:1] || Time.unscaledTime-releasedAt>=ReleaseGuard)));
             relicGrab.firstHoverEntered.AddListener(_ => {HoverItem=item;Hovering=true;HoveringBow=item.job==JobId.Archer;});
@@ -541,6 +543,7 @@ namespace BladeTrail
                 uint acquired=TryEquip(item,hand,ReferenceEquals(hand,leftInteractor));
                 if(acquired==0){manager.SelectExit((IXRSelectInteractor)hand,(IXRSelectInteractable)relicGrab);return;}
                 generation=acquired;
+                if(WearsDaggers)pairedGrab=relicGrab;
                 trackedGrip=Tracks(LeftHeld?XRNodeHint.Left:XRNodeHint.Right);
                 waitForNeutral=!TriggersNeutral(hand);
                 Buzz(LeftHeld, 0.22f, 0.045f);
@@ -549,12 +552,12 @@ namespace BladeTrail
             {
                 // XRI removes a live selection before its exit notification. A late exit
                 // from the same hand must not cancel a selection XRI still owns.
-                if(HeldItem==item && !relicGrab.interactorsSelecting.Contains(e.interactorObject) &&
+                if(!WearsDaggers && HeldItem==item && !relicGrab.interactorsSelecting.Contains(e.interactorObject) &&
                     Detach(e.interactorObject,generation))releasedAt=Time.unscaledTime;
             });
             relicGrab.activated.AddListener(e =>
             {
-                if(HeldItem==item && ReferenceEquals(e.interactorObject,gripOwner) && !waitForNeutral && relicGrab!=bowGrab)
+                if(HeldItem==item && ReferenceEquals(e.interactorObject,gripOwner) && !waitForNeutral && relicGrab!=bowGrab && item.job!=JobId.Rogue)
                 { Charging=item.job==JobId.Swordsman;Button(JobButton.Activate,true); }
             });
             relicGrab.deactivated.AddListener(e =>
@@ -565,11 +568,11 @@ namespace BladeTrail
             });
         }
 
-        bool supportBlocked;
         bool TriggersNeutral(XRDirectInteractor hand)
         {
             var auxiliary=LeftHeld?rightTrigger:leftTrigger;
-            return !hand.activateInput.ReadIsPerformed() && (auxiliary==null || !auxiliary.IsPressed());
+            return !hand.activateInput.ReadIsPerformed() &&
+                (HeldItem && HeldItem.job==JobId.Rogue || auxiliary==null || !auxiliary.IsPressed());
         }
 
         public override void SetDestination(int index)
@@ -601,6 +604,7 @@ namespace BladeTrail
 
         public override void CancelInput()
         {
+            stickGesture.RequireNeutral();
             castAt=-1;
             if(nock && nock.isSelected)
                 manager.CancelInteractableSelection((IXRSelectInteractable)nock);
@@ -628,7 +632,7 @@ namespace BladeTrail
 
         void ReleaseLostHand(bool left,bool right)
         {
-            if (Held && (LeftHeld ? left : right)) ReturnRelic();
+            if (Held && !WearsDaggers && (LeftHeld ? left : right)) ReturnRelic();
             else if (Pulling && (LeftHeld ? right : left)) CancelInput();
             if (ManaHeld && manaGrab)
             {
@@ -645,7 +649,8 @@ namespace BladeTrail
             if (!focus && ready)
             {
                 restartHeld=0;restartNeedsRelease=true;
-                if(Held)ReturnRelic();else CancelInput();
+                if(WearsDaggers)CancelInputForFocusLoss();
+                else if(Held)ReturnRelic();else CancelInput();
                 if(PotionHeld)ReturnPotion();
                 if(ManaHeld)ReturnMana();
             }
@@ -682,6 +687,17 @@ namespace BladeTrail
             {
                 var hand = i == 0 ? leftInteractor : rightInteractor;
                 if (!hand) continue;
+                if(WearsDaggers)
+                {
+                    bool left=i==0;
+                    Vector3 across=Vector3.Cross(Vector3.up,Vector3.ProjectOnPlane(head.forward,Vector3.up)).normalized;
+                    bool shoulder=Tracks(left?XRNodeHint.Left:XRNodeHint.Right) && OverShoulder(hand.transform) &&
+                        Vector3.Dot(hand.transform.position-head.position,across)*(left?-1:1)>.045f && !hand.hasSelection && !FlaskInHand(left);
+                    if(shoulder && !behind[i])Buzz(left,.12f,.03f);
+                    behind[i]=shoulder;
+                    if(shoulder && hand.selectInput.ReadWasPerformedThisFrame() && ToggleDagger(left))Buzz(left,.3f,.05f);
+                    continue;
+                }
                 bool holds = Held && ReferenceEquals(gripOwner, hand);
                 bool free = !Held && !hand.hasSelection;
                 // With the bow in the other hand, the quiver is there instead, wherever the archer stands.
@@ -741,27 +757,28 @@ namespace BladeTrail
         {
             if (!ready) return;
             SyncTrackingHeight();
+            if(pairedGrab)
+            {
+                if(WearsDaggers && pairedGrab.isSelected)manager.CancelInteractableSelection((IXRSelectInteractable)pairedGrab);
+                pairedGrab=null;
+            }
             if(Held)
             {
                 bool tracked=Tracks(LeftHeld?XRNodeHint.Left:XRNodeHint.Right);
-                if(trackedGrip && !tracked)ReturnRelic();
+                if(!WearsDaggers && trackedGrip && !tracked)ReturnRelic();
                 trackedGrip=tracked;
             }
             var auxiliary=LeftHeld?rightTrigger:leftTrigger;
             if (waitForNeutral && gripOwner is XRDirectInteractor hand && TriggersNeutral(hand))
                 waitForNeutral=false;
-            if(Held)
-            {
-                bool occupied=FlaskInHand(!LeftHeld) && HeldItem.job==JobId.Rogue;
-                if(occupied && auxiliary.IsPressed())supportBlocked=true;
-                if(!auxiliary.IsPressed())supportBlocked=false;
-                Button(JobButton.Auxiliary,!waitForNeutral && !occupied && !supportBlocked && auxiliary.IsPressed());
-            }
+            if(Held && HeldItem.job!=JobId.Rogue)
+                Button(JobButton.Auxiliary,!waitForNeutral && auxiliary.IsPressed());
             if(Pulling && stringHand)PullPoint=stringHand.position;
             MeasureAim();
             turn.rightHandTurnInput.manualValue=Vector2.zero;
             smoothTurn.rightHandTurnInput.manualValue=Vector2.zero;
             if (turnMode.WasPressedThisFrame()) SetSmoothTurning(!SmoothTurning);
+            if(WearsDaggers && !Application.isFocused)return;
             if(RestartRequested()){Restart();return;}
             if (!Lab && ValleyWalk.Finished)
             {
@@ -776,34 +793,25 @@ namespace BladeTrail
             SwordStep();
             var r = rightStick.ReadValue<Vector2>();
             var l = Vector2.ClampMagnitude(leftStick.ReadValue<Vector2>(),1f);
-            if (Mathf.Abs(r.x) < NeutralThreshold) turnLatched = false;
+            // Up and down are the first two skills; sideways turns, by steps or smoothly as the options say.
+            int slot=stickGesture.Read(r,stickPress.IsPressed(),false,out int snap);
             if (SmoothTurning)
             {
                 // Sideways only, so a push up or down for a skill does not also spin the view.
                 if (Mathf.Abs(r.x) > NeutralThreshold && Mathf.Abs(r.x) > Mathf.Abs(r.y))
                     smoothTurn.rightHandTurnInput.manualValue = new Vector2(r.x, 0);
             }
-            else if (!turnLatched && Mathf.Abs(r.x) > StickThreshold)
-            {
-                turn.rightHandTurnInput.manualValue = new Vector2(Mathf.Sign(r.x), 0);
-                turnLatched = true;
-            }
-            if (Mathf.Abs(r.y) < NeutralThreshold) skillLatched=false;
-            if (!skillLatched && Mathf.Abs(r.y)>StickThreshold && Mathf.Abs(r.y)>Mathf.Abs(r.x)*1.4f)
-            {
-                skillLatched=true;
-                if(Held && CanRequestSkill && !waitForNeutral)SkillRequest=r.y>0?0:1;
-            }
-            // Pressed in and let go it is the third skill; held in, the ultimate.
+            else turn.rightHandTurnInput.manualValue=new Vector2(snap,0);
+            if(!waitForNeutral)RequestSkill(slot);
+            // Pressed in and let go it is the third skill; held in, the fourth. One press never fires both.
             if (stickPress.WasPressedThisFrame()) { stickDown = Time.time; stickSpent = false; }
             if (stickDown >= 0)
             {
-                bool canCast = Held && CanRequestSkill && !waitForNeutral;
-                if (!stickPress.IsPressed()) { if (!stickSpent && canCast) SkillRequest = 2; stickDown = -1; }
+                if (!stickPress.IsPressed()) { if (!stickSpent && !waitForNeutral) RequestSkill(2); stickDown = -1; }
                 else if (!stickSpent && Time.time - stickDown >= UltimateHold)
                 {
                     stickSpent = true;
-                    if (canCast) SkillRequest = 3;
+                    if (!waitForNeutral) RequestSkill(3);
                 }
             }
             if(!Lab && !Rooted && recall.WasPressedThisFrame())RecallRequest=true;

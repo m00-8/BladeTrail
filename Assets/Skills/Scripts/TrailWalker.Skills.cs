@@ -9,7 +9,6 @@ namespace BladeTrail
         TrailSkills skills; TrailDamage pops;
         readonly string[] skillNames=new string[WarriorRun.SkillCount];
         readonly float[] skillWaits=new float[WarriorRun.SkillCount];
-        static readonly string[] DeskKeys={"1","2","3","4"}, PadKeys={"스틱 위","스틱 아래","스틱 클릭","스틱 길게"};
 
         void PrepareSkills()
         {
@@ -52,10 +51,18 @@ namespace BladeTrail
             if(owed>0 && Archer && bow && rig.Held && rig.Bow && !rig.Pulling)
                 skills.Windup(owed,(Time.time-owedFrom)/Mathf.Max(.01f,owedAt-owedFrom));
             int ask=rig.SkillRequest;rig.SkillRequest=-1;
-            if(ask<0 || ask>=WarriorRun.SkillCount || !game.SkillsAvailable || !rig.Held || restarting)return;
+            if(ask<0 || ask>=WarriorRun.SkillCount || !game.SkillsAvailable || !rig.CanUseWeapon || restarting)return;
+            if(game.SelectedJob==JobId.Rogue && !(jobs.Active is RogueModule))return;
             string refusal=game.SkillRefusal(ask);
             if(refusal!=null){if(refusal.Length>0)Note(refusal,.9f);return;}
             if(owed>=0 || !game.Cast(ask))return;
+            if(jobs.Active is RogueModule rogue)
+            {
+                rogue.CastSkill(ask,new Pose(head.position,head.rotation));
+                hud.Flash(false);
+                if(Time.frameCount!=fieldNoticeFrame)Note(WarriorRun.SkillName(game.Class,ask),.9f);
+                return;
+            }
             float wait=rig.SkillCast(ask);
             // The archer's ultimate is drawn long, and the ground under the archer gives while it is.
             if(ask==WarriorRun.Ultimate && Archer){Vector3 at=Feet;at.y=transform.position.y;skills.Brace(at,head.forward,Mathf.Max(wait,.35f));}
@@ -237,14 +244,14 @@ namespace BladeTrail
         {
             if(target is FieldSlime victim && victim)
                 Struck(victim.Alive?victim.transform:null,victim.transform.position,victim.Crown,
-                    hit.Damage,hit.Remaining,victim.Maximum,hit.Damage>=20);
-            else if(ReferenceEquals(target,guardian))StruckGuardian(hit.Damage,hit.Damage>=20);
+                    hit.Damage,hit.Remaining,victim.Maximum,hit.Damage>=20,hit.Origin);
+            else if(ReferenceEquals(target,guardian))StruckGuardian(hit.Damage,hit.Damage>=20,hit.Origin);
         }
 
-        void Struck(Transform enemy,Vector3 where,float lift,int amount,int health,int maximum,bool heavy)
+        void Struck(Transform enemy,Vector3 where,float lift,int amount,int health,int maximum,bool heavy,DamageOrigin origin=DamageOrigin.Default)
         {
             if(!pops)return;
-            pops.Pop(where+Vector3.up*(lift+.2f),amount,heavy);
+            pops.Pop(where+Vector3.up*(lift+.2f),amount,heavy,origin,enemy);
             if(enemy)pops.Bar(enemy,lift,health,maximum);
         }
         void StruckSlime(FieldSlime victim,Vector3 where,int before,int most,int amount,bool heavy)
@@ -254,21 +261,24 @@ namespace BladeTrail
             // The archer hears a foe go down.
             if(Archer && skills && victim && !victim.Alive)skills.Felled(where+Vector3.up*.4f);
         }
-        void StruckGuardian(int amount,bool heavy)
+        void StruckGuardian(int amount,bool heavy,DamageOrigin origin=DamageOrigin.Default)
         {
-            Struck(boss.activeSelf?boss.transform:null,boss.transform.position,2.75f,amount,game.Life,game.Maximum,heavy);
+            Struck(boss.activeSelf?boss.transform:null,boss.transform.position,2.75f,amount,game.Life,game.Maximum,heavy,origin);
         }
 
         void ShowSkills()
         {
             bool show=game.SkillsAvailable && rig.Held && !game.Finished;
+            var rogue=jobs.Active as RogueModule;
+            hud.ShowRogueSkills(rogue,game,show && rogue);
+            if(rogue)show=false;
             if(show)
                 for(int i=0;i<WarriorRun.SkillCount;i++)
                 {
                     skillNames[i]=WarriorRun.SkillName(game.Class,i);
                     skillWaits[i]=game.SkillWait(i);
                 }
-            hud.ShowSkills(show,skillNames,vr?PadKeys:DeskKeys,skillWaits,game.Mana,game.Unlimited);
+            hud.ShowSkills(show,skillNames,vr?SkillControls.StickLabels:SkillControls.DesktopLabels,skillWaits,game.Mana,game.Unlimited);
         }
     }
 }

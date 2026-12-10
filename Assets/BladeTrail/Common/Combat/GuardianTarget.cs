@@ -49,6 +49,7 @@ namespace BladeTrail
         public int Health=>run?.Life??0;
         public bool Vulnerable=>run!=null && run.Area==WarriorRun.Zone.Guardian && run.Exposed;
         internal bool TakePeriodicDamage(int amount)=>run!=null && run.ApplyGuardianDamage(amount);
+        internal bool TakeSkillDamage(int amount)=>run!=null && run.Blast(amount)>0;
         public bool TakeDamage(int amount)=>Vulnerable && run.DamageGuardian(amount);
     }
 }

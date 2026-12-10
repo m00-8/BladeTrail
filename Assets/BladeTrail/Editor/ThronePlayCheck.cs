@@ -121,10 +121,15 @@ namespace BladeTrail.Editors
                     minSpacing=Mathf.Min(minSpacing,Vector3.Distance(fight.Guards[0].transform.position,fight.Guards[1].transform.position));
                 }
                 for(int i=0;i<2;i++){int a=fight.Guards[i].GetComponent<CourtKnight>().Motion;if(a>=2&&a<=5&&seen.Add(i+"-"+a))Record("Guard "+i+" "+CourtCompany.Actions[a]);}
-                if(age>2 && !cloaked){rig.SkillRequest=1;cloaked=true;lastSkillTime=Time.time;}
-                if(run.Concealed&&seen.Add("stealth")){Check(true,"stealth entered");}
-                if(run.Concealed&&Time.time-lastSkillTime>1.1f){Button();}
-                if(!run.Concealed&&seen.Contains("stealth")&&seen.Add("reveal"))Check(true,"dagger input revealed rogue");
+                if(age>2 && !cloaked){rig.SkillRequest=1;cloaked=true;}
+                if(run.Concealed&&seen.Add("stealth")){lastSkillTime=Time.time;Check(true,"stealth entered");}
+                if(run.Concealed&&Time.time-lastSkillTime>1.1f&&seen.Add("stealth attack"))
+                {
+                    Button();
+                    Check(run.Concealed,"dagger attack kept stealth active");
+                }
+                if(!run.Concealed&&seen.Contains("stealth")&&seen.Add("reveal"))
+                    Check(Time.time-lastSkillTime+Time.deltaTime>=rogue.stealthDuration,"stealth lasted its full duration");
                 if(age>6 && !echoSeen){rig.SkillRequest=2;echoSeen=true;}
                 bool fourEach=Enumerable.Range(0,2).All(i=>Enumerable.Range(2,4).All(a=>seen.Contains(i+"-"+a)));
                 if(fourEach || age>48){

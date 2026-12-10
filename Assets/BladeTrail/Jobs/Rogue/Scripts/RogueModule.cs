@@ -20,8 +20,7 @@ namespace BladeTrail
             internal bool accepted,hit;
             internal double next;
             internal readonly RogueShoulder shoulder=new RogueShoulder();
-            internal bool awaitingContact, swingStarted;
-            internal RogueSwing.Blade blade;
+            internal bool awaitingContact;
             internal void Reset(){swing.Reset();shoulder.Reset();accepted=hit=awaitingContact=false;}
         }
         readonly Dagger left=new Dagger(),right=new Dagger();
@@ -99,7 +98,7 @@ namespace BladeTrail
             var dagger=useLeft?left:right;
             if(now<dagger.next)return;
             nextLeft=!useLeft;dagger.next=now+attackInterval;
-            Reveal();dagger.art?.Slash();AdvancePoison(now);
+            dagger.art?.Slash();AdvancePoison(now);
             var target=Context.Aim?.Invoke(reach);
             if(target==null)return;
             using(var action=Context.Combat.Begin(this))Strike(action,target,false,false,useLeft,now);
@@ -133,7 +132,6 @@ namespace BladeTrail
             Vector3 forward=head.rotation*Vector3.forward;
             if(skill==0)
             {
-                Reveal();
                 AdvancePoison(now);
                 var start=head.position-head.rotation*Vector3.up*.23f+forward*.46f;
                 Fire(start,forward,false);
@@ -170,8 +168,6 @@ namespace BladeTrail
             var palm=frame.Palm;float side=onLeft?-1:1;
             var orientation=palm.rotation*frame.EquipmentRotation;
             var grip=palm.position;
-            dagger.swingStarted=false;
-            dagger.blade=new RogueSwing.Blade(grip,grip+orientation*tipInGrip);
             if(!drawn)
             {
                 var torso=Context.WornTorso;
@@ -203,7 +199,6 @@ namespace BladeTrail
             if(phase==RogueSwing.Phase.Idle)return;
             if(phase==RogueSwing.Phase.Start)
             {
-                dagger.swingStarted=motion==RogueShoulder.Motion.Free;
                 dagger.accepted=false;dagger.hit=false;
                 dagger.awaitingContact=now>=dagger.next && motion==RogueShoulder.Motion.ContactOnly;
                 if(!dagger.awaitingContact && now>=dagger.next)BeginCut(dagger,now);
@@ -220,7 +215,7 @@ namespace BladeTrail
         void BeginCut(Dagger dagger,double now)
         {
             dagger.awaitingContact=false;dagger.accepted=true;dagger.next=now+attackInterval;
-            Reveal();dagger.art?.BeginSwing(dagger.swing.From,dagger.swing.To);
+            dagger.art?.BeginSwing(dagger.swing.From,dagger.swing.To);
         }
         static Vector3 AimPoint(ICombatTarget t)=>t.Location.position+Vector3.up*
             (t is FieldSlime f?f.AimHeight:t is GuardianTarget?1.35f:.68f);
@@ -277,6 +272,7 @@ namespace BladeTrail
         public override void Tick(JobFrame frame)
         {
             double now=Now;
+            if(hidden && now>=revealedAt)Reveal();
             // Resolve the old stack's final tick and decay before any contact can renew it.
             AdvancePoison(now);
             if(!Context.Rig.WearsDaggers || !Application.isFocused && !UnityEngine.XR.XRSettings.isDeviceActive)
@@ -286,7 +282,6 @@ namespace BladeTrail
             }
             Hand(left,true,frame,now);Hand(right,false,frame,now);
             ReadSkillGesture(frame);
-            if(hidden && (!frame.HeadTracked || now>=revealedAt))Reveal();
             if(clone)
             {
                 clone=frame.HeadTracked && now<cloneUntil;
@@ -304,11 +299,12 @@ namespace BladeTrail
                 gesture.Reset();
                 return;
             }
+            // The trigger is read earlier this frame. Let its request through before consuming a held pose.
+            if (rig.SkillRequest >= 0) return;
             var body = Context.WornTorso ? Context.WornTorso.Frame() : null;
             var toBody = body ? body.worldToLocalMatrix :
                 Matrix4x4.TRS(frame.Head.position, frame.Facing, Vector3.one).inverse;
-            int slot = gesture.Sample(frame.Time, left.blade.Transformed(toBody), right.blade.Transformed(toBody),
-                rig.WeaponInHand(true) && rig.WeaponInHand(false), left.swingStarted || right.swingStarted);
+            int slot = gesture.Sample(frame.Time, toBody.MultiplyPoint3x4(frame.Left.position), toBody.MultiplyPoint3x4(frame.Right.position));
             if (slot >= 0) rig.RequestSkill(slot);
         }
         void Hunt(JobFrame frame,double now,RogueDouble echo)
@@ -413,7 +409,6 @@ namespace BladeTrail
         }
         void CancelActions()
         {
-            Reveal();
             clone=false;left.Reset();right.Reset();gesture.Reset();quarry=pending=null;candidates.Clear();
             foreach(var wave in waves)wave.Stop();
             left.art?.StopSlash();
@@ -432,7 +427,7 @@ namespace BladeTrail
         }
         public override void Unequip()
         {
-            Cancel();if(left.art)left.art.gameObject.SetActive(false);
+            Reveal();Cancel();if(left.art)left.art.gameObject.SetActive(false);
             if(effects){effects.blade.enabled=true;effects.Waves=null;}
             left.art=right.art=effects=null;
         }

@@ -572,9 +572,9 @@ namespace BladeTrail
 
         bool TriggersNeutral(XRDirectInteractor hand)
         {
+            if (WearsDaggers) return !rightTrigger.IsPressed();
             var auxiliary=LeftHeld?rightTrigger:leftTrigger;
-            return !hand.activateInput.ReadIsPerformed() &&
-                (HeldItem && HeldItem.job==JobId.Rogue || auxiliary==null || !auxiliary.IsPressed());
+            return !hand.activateInput.ReadIsPerformed() && (auxiliary==null || !auxiliary.IsPressed());
         }
 
         public override void SetDestination(int index)
@@ -813,19 +813,7 @@ namespace BladeTrail
                     smoothTurn.rightHandTurnInput.manualValue = new Vector2(r.x, 0);
             }
             else turn.rightHandTurnInput.manualValue=new Vector2(snap,0);
-            if(!WearsDaggers && !waitForNeutral)RequestSkill(slot);
-            // Pressed in and let go it is the third skill; held in, the fourth. One press never fires both.
-            if (WearsDaggers) stickDown = -1;
-            else if (stickPress.WasPressedThisFrame()) { stickDown = Time.time; stickSpent = false; }
-            if (stickDown >= 0)
-            {
-                if (!stickPress.IsPressed()) { if (!stickSpent && !waitForNeutral) RequestSkill(2); stickDown = -1; }
-                else if (!stickSpent && Time.time - stickDown >= UltimateHold)
-                {
-                    stickSpent = true;
-                    if (!waitForNeutral) RequestSkill(3);
-                }
-            }
+            ReadSkillButtons(slot);
             if(!Lab && !Rooted && recall.WasPressedThisFrame())RecallRequest=true;
             bool inCamp = InCamp(head.position);
             if (pointer && pointer.gameObject.activeSelf != inCamp)
@@ -870,6 +858,26 @@ namespace BladeTrail
             else run=0;
             previousView=head.position;
             UpdateHip();
+        }
+
+        void ReadSkillButtons(int stickSlot)
+        {
+            if (WearsDaggers)
+            {
+                stickDown = -1;
+                if (!waitForNeutral && !PotionHeld && !ManaHeld && rightTrigger.WasPressedThisFrame()) RequestSkill(0);
+                return;
+            }
+            if (!waitForNeutral) RequestSkill(stickSlot);
+            // A stick click casts the third skill on release, or the fourth once held.
+            if (stickPress.WasPressedThisFrame()) { stickDown = Time.time; stickSpent = false; }
+            if (stickDown < 0) return;
+            if (!stickPress.IsPressed()) { if (!stickSpent && !waitForNeutral) RequestSkill(2); stickDown = -1; }
+            else if (!stickSpent && Time.time - stickDown >= UltimateHold)
+            {
+                stickSpent = true;
+                if (!waitForNeutral) RequestSkill(3);
+            }
         }
 
         bool RestartRequested()

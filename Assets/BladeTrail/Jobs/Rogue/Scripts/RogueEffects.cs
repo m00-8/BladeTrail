@@ -357,7 +357,6 @@ namespace BladeTrail
         }
         internal void StopMotion()
         {
-            RestoreSkins();
             echo?.Hide();ink?.Clear();
             if(blade && lastSurge>0)blade.SetPropertyBlock(bladeBase.isEmpty?null:bladeBase);
             if(model)model.SetLocalPositionAndRotation(origin,rest);
@@ -369,9 +368,9 @@ namespace BladeTrail
         {
             StopMotion();
             foreach(var aura in auras){aura.active=false;aura.target=null;aura.renderers.Clear();}
-            drawInk=false;
+            drawInk=hidden;
         }
-        void OnDisable(){StopSlash();}
+        void OnDisable(){RestoreSkins();StopSlash();}
         void OnDestroy()
         {
             if(partner)Destroy(partner.gameObject);

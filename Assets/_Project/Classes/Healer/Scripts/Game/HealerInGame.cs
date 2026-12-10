@@ -16,6 +16,8 @@ namespace BladeTrail.Healer
         public const string GameScene = "MountainPass";
         const string LinkPath = "HealerGame/HealerGameLink";
         const float PickReach = 0.22f;
+        // 임시 (12/10 시연): 힐러가 처음 붙을 때 궁 게이지를 가득 채운다. 시연이 끝나면 false로
+        const bool StartWithFullGauge = true;
 
         TrailWalker walker;
         XROrigin origin;
@@ -155,6 +157,7 @@ namespace BladeTrail.Healer
         {
             if (attaching) yield break;
             attaching = true;
+            bool first = !healer;
             if (!healer)
             {
                 healer = Instantiate(link.healerPrefab).GetComponent<HealerController>();
@@ -179,6 +182,7 @@ namespace BladeTrail.Healer
             {
                 if (!connected) Connect();
                 walker.HealerJoin(healer);
+                if (first && StartWithFullGauge) healer.SetGauge(healer.cfg.gaugeMax);
                 Debug.Log("[Healer] 본게임에 힐러를 붙였다");
             }
             attaching = false;

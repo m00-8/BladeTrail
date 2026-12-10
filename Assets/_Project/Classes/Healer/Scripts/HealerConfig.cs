@@ -138,6 +138,23 @@ namespace BladeTrail.Healer
         public float[] crossRadii = { 0.09f, 0.10f, 0.09f, 0.09f };
         public int crossMinStage = 1;
         public float crossStepTimeout = 1.2f;
+        [Tooltip("12/10 기획 \"성호 그리는 거 좀 판정 좋게\": 점 반지름(crossRadii)에 곱하는 배수. 1.5면 9~10cm가 13.5~15cm")]
+        public float crossRadiusMul = 1.5f;
+        [Tooltip("점보다 앞쪽(몸에서 먼 쪽)으로 이만큼(m) 떨어져 그어도 닿은 것으로 친다. 헤드셋·몸에 컨트롤러를 안 대고 앞에서 그어도 되게")]
+        public float crossDepthSlack = 0.15f;
+        [Tooltip("점 사이 제한 시간(crossStepTimeout)에 곱하는 배수. 1.7이면 1.2초가 약 2초")]
+        public float crossTimeoutMul = 1.7f;
+        [Tooltip("켜면 순서를 건너뛴 점에 닿았을 때 처음으로 돌아간다 (예전 규칙). 끄면 건너뛴 점은 무시하고 다음 차례 점만 본다")]
+        public bool crossStrictOrder = false;
+        [Tooltip("12/10 기획 \"빛손상태일때 은근 슬쩍 성호 지점들 조금씩 빛나게\": 빛손(성호를 그을 수 있는 상태)일 때 네 점 자리에 옅은 빛 점을 띄운다")]
+        public bool crossHint = true;
+        [Tooltip("빛 점을 판정 점보다 앞으로 띄우는 거리(m). 얼굴·몸에 묻히지 않게. crossDepthSlack 안이어야 그 자리가 판정에 들어간다")]
+        public float crossHintAhead = 0.12f;
+        [Tooltip("빛 점 지름(m)")]
+        public float crossHintSize = 0.04f;
+        [Tooltip("빛 점 세기 (0~1). 다음에 그을 점은 crossHintNext배")]
+        public float crossHintAlpha = 0.16f;
+        public float crossHintNext = 1.8f;
 
         [Header("기도와 힐")]
         public float prayerWindow = 5f;

@@ -76,6 +76,7 @@ namespace BladeTrail.Healer
         public Vector3 PointWorld(int i)
         {
             Vector3 o = Cfg.crossPoints[i];
+            if (o.y < 0f) o.y += Cfg.crossLowerRaise;
             return healer.Head.position + Vector3.up * o.y + HeadYaw() * new Vector3(o.x, 0f, o.z);
         }
 

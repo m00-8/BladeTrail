@@ -989,7 +989,7 @@ namespace BladeTrail.Healer.Dev
             if (!ult) yield break;
             yield return UltPrep(L, R);
             float t0 = Time.time;
-            yield return UltWrap(R, 0, 1.2f);
+            yield return UltWrap(R, -1, 1.2f);
             if (ult.Phase != UltPhase.Gate) { UltNote($"궁 전체: 궁이 시작 안 됨 ({ult.Phase})"); yield break; }
             yield return new WaitForSeconds(cfg.ultFloatTime);
             yield return UltGrabFloat(L);
@@ -1009,6 +1009,7 @@ namespace BladeTrail.Healer.Dev
         }
 
         // 빛손이 올린 판정 고리를 맨 위 → half 쪽(0 = 펜던트 +x 쪽 칸 0~8, 1 = 반대쪽 칸 17~9) → 맨 아래로 seconds초에 고르게 훑는다.
+        // half가 -1이면 훑는 손과 같은 쪽 반원 (12/10 기획 "오른손으로 오른쪽 반원이잖아": 오른손이면 내가 볼 때 오른쪽). 판정은 어느 쪽 반이든 받는다
         // 리그 손이 아니라 빛 구슬 자리(AttachPoint)가 고리 위를 지나게 놓는다. stopDeg에서 멈추면 그 자리에 둔다. onFrame은 손을 놓을 때마다
         public IEnumerator UltWrap(Hand h, int half, float seconds, float stopDeg = 180f, Action onFrame = null)
         {
@@ -1016,6 +1017,7 @@ namespace BladeTrail.Healer.Dev
             var p = healer.Pendant;
             var hl = LightOf(h);
             Transform t = p.visual ? p.visual.transform : p.transform;
+            if (half < 0) half = Vector3.Dot(t.right, head.transform.right) * (h == R ? 1f : -1f) >= 0f ? 0 : 1;
             float s = half == 0 ? 1f : -1f;
             Vector3 Normal()
             {

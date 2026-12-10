@@ -15,7 +15,7 @@ namespace BladeTrail.Healer.Dev
     {
         public HealerDevRig rig;
         public int width = 1280, height = 720, fps = 30;
-        public float fov = 80f, turnRate = 4f, camUp = 0.18f, camBack = 0.28f;
+        public float fov = 80f, turnRate = 4f, camUp = 0.10f, camBack = 0.20f;
 
         string outDir;
         int errors, frame;
@@ -110,7 +110,7 @@ namespace BladeTrail.Healer.Dev
                 yield return new WaitForSeconds(0.3f);
                 // 1 감싸기
                 SetStage(1);
-                yield return rig.UltWrap(rig.R, 0, 1.2f);
+                yield return rig.UltWrap(rig.R, -1, 1.2f);
                 if (ult.Phase != UltPhase.Gate) { Debug.Log($"[UltDemo] 궁이 시작 안 됨 ({ult.Phase})"); yield break; }
                 // 2 문이 땅에서 솟음
                 SetStage(2);
@@ -213,7 +213,7 @@ namespace BladeTrail.Healer.Dev
             {
                 var hd = rig.head.transform;
                 Vector3 f = Vector3.ProjectOnPlane(hd.forward, Vector3.up).normalized;
-                return hd.position + f * 0.7f + Vector3.down * 0.34f;   // 가슴 앞을 조금 내려다본다 (이마~어깨 점이 다 보이게)
+                return hd.position + f * 0.7f + Vector3.down * 0.28f;   // 가슴 앞을 조금 내려다본다 (이마~어깨 점이 다 보이게)
             }
             Vector3 pend = p ? (p.visual ? p.visual.transform.position : p.transform.position) : eye + rig.head.transform.forward;
             if (g) { lastDoor = g.BottomCenter + Vector3.up * (cfg.ultGateHeight * 0.5f); haveDoor = true; }
@@ -284,7 +284,8 @@ namespace BladeTrail.Healer.Dev
             var h = rig.head.transform;
             Vector3 fwd = Vector3.ProjectOnPlane(h.forward, Vector3.up);
             fwd = fwd.sqrMagnitude > 1e-6f ? fwd.normalized : Vector3.forward;
-            return h.position + Vector3.up * camUp - fwd * camBack;
+            // 성호 영상은 거의 눈 자리 (12/10 "위치가 너무 낮은 거 아니냐": 카메라가 눈보다 높으면 손이 실제보다 낮아 보인다)
+            return crossMode ? h.position + Vector3.up * 0.09f - fwd * 0.20f : h.position + Vector3.up * camUp - fwd * camBack;
         }
 
         void Shoot(string file)

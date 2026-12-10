@@ -148,6 +148,8 @@ namespace BladeTrail.Healer
         public bool crossStrictOrder = false;
         [Tooltip("12/10 기획 \"빛손상태일때 은근 슬쩍 성호 지점들 조금씩 빛나게\": 빛손(성호를 그을 수 있는 상태)일 때 네 점 자리에 옅은 빛 점을 띄운다")]
         public bool crossHint = true;
+        [Tooltip("12/10 기획 \"성호 그리는 위치 너무 낮은 거 아니냐\": 가슴·어깨 점(머리보다 낮은 점)을 이만큼(m) 올린다. 0.07이면 가슴 -30 → -23cm, 어깨 -22 → -15cm")]
+        public float crossLowerRaise = 0.07f;
         [Tooltip("빛 점을 판정 점보다 앞으로 띄우는 거리(m). 얼굴·몸에 묻히지 않게. crossDepthSlack 안이어야 그 자리가 판정에 들어간다")]
         public float crossHintAhead = 0.12f;
         [Tooltip("빛 점 지름(m)")]

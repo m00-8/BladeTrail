@@ -667,11 +667,10 @@ namespace BladeTrail
             }
             // The queen's court says what it wants of the player for as long as they are in it.
             if(rig.Held && game.Next<0 && CourtGoal.Length>0)goal=CourtGoal;
-            else if(game.InField && KeysNeeded && !KeysReady && game.Area==Zone.Road)goal=KeyGoal;
-            else if(game.Area==Zone.Road && KeysNeeded && !keysGiven && KeysHeld>=2)goal="별 조각 2/2  ·  남쪽 성문에서 손을 내밀어 바치세요  ·  "+Bearing(Threshold);
+            else if(game.InField && KeysNeeded && !KeysReady && KeyGoal.Length>0)goal=KeyGoal;
             if(field.repeatTest && game.InField && !game.Finished)
             {
-                help=vr?"기본형 수에는 분열체가 포함됩니다   ·   성문 진행 비활성화":
+                help=vr?(KeysNeeded?"마석 2개 → 대장장이 강화 → 서큐버스 여왕 → 성문":"기본형 수에는 분열체가 포함됩니다   ·   성문 진행 비활성화"):
                     "기본형 수에는 분열체가 포함됩니다   ·   R 재시작";
 #if UNITY_EDITOR || DEVELOPMENT_BUILD
                 if(desk)help="F2 개발 도구   ·   기본형 수에는 분열체가 포함됩니다";

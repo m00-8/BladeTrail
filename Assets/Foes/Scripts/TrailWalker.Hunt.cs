@@ -117,7 +117,8 @@ namespace BladeTrail
         void OnHuntKill(FieldSlime victim)
         {
             game.CountHuntDeath();
-            if(victim.Kind==SlimeKind.Golem){golemsDown++;lastGolem=victim.transform.position;}
+            if(victim.Kind==SlimeKind.Golem)golemsDown++;
+            if(victim.Kind==SlimeKind.Succubus && victim.Boss)queenDown=true;
             Bounty(victim);
         }
 
